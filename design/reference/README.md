@@ -27,3 +27,22 @@
   同系で合格する値（`--faint: #6a6a74` = 4.60:1、`--ac-ink: #1b61d8` = 4.71:1）に置換
 - 未使用だった `@keyframes rise` / `growX`、初期化されていなかった `data-contact-canvas` は移植していない
 - モバイルの nav は元デザインでは単に見切れる作りだったため、既存のドロワー（ハンバーガー）を維持した
+
+## フォントのサブセットを作り直す
+
+`public/fonts/` は Google Fonts の「コードポイント順チャンク」をそのまま自己ホストしている。
+この分割は使用頻度順ではないため、見出し1行でも漢字が16チャンク前後に散らばり、
+実測でファーストビューの表示だけで 61ファイル・786KB を要求する。
+
+`scripts/subset-fonts.py` は Google Fonts CSS API の `text=` パラメータを使い、
+「このサイトに出る文字だけ」を含む woff2 を書体×ウェイトごとに1ファイル取得し直す。
+fontTools / pyftsubset は不要（Python 標準ライブラリのみ）だが、**ネットワークが必要**。
+
+```sh
+pnpm subset:fonts                          # 何がどれだけ減るかを表示するだけ
+python3 scripts/subset-fonts.py --apply    # public/fonts.css と public/fonts/ を差し替える
+pnpm build                                 # 反映後は必ずビルドし、ブラウザで日本語表示を確認する
+```
+
+`--apply` は古いサブセットを削除してから書き込む。git で差分が見える状態で実行すること。
+本文に新しい漢字を追加したときは再実行が必要（サブセットに無い文字はフォールバック書体で出る）。

@@ -545,15 +545,28 @@ const jsonLd = {
   /* ── Hero ── */
   .hero {
     position: relative;
-    /* svh を使う。100vh はモバイルで URL バーを除いた高さにならず、
-       下端の Scroll 表示や統計がファーストビューから溢れる */
-    min-height: 100vh;
-    min-height: 100svh;
+    /* 1画面ぴったりに収めるための2点:
+       - sticky ヘッダー（var(--header-h)）が Hero の上に積まれるので、その分を差し引く。
+         100svh のままだとヘッダー高だけ下端（Scroll 表示）が必ず画面外へ押し出される
+       - svh を使う。100vh はモバイルで URL バーを除いた高さにならない */
+    min-height: calc(100vh - var(--header-h));
+    min-height: calc(100svh - var(--header-h));
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
     overflow: hidden;
-    padding: 110px 0 44px;
+    /* 元は 110px / 44px の固定値。背の低い画面で溢れるため vh 連動にした */
+    padding: clamp(48px, 7vh, 110px) 0 clamp(24px, 3.5vh, 44px);
+  }
+
+  /* 横に広く縦が短い画面（ノートPCの全画面など）では、見出しが vw だけで決まると
+     2行で画面を食い尽くすため、高さにも応じて縮める */
+  @media (max-height: 800px) {
+    .hero__title { font-size: clamp(2rem, 4.6vw, 3.6rem); }
+    .hero__title { margin-bottom: 24px; }
+  }
+  @media (max-height: 640px) {
+    .hero__title { font-size: clamp(1.75rem, 3.8vw, 2.6rem); }
   }
 
   .hero__canvas {
@@ -638,7 +651,7 @@ const jsonLd = {
 
   .hero__scroll {
     position: relative;
-    margin: 44px auto 0;
+    margin: clamp(18px, 2.5vh, 44px) auto 0;
     font-family: var(--font-ui);
     font-size: 0.6rem;
     font-weight: 700;

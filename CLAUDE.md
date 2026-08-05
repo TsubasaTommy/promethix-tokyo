@@ -9,6 +9,7 @@ pnpm dev        # 開発サーバー起動 (http://localhost:4321)
 pnpm build      # 静的ファイルを dist/ に出力
 pnpm preview    # ビルド結果をローカルプレビュー
 pnpm gen:images # design/*.svg → public/*.png を再生成（OGP・ロゴ・アイコン）
+pnpm subset:fonts # フォントのサブセットを作り直す（--apply で反映。要ネットワーク）
 ```
 
 - パッケージマネージャは **pnpm**（`pnpm-lock.yaml` / `pnpm-workspace.yaml` で管理）。
@@ -41,7 +42,8 @@ Astro 6 製の静的コーポレートサイト（受託開発会社 Promethix L
 | 本文 | Zen Kaku Gothic New | `--font-body` |
 | ラベル・数字・タグ・nav・マーキー | Syne | `--font-ui` |
 
-- フォントは **`public/fonts.css` ＋ `public/fonts/`（251サブセット）で自己ホスト**。`astro:fonts` は使っていない（Google Fonts から取得するため、外向き通信のない環境でビルドできない）。@font-face が 144KB あるので HTML にインライン化させず `Base.astro` から `<link>` で読む。サブセットは「サイトに出現する文字を含むものだけ」に絞ってあるので、**本文に新しい漢字を追加したら `design/reference/README.md` の手順でサブセットを見直す**こと。
+- フォントは **`public/fonts.css` ＋ `public/fonts/`（251サブセット）で自己ホスト**。`astro:fonts` は使っていない（Google Fonts から取得するため、外向き通信のない環境でビルドできない）。@font-face が 144KB あるので HTML にインライン化させず `Base.astro` から `<link>` で読む。サブセットは「サイトに出現する文字を含むものだけ」に絞ってあるので、**本文に新しい漢字を追加したらサブセットを作り直す**こと（`pnpm subset:fonts` で確認、`python3 scripts/subset-fonts.py --apply` で反映）。
+- **フォント配信には既知の改善余地がある**: 現状は Google Fonts のコードポイント順チャンクをそのまま自己ホストしているため、見出し1行のために漢字が16チャンク前後に散らばり、実測でファーストビューだけで 61ファイル・786KB を要求する。`scripts/subset-fonts.py` は Google Fonts CSS API の `text=` を使って「サイトに出る文字だけの単一サブセット」を書体×ウェイトごとに1ファイル取得し直すためのもので、実行すればファイル数と転送量が大幅に下がる。**このスクリプトはネットワークが必要なため未実行・未検証**。
 - `src/styles/global.css` の `:root` にトークンを集約。色は `--bone` / `--ink` / `--ac` / `--ac-ink` / `--ac-bright` / `--muted` / `--label` / `--faint` / `--on-dark` / `--on-dark-dim`、罫線は `--rule-strong` / `--rule-card` / `--rule-row` / `--rule-hair` / `--rule-on-dark`。
 - **小さな文字にアクセント色を使うときは `--ac-ink`**（`--ac` は骨色地で 3.93:1 しかなく本文サイズの AA に届かない。`--ac-ink` は 4.71:1）。
 - 共通クラス: `.container` / `.section`（`--zone` = 薄い白の面、`--dark` = 全面反転）/ `.section-head`（`--wide`）/ `.eyebrow` / `.lead` / `.num` / `.btn`（`--solid` / `--outline`）/ `.cards`（`--wide`）/ `.card` / `.rows` / `.spec` / `.tags`。
