@@ -1,34 +1,49 @@
+<!-- OGP画像のソース。sharp（libvips/librsvg）でラスタライズするため、
+     日本語は「システムにインストールされている書体」でしか描けない。
+     サイト本体の Zen Old Mincho / Zen Kaku Gothic New / Syne は自己ホストの woff2 なので
+     ここでは使えず、見た目が最も近いヒラギノの明朝・角ゴで代替している。
+     配色と構成（骨色地・2pxの太罫・青のアクセント・角丸なしのPX板）は本体に合わせている。 -->
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
-  <defs>
-    <linearGradient id="grad" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#6366f1"/>
-      <stop offset="50%" stop-color="#818cf8"/>
-      <stop offset="100%" stop-color="#06b6d4"/>
-    </linearGradient>
-    <filter id="blur" x="-60%" y="-60%" width="220%" height="220%">
-      <feGaussianBlur stdDeviation="85"/>
-    </filter>
-  </defs>
+  <rect width="1200" height="630" fill="#eeece7"/>
 
-  <rect width="1200" height="630" fill="#ffffff"/>
-  <circle cx="1060" cy="110" r="270" fill="#6366f1" opacity="0.13" filter="url(#blur)"/>
-  <circle cx="120" cy="560" r="230" fill="#06b6d4" opacity="0.12" filter="url(#blur)"/>
+  <!-- 背景の輪郭文字。Hero のパーティクルと Tech セクションのマーキー（text-stroke）の名残 -->
+  <text x="1185" y="330" text-anchor="end"
+        font-family="'Hiragino Mincho ProN','Hiragino Mincho Pro', serif"
+        font-size="430" font-weight="600" fill="none"
+        stroke="#14141a" stroke-opacity="0.11" stroke-width="2" letter-spacing="-14">PX</text>
 
-  <!-- brand -->
-  <rect x="80" y="74" width="60" height="60" rx="14" fill="#09090b"/>
-  <text x="110" y="116" text-anchor="middle" font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="26" font-weight="800" fill="#ffffff" letter-spacing="-1">PX</text>
-  <text x="158" y="115" font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="29" font-weight="700" fill="#09090b" letter-spacing="-0.5">Promethix LLC</text>
+  <!-- ブランド -->
+  <rect x="80" y="70" width="58" height="58" fill="#14141a"/>
+  <text x="109" y="110" text-anchor="middle"
+        font-family="-apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif"
+        font-size="24" font-weight="800" fill="#eeece7" letter-spacing="-0.5">PX</text>
+  <text x="154" y="109"
+        font-family="-apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif"
+        font-size="28" font-weight="700" fill="#14141a" letter-spacing="-0.4">Promethix LLC</text>
+
+  <!-- 見出し上の太罫（本体の .section-head と同じ device） -->
+  <rect x="80" y="208" width="1040" height="2" fill="#14141a"/>
 
   <!-- eyebrow -->
-  <text x="82" y="242" font-family="'Hiragino Sans','Hiragino Kaku Gothic ProN', sans-serif" font-size="27" font-weight="700" fill="#6366f1" letter-spacing="3">受託開発会社</text>
+  <text x="80" y="256"
+        font-family="'Hiragino Sans','Hiragino Kaku Gothic ProN', sans-serif"
+        font-size="24" font-weight="600" fill="#1f6feb" letter-spacing="6">受託開発会社</text>
 
-  <!-- heading -->
-  <text x="79" y="332" font-family="'Hiragino Sans','Hiragino Kaku Gothic ProN', sans-serif" font-size="72" font-weight="800" fill="#09090b" letter-spacing="-2">自社開発で磨いた技術力を、</text>
-  <text x="79" y="428" font-family="'Hiragino Sans','Hiragino Kaku Gothic ProN', sans-serif" font-size="72" font-weight="800" fill="url(#grad)" letter-spacing="-2">あなたのシステムへ。</text>
+  <!-- 見出し（明朝）。コピーは本体の h1 と揃えている -->
+  <text x="74" y="372"
+        font-family="'Hiragino Mincho ProN','Hiragino Mincho Pro', serif"
+        font-size="82" font-weight="600" fill="#14141a" letter-spacing="-2">自社開発で磨かれた</text>
+  <text x="74" y="462"
+        font-family="'Hiragino Mincho ProN','Hiragino Mincho Pro', serif"
+        font-size="82" font-weight="600" fill="#14141a" letter-spacing="-2">技術力を<tspan fill="#1f6feb">あなたへ</tspan>。</text>
 
-  <!-- sub -->
-  <text x="82" y="503" font-family="'Hiragino Sans','Hiragino Kaku Gothic ProN', sans-serif" font-size="30" font-weight="500" fill="#52525b" letter-spacing="0">Webアプリ・業務システム開発 ／ 運用保守</text>
+  <!-- サブ -->
+  <text x="80" y="532"
+        font-family="'Hiragino Sans','Hiragino Kaku Gothic ProN', sans-serif"
+        font-size="27" font-weight="400" fill="#54545f">Webアプリ・業務システム開発 ／ 運用保守</text>
 
-  <!-- bottom eyebrow -->
-  <text x="82" y="576" font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="20" font-weight="600" fill="#a1a1aa" letter-spacing="3">SOFTWARE DEVELOPMENT — TOKYO, JAPAN</text>
+  <!-- 下部ラベル -->
+  <text x="80" y="584"
+        font-family="-apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif"
+        font-size="18" font-weight="600" fill="#6a6a74" letter-spacing="4">SOFTWARE DEVELOPMENT — TOKYO, JAPAN</text>
 </svg>

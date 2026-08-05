@@ -1,5 +1,7 @@
+<!-- ブランドマークと同じ「インクの角板＋骨色のPX」。小サイズでの視認性を優先して枠線は持たない -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect x="2" y="2" width="60" height="60" rx="4" fill="#ffffff" stroke="#0f172a" stroke-width="3"/>
-  <text x="50%" y="58%" text-anchor="middle" font-family="-apple-system,system-ui,sans-serif"
-        font-size="28" font-weight="700" fill="#0f172a" letter-spacing="-1">PX</text>
+  <rect width="64" height="64" fill="#14141a"/>
+  <text x="50%" y="60%" text-anchor="middle"
+        font-family="-apple-system, system-ui, 'Helvetica Neue', Helvetica, Arial, sans-serif"
+        font-size="30" font-weight="800" fill="#eeece7" letter-spacing="-1.5">PX</text>
 </svg>
