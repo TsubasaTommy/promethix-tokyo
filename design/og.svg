@@ -20,7 +20,7 @@
   <text x="158" y="115" font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="29" font-weight="700" fill="#09090b" letter-spacing="-0.5">Promethix LLC</text>
 
   <!-- eyebrow -->
-  <text x="82" y="242" font-family="'Hiragino Sans','Hiragino Kaku Gothic ProN', sans-serif" font-size="27" font-weight="700" fill="#6366f1" letter-spacing="3">渋谷の受託開発会社</text>
+  <text x="82" y="242" font-family="'Hiragino Sans','Hiragino Kaku Gothic ProN', sans-serif" font-size="27" font-weight="700" fill="#6366f1" letter-spacing="3">受託開発会社</text>
 
   <!-- heading -->
   <text x="79" y="332" font-family="'Hiragino Sans','Hiragino Kaku Gothic ProN', sans-serif" font-size="72" font-weight="800" fill="#09090b" letter-spacing="-2">自社開発で磨いた技術力を、</text>
@@ -30,5 +30,5 @@
   <text x="82" y="503" font-family="'Hiragino Sans','Hiragino Kaku Gothic ProN', sans-serif" font-size="30" font-weight="500" fill="#52525b" letter-spacing="0">Webアプリ・業務システム開発 ／ 運用保守</text>
 
   <!-- bottom eyebrow -->
-  <text x="82" y="576" font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="20" font-weight="600" fill="#a1a1aa" letter-spacing="3">SOFTWARE DEVELOPMENT — SHIBUYA, TOKYO</text>
+  <text x="82" y="576" font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="20" font-weight="600" fill="#a1a1aa" letter-spacing="3">SOFTWARE DEVELOPMENT — TOKYO, JAPAN</text>
 </svg>

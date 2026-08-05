@@ -1,36 +1,25 @@
 ---
+import Brand from '@/components/Brand.astro';
+import { company, companyFullName, siteNav } from '@/data/site';
+
 const year = new Date().getFullYear();
-// Header.astro の nav と同期（セクションidと一致させる）。フッターからの内部リンクでクローラビリティとUXを向上
-const footerNav = [
-  { href: '#about',    label: 'About' },
-  { href: '#services', label: 'Services' },
-  { href: '#works',    label: 'Works' },
-  { href: '#tech',     label: 'Tech' },
-  { href: '#process',  label: 'Process' },
-  { href: '#faq',      label: 'FAQ' },
-  { href: '#company',  label: 'Company' },
-  { href: '#contact',  label: 'Contact' },
-];
 ---
 
 <footer class="site-footer">
   <div class="container">
     <div class="site-footer__top">
-      <div class="brand">
-        <span class="brand__mark">PX</span>
-        <span class="brand__name">Promethix LLC</span>
-      </div>
+      <Brand size="sm" />
       <nav class="site-footer__nav" aria-label="フッターナビ">
-        {footerNav.map((item) => (
+        {siteNav.map((item) => (
           <a href={item.href}>{item.label}</a>
         ))}
       </nav>
     </div>
     <div class="site-footer__bottom">
       <div class="site-footer__links">
-        <a href="mailto:contact@promethix-tokyo.com">contact@promethix-tokyo.com</a>
+        <a href={`mailto:${company.email}`}>{company.email}</a>
       </div>
-      <small class="site-footer__copy">© {year} Promethix合同会社 (Promethix LLC)</small>
+      <small class="site-footer__copy">© {year} {companyFullName}</small>
     </div>
   </div>
 </footer>
@@ -50,31 +39,6 @@ const footerNav = [
     flex-wrap: wrap;
     padding-bottom: 28px;
     border-bottom: 1px solid var(--color-border);
-  }
-
-  .brand {
-    display: inline-flex;
-    align-items: center;
-    gap: 9px;
-    font-weight: 700;
-  }
-
-  .brand__mark {
-    display: grid;
-    place-items: center;
-    width: 30px;
-    height: 30px;
-    border-radius: 7px;
-    background: var(--color-text);
-    color: var(--color-text-invert);
-    font-size: 0.72rem;
-    font-weight: 800;
-    letter-spacing: -0.02em;
-  }
-
-  .brand__name {
-    font-size: 0.9rem;
-    letter-spacing: -0.01em;
   }
 
   .site-footer__nav {
