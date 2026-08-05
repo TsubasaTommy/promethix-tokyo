@@ -1,4 +1,7 @@
+<!-- iOS ホーム画面アイコン。ブランドマーク（インクの角板＋骨色のPX）と同じ配色 -->
 <svg xmlns="http://www.w3.org/2000/svg" width="180" height="180" viewBox="0 0 180 180">
-  <rect width="180" height="180" fill="#09090b"/>
-  <text x="90" y="120" text-anchor="middle" font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="80" font-weight="800" fill="#ffffff" letter-spacing="-4">PX</text>
+  <rect width="180" height="180" fill="#14141a"/>
+  <text x="90" y="118" text-anchor="middle"
+        font-family="-apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif"
+        font-size="78" font-weight="800" fill="#eeece7" letter-spacing="-3">PX</text>
 </svg>

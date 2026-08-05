@@ -74,7 +74,7 @@ Astro 6 製の静的コーポレートサイト（受託開発会社 Promethix L
 | 会社概要の行構成 | `src/pages/index.astro` の `overview` 配列（値は `src/data/site.ts` から取る） |
 | 構造化データ（JSON-LD） | `src/pages/index.astro` の `jsonLd`（`Base.astro` が `<head>` に出力） |
 | title / meta description | `src/pages/index.astro` の `<Base>` 呼び出し（`Base.astro` が会社名サフィックスを付与） |
-| OGP / アイコン画像 | `design/*.svg` を編集して `pnpm gen:images`（出力は `public/og.png` / `logo.png` / `apple-touch-icon.png`）。**現在の OGP はダーク基調の旧デザインのままで、骨色の新デザインと揃っていない** |
+| OGP / アイコン画像 | `design/*.svg` を編集して `pnpm gen:images`。**sharp は「システムにインストールされた書体」でしか描けない**ため、本体の Zen Old Mincho / Syne は使えずヒラギノの明朝・角ゴで代替している（出力は `public/og.png` / `logo.png` / `apple-touch-icon.png`）（OGP・ロゴ・アイコン・favicon は骨色の新デザインに揃えてある） |
 | Hero のパーティクル（点数・字形・アクセント色） | `src/pages/index.astro` の `<script>` から `initHeroParticles()` に渡すオプション（既定 18000点 / "PX" / `#1f6feb`） |
 | フォント | `public/fonts.css`（実体は `public/fonts/`）。手順は `design/reference/README.md` |
 | グローバルナビ | **`src/data/site.ts` の `siteNav` 配列**（Header / Footer が共有） |

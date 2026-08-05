@@ -1,6 +1,11 @@
+<!-- 構造化データ（Organization.logo）用。角丸をやめ、骨色地＋インクの角板に統一した -->
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#ffffff"/>
-  <rect x="148" y="116" width="216" height="216" rx="46" fill="#09090b"/>
-  <text x="256" y="262" text-anchor="middle" font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="108" font-weight="800" fill="#ffffff" letter-spacing="-5">PX</text>
-  <text x="256" y="414" text-anchor="middle" font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="46" font-weight="700" fill="#09090b" letter-spacing="-1">Promethix</text>
+  <rect width="512" height="512" fill="#eeece7"/>
+  <rect x="148" y="116" width="216" height="216" fill="#14141a"/>
+  <text x="256" y="258" text-anchor="middle"
+        font-family="-apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif"
+        font-size="104" font-weight="800" fill="#eeece7" letter-spacing="-4">PX</text>
+  <text x="256" y="414" text-anchor="middle"
+        font-family="-apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif"
+        font-size="44" font-weight="700" fill="#14141a" letter-spacing="-1">Promethix</text>
 </svg>
