@@ -1,6 +1,5 @@
 ---
 import '../styles/global.css';
-import { Font } from 'astro:assets';
 import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
 import { company } from '@/data/site';
@@ -36,7 +35,7 @@ const ogImageUrl = Astro.site ? new URL(ogImage, Astro.site).href : ogImage;
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content={description} />
-    <meta name="theme-color" content="#ffffff" />
+    <meta name="theme-color" content="#eeece7" />
     <meta
       name="robots"
       content={noindex
@@ -44,8 +43,17 @@ const ogImageUrl = Astro.site ? new URL(ogImage, Astro.site).href : ogImage;
         : 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'}
     />
 
-    <!-- 自己ホストフォント（astro:fonts / Fonts API）。preload で h1 のウェイトを早期取得し LCP を前倒し -->
-    <Font cssVariable="--font-inter" preload />
+    <!-- JS が動く環境かをCSSから判定できるようにする（イントロオーバーレイの表示条件）。
+         描画前に実行される必要があるため <head> のインラインで置く -->
+    <script is:inline>document.documentElement.dataset.js = '';</script>
+
+    <!-- 自己ホストフォント（Syne / Zen Kaku Gothic New / Zen Old Mincho）。
+         @font-face が 251 サブセット分あり 144KB になるため、HTML へのインライン化を避けて
+         public/ の静的スタイルシートとして別キャッシュで配る。実体は public/fonts/。
+         さらに描画をブロックしないよう media を後から切り替えて読み込む
+         （font-display: swap なのでフォント到着前もフォールバックで本文が読める） -->
+    <link rel="stylesheet" href="/fonts.css" media="print" onload="this.media='all'" />
+    <noscript><link rel="stylesheet" href="/fonts.css" /></noscript>
 
     <link rel="canonical" href={canonical} />
 
@@ -77,6 +85,11 @@ const ogImageUrl = Astro.site ? new URL(ogImage, Astro.site).href : ogImage;
     )}
   </head>
   <body>
+    <!-- 起動時のオーバーレイ（000→100 のカウンタ）とカスタムカーソル。
+         どちらも視覚的な演出だけなので支援技術からは隠す。制御は src/lib/ui-chrome.ts -->
+    <div data-intro aria-hidden="true"><span data-intro-num>000</span></div>
+    <div data-cursor aria-hidden="true"></div>
+
     <a href="#main" class="skip-link">本文へスキップ</a>
     <Header />
     <main id="main">
@@ -84,15 +97,23 @@ const ogImageUrl = Astro.site ? new URL(ogImage, Astro.site).href : ogImage;
     </main>
     <Footer />
 
+    <script>
+      // 全ページ共通の挙動（イントロ・出現アニメ・カーソル・進捗・カウンタ・コピー）。
+      // ページ側ではなくレイアウトで呼ぶことで、ページを増やしたときに呼び忘れて
+      // オーバーレイが解除されないまま残る事故を防ぐ
+      import { initUiChrome } from '@/lib/ui-chrome';
+      initUiChrome();
+    </script>
+
     <style is:global>
       .skip-link {
         position: absolute;
         left: -9999px;
         top: 0;
-        background: var(--color-text);
-        color: var(--color-text-invert);
+        background: var(--ink);
+        color: var(--bone);
         padding: 12px 18px;
-        z-index: 100;
+        z-index: 110;
       }
       .skip-link:focus { left: 16px; top: 16px; }
     </style>

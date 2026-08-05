@@ -4,15 +4,15 @@ import { company } from '@/data/site';
 interface Props {
   /** 指定するとリンク（<a>）として描画する。省略時は <div> */
   href?: string;
-  /** md: ヘッダー用 / sm: フッター用。差分はサイズのみ */
-  size?: 'md' | 'sm';
+  /** ink: 暗い角板＋明るい文字（明背景のヘッダー用） / bone: その反転（暗背景のフッター用） */
+  tone?: 'ink' | 'bone';
 }
 
-const { href, size = 'md' } = Astro.props;
+const { href, tone = 'ink' } = Astro.props;
 const Tag = href ? 'a' : 'div';
 ---
 
-<Tag class:list={['brand', `brand--${size}`]} href={href} aria-label={href ? 'トップへ' : undefined}>
+<Tag class:list={['brand', `brand--${tone}`]} href={href} aria-label={href ? 'トップへ' : undefined}>
   <span class="brand__mark">PX</span>
   <span class="brand__name">{company.brandName}</span>
 </Tag>
@@ -21,42 +21,28 @@ const Tag = href ? 'a' : 'div';
   .brand {
     display: inline-flex;
     align-items: center;
-    font-weight: 700;
+    gap: 10px;
+    flex-shrink: 0;
   }
 
   .brand__mark {
     display: grid;
     place-items: center;
-    background: var(--color-text);
-    color: var(--color-text-invert);
+    width: 30px;
+    height: 30px;
+    font-family: var(--font-ui);
+    font-size: 0.72rem;
     font-weight: 800;
     letter-spacing: -0.02em;
   }
 
   .brand__name {
+    font-family: var(--font-ui);
+    font-size: 0.92rem;
+    font-weight: 700;
     letter-spacing: -0.01em;
   }
 
-  /* ヘッダー用 */
-  .brand--md {
-    gap: 10px;
-    flex-shrink: 0;
-  }
-  .brand--md .brand__mark {
-    width: 34px;
-    height: 34px;
-    border-radius: 8px;
-    font-size: 0.78rem;
-  }
-  .brand--md .brand__name { font-size: 0.95rem; }
-
-  /* フッター用 */
-  .brand--sm { gap: 9px; }
-  .brand--sm .brand__mark {
-    width: 30px;
-    height: 30px;
-    border-radius: 7px;
-    font-size: 0.72rem;
-  }
-  .brand--sm .brand__name { font-size: 0.9rem; }
+  .brand--ink .brand__mark { background: var(--ink); color: var(--bone); }
+  .brand--bone .brand__mark { background: var(--bone); color: var(--ink); }
 </style>

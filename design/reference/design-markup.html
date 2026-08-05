@@ -1,0 +1,315 @@
+
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="crossorigin">
+<!-- google fonts @font-face 群を除去 -->
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-snap-type: y proximity; background: #eeece7; }
+  body { margin: 0; background: #eeece7; color: #14141a; font-family: 'Zen Kaku Gothic New', sans-serif; -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+  a { color: #14141a; text-decoration: none; transition: color .2s ease; }
+  a:hover { color: var(--ac, #1f6feb); }
+  ::selection { background: var(--ac, #1f6feb); color: #fff; }
+  @keyframes rise { from { opacity: 0; transform: translateY(30px); } to { opacity: 1; transform: none; } }
+  @keyframes riseSm { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+  @keyframes wipeUp { from { clip-path: inset(0 0 110% 0); transform: translateY(0.16em); } to { clip-path: inset(0 0 -20% 0); transform: none; } }
+  @keyframes growX { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+  @keyframes marquee { from { transform: translate3d(0,0,0); } to { transform: translate3d(-50%,0,0); } }
+  @keyframes blink { 0%,100% { opacity: .25; } 50% { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } html { scroll-snap-type: none; } }
+</style>
+</helmet>
+
+<div data-intro="" style="position:fixed;inset:0;z-index:200;background:#eeece7;display:flex;align-items:center;justify-content:center;transition:opacity .7s ease,visibility .7s">
+  <div style="display:flex;align-items:baseline;gap:14px;font-family:Syne,sans-serif;font-weight:800;letter-spacing:-0.03em;font-size:clamp(1.6rem,4vw,3rem)">
+    <span>PROMETHIX</span>
+    <span data-intro-num="" style="font-size:0.34em;font-weight:700;letter-spacing:0.1em;color:var(--ac,#1f6feb)">000</span>
+  </div>
+</div>
+
+<div data-cursor="" style="position:fixed;left:0;top:0;width:36px;height:36px;border:1px solid rgba(20,20,26,0.45);border-radius:50%;z-index:190;pointer-events:none;opacity:0;transition:opacity .3s ease,width .25s ease,height .25s ease,background .25s ease;will-change:transform"></div>
+
+<header style="position:fixed;top:0;left:0;right:0;z-index:120;background:rgba(238,236,231,0.72);backdrop-filter:saturate(150%) blur(14px);-webkit-backdrop-filter:saturate(150%) blur(14px);border-bottom:1px solid rgba(20,20,26,0.1)">
+  <div style="width:100%;max-width:1180px;margin:0 auto;padding:0 clamp(16px,4vw,48px);height:70px;display:flex;align-items:center;justify-content:space-between;gap:12px">
+    <a href="#hero" style="display:flex;align-items:center;gap:11px;flex-shrink:0">
+      <span style="display:grid;place-items:center;width:32px;height:32px;background:#14141a;color:#eeece7;font-family:Syne,sans-serif;font-weight:800;font-size:0.72rem;letter-spacing:-0.02em">PX</span>
+      <span style="font-family:Syne,sans-serif;font-weight:700;font-size:0.92rem;letter-spacing:-0.01em">Promethix LLC</span>
+    </a>
+    <nav style="display:flex;gap:0;flex-wrap:nowrap;min-width:0;overflow:hidden">
+      <sc-for list="{{ nav }}" as="n" hint-placeholder-count="8">
+        <a href="{{ n.href }}" data-nav="{{ n.id }}" style="font-family:Syne,sans-serif;font-weight:600;font-size:0.7rem;letter-spacing:0.03em;text-transform:uppercase;padding:8px 7px;color:#5c5c66;white-space:nowrap" style-hover="color:#14141a">{{ n.label }}</a>
+      </sc-for>
+    </nav>
+    <a href="#contact" data-magnetic="1" style="flex-shrink:0;display:inline-flex;align-items:center;gap:8px;background:#14141a;color:#eeece7;font-family:'Zen Kaku Gothic New',sans-serif;font-weight:700;font-size:0.78rem;padding:11px 16px;will-change:transform" style-hover="background:var(--ac,#1f6feb)">お問い合わせ</a>
+  </div>
+  <div data-progress="" style="position:absolute;left:0;bottom:-1px;height:2px;width:0%;background:var(--ac,#1f6feb)"></div>
+</header>
+
+<section id="hero" data-screen-label="Hero" style="position:relative;min-height:100vh;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden;scroll-snap-align:start;padding:110px 0 44px">
+  <canvas data-hero-canvas="" style="position:absolute;inset:0;width:100%;height:100%;display:block"></canvas>
+  <div style="position:relative;z-index:2;width:100%;max-width:1180px;margin:0 auto;padding:0 clamp(20px,5vw,48px);pointer-events:none">
+    <p style="font-family:Syne,sans-serif;font-weight:700;font-size:0.7rem;letter-spacing:0.26em;text-transform:uppercase;color:var(--ac,#1f6feb);margin:0 0 26px;animation:riseSm .8s cubic-bezier(.16,1,.3,1) both;animation-delay:1.5s">Software Development — Tokyo, Japan</p>
+    <h1 style="font-family:'Zen Old Mincho',serif;font-weight:900;font-size:clamp(2.5rem,6.6vw,5.6rem);line-height:1.1;letter-spacing:-0.02em;margin:0 0 30px">
+      <span style="display:block;animation:wipeUp 1.1s cubic-bezier(.16,1,.3,1) both;animation-delay:1.6s">自社開発で磨かれた</span>
+      <span style="display:block;animation:wipeUp 1.1s cubic-bezier(.16,1,.3,1) both;animation-delay:1.76s">技術力を<span style="color:var(--ac,#1f6feb)">あなたへ</span>。</span>
+    </h1>
+    <div style="display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:36px;animation:riseSm .9s cubic-bezier(.16,1,.3,1) both;animation-delay:2s">
+      <div style="pointer-events:auto;max-width:52ch">
+        <p style="font-size:0.95rem;line-height:2;color:#54545f;margin:0 0 26px">多くの自社プロダクトを支える現役エンジニアチームが、<br>最新AIと要件に合わせた設計で、長く使えるシステムを構築します。</p>
+        <div style="display:flex;flex-wrap:wrap;gap:12px">
+          <a href="mailto:contact@promethix-tokyo.com" data-magnetic="1" style="display:inline-flex;align-items:center;gap:10px;background:#14141a;color:#eeece7;font-weight:700;font-size:0.9rem;padding:15px 26px;will-change:transform" style-hover="background:var(--ac,#1f6feb)">お問い合わせはこちら →</a>
+          <a href="#services" data-magnetic="1" style="display:inline-flex;align-items:center;gap:10px;border:1px solid rgba(20,20,26,0.3);color:#14141a;font-weight:700;font-size:0.9rem;padding:15px 26px;will-change:transform" style-hover="border-color:var(--ac,#1f6feb);color:var(--ac,#1f6feb)">サービスを見る</a>
+        </div>
+      </div>
+      <dl style="display:flex;gap:clamp(28px,5vw,64px);margin:0;pointer-events:auto">
+        <div style="border-top:2px solid #14141a;padding-top:14px">
+          <dd style="margin:0;font-family:Syne,sans-serif;font-weight:800;font-size:clamp(2.4rem,5vw,3.8rem);line-height:1;letter-spacing:-0.04em"><span data-count="30">0</span><span style="font-size:0.36em;color:var(--ac,#1f6feb);vertical-align:0.5em">+</span></dd>
+          <dt style="font-size:0.72rem;letter-spacing:0.1em;color:#5c5c66;font-weight:700;margin-top:8px">開発プロジェクト</dt>
+        </div>
+        <div style="border-top:2px solid #14141a;padding-top:14px">
+          <dd style="margin:0;font-family:Syne,sans-serif;font-weight:800;font-size:clamp(2.4rem,5vw,3.8rem);line-height:1;letter-spacing:-0.04em"><span data-count="5">0</span><span style="font-size:0.36em;color:var(--ac,#1f6feb);vertical-align:0.5em">+</span></dd>
+          <dt style="font-size:0.72rem;letter-spacing:0.1em;color:#5c5c66;font-weight:700;margin-top:8px">継続運用中システム</dt>
+        </div>
+      </dl>
+    </div>
+  </div>
+  <div style="position:absolute;left:50%;bottom:18px;transform:translateX(-50%);z-index:2;font-family:Syne,sans-serif;font-size:0.6rem;letter-spacing:0.24em;text-transform:uppercase;color:#8a8a92;animation:blink 2.6s ease-in-out infinite">Scroll</div>
+</section>
+
+<section id="about" data-screen-label="About" style="scroll-snap-align:start;padding:clamp(90px,11vh,150px) 0">
+  <div style="width:100%;max-width:1180px;margin:0 auto;padding:0 clamp(20px,5vw,48px)">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:32px clamp(32px,6vw,80px);align-items:end;border-top:2px solid #14141a;padding-top:22px;margin-bottom:clamp(48px,6vw,84px)" data-reveal="1">
+      <div>
+        <p style="font-family:Syne,sans-serif;font-weight:700;font-size:0.68rem;letter-spacing:0.24em;text-transform:uppercase;color:var(--ac,#1f6feb);margin:0 0 18px">About</p>
+        <h2 style="font-family:'Zen Old Mincho',serif;font-weight:900;font-size:clamp(1.9rem,4vw,3.3rem);line-height:1.18;letter-spacing:-0.015em;margin:0">プロダクトを動かすチームが、<br>システムをつくる。</h2>
+      </div>
+      <p style="font-size:0.92rem;line-height:2.05;color:#54545f;margin:0;max-width:48ch">私たちは、自社プロダクトを企画・開発・運用しているエンジニアチームです。日々ユーザーに使われるサービスを改善し続けてきた経験をベースに、受託案件でも「長期運用を見据えた設計と品質」を徹底します。</p>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:0 clamp(28px,4vw,56px)">
+      <sc-for list="{{ strengths }}" as="s" hint-placeholder-count="3">
+        <article style="border-top:1px solid rgba(20,20,26,0.22);padding:22px 0 0;margin-bottom:28px" data-reveal="1">
+          <span style="font-family:Syne,sans-serif;font-weight:700;font-size:0.74rem;letter-spacing:0.18em;color:var(--ac,#1f6feb)">{{ s.no }}</span>
+          <h3 style="font-family:'Zen Old Mincho',serif;font-weight:700;font-size:1.12rem;line-height:1.55;letter-spacing:-0.01em;margin:14px 0 12px">{{ s.title }}</h3>
+          <p style="font-size:0.88rem;line-height:1.95;color:#54545f;margin:0">{{ s.body }}</p>
+        </article>
+      </sc-for>
+    </div>
+  </div>
+</section>
+
+<section id="services" data-screen-label="Services" style="scroll-snap-align:start;padding:clamp(90px,11vh,150px) 0;background:rgba(255,255,255,0.55);border-block:1px solid rgba(20,20,26,0.1)">
+  <div style="width:100%;max-width:1180px;margin:0 auto;padding:0 clamp(20px,5vw,48px)">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:24px clamp(32px,6vw,80px);align-items:end;border-top:2px solid #14141a;padding-top:22px;margin-bottom:clamp(48px,6vw,84px)" data-reveal="1">
+      <div>
+        <p style="font-family:Syne,sans-serif;font-weight:700;font-size:0.68rem;letter-spacing:0.24em;text-transform:uppercase;color:var(--ac,#1f6feb);margin:0 0 18px">Services</p>
+        <h2 style="font-family:'Zen Old Mincho',serif;font-weight:900;font-size:clamp(1.9rem,4vw,3.3rem);line-height:1.18;letter-spacing:-0.015em;margin:0">提供するサービス</h2>
+      </div>
+      <p style="font-size:0.92rem;line-height:2.05;color:#54545f;margin:0;max-width:48ch">プロダクト開発のフェーズや課題に応じて、最適な体制でご支援します。</p>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:0 clamp(28px,4vw,56px)">
+      <sc-for list="{{ services }}" as="s" hint-placeholder-count="3">
+        <article style="border-top:1px solid rgba(20,20,26,0.22);padding:22px 0 0;margin-bottom:28px" data-reveal="1">
+          <span style="font-family:Syne,sans-serif;font-weight:700;font-size:0.74rem;letter-spacing:0.18em;color:var(--ac,#1f6feb)">{{ s.no }}</span>
+          <h3 style="font-family:'Zen Old Mincho',serif;font-weight:700;font-size:1.12rem;line-height:1.55;letter-spacing:-0.01em;margin:14px 0 12px">{{ s.title }}</h3>
+          <p style="font-size:0.88rem;line-height:1.95;color:#54545f;margin:0 0 16px">{{ s.body }}</p>
+          <ul style="display:flex;flex-wrap:wrap;align-items:baseline;list-style:none;margin:0;padding:0;font-size:0.75rem;line-height:1.9;color:#6a6a74;font-family:Syne,sans-serif;font-weight:500">
+            <sc-for list="{{ s.tags }}" as="t" hint-placeholder-count="6">
+              <li style="white-space:nowrap;margin-right:0.7em">{{ t }}</li>
+            </sc-for>
+          </ul>
+        </article>
+      </sc-for>
+    </div>
+  </div>
+</section>
+
+<section id="works" data-screen-label="Works" style="scroll-snap-align:start;padding:clamp(90px,11vh,150px) 0">
+  <div style="width:100%;max-width:1180px;margin:0 auto;padding:0 clamp(20px,5vw,48px)">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:24px clamp(32px,6vw,80px);align-items:end;border-top:2px solid #14141a;padding-top:22px;margin-bottom:clamp(40px,5vw,64px)" data-reveal="1">
+      <div>
+        <p style="font-family:Syne,sans-serif;font-weight:700;font-size:0.68rem;letter-spacing:0.24em;text-transform:uppercase;color:var(--ac,#1f6feb);margin:0 0 18px">Works</p>
+        <h2 style="font-family:'Zen Old Mincho',serif;font-weight:900;font-size:clamp(1.9rem,4vw,3.3rem);line-height:1.18;letter-spacing:-0.015em;margin:0">開発実績</h2>
+      </div>
+      <p style="font-size:0.92rem;line-height:2.05;color:#54545f;margin:0;max-width:48ch">自社グループで設計から運用まで手がけた主なシステムです。守秘義務のため、クライアント名・業界は伏せています。</p>
+    </div>
+    <div style="border-top:1px solid rgba(20,20,26,0.14)">
+      <sc-for list="{{ works }}" as="w" hint-placeholder-count="4">
+        <section style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px clamp(28px,5vw,72px);align-items:start;border-bottom:1px solid rgba(20,20,26,0.14);padding:clamp(26px,3vw,40px) 0">
+          <div style="position:sticky;top:100px">
+            <span style="font-family:Syne,sans-serif;font-weight:700;font-size:0.72rem;letter-spacing:0.18em;color:var(--ac,#1f6feb)">{{ w.no }}</span>
+            <h3 style="font-family:'Zen Old Mincho',serif;font-weight:700;font-size:1.16rem;line-height:1.55;letter-spacing:-0.012em;margin:10px 0 10px">{{ w.category }}</h3>
+            <p style="font-size:0.82rem;line-height:1.9;color:#6a6a74;margin:0">{{ w.intro }}</p>
+          </div>
+          <ul style="list-style:none;margin:0;padding:0;grid-column:span 2">
+            <sc-for list="{{ w.items }}" as="it" hint-placeholder-count="4">
+              <li style="padding:18px 0;border-top:1px solid rgba(20,20,26,0.1)" data-reveal="1">
+                <h4 style="font-size:0.98rem;font-weight:700;letter-spacing:-0.01em;margin:0 0 5px">{{ it.name }}</h4>
+                <p style="font-size:0.85rem;line-height:1.8;color:#54545f;margin:0 0 8px">{{ it.desc }}</p>
+                <ul style="display:flex;flex-wrap:wrap;align-items:baseline;list-style:none;margin:0;padding:0;font-family:Syne,sans-serif;font-weight:500;font-size:0.73rem;color:#7a7a84">
+                  <sc-for list="{{ it.tech }}" as="t" hint-placeholder-count="4">
+                    <li style="white-space:nowrap;margin-right:0.7em">{{ t }}</li>
+                  </sc-for>
+                </ul>
+              </li>
+            </sc-for>
+          </ul>
+        </section>
+      </sc-for>
+    </div>
+  </div>
+</section>
+
+<section id="tech" data-screen-label="Tech" style="scroll-snap-align:start;padding:clamp(90px,11vh,150px) 0;background:#14141a;color:#eeece7;overflow:hidden">
+  <div style="width:100%;max-width:1180px;margin:0 auto;padding:0 clamp(20px,5vw,48px)">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:24px clamp(32px,6vw,80px);align-items:end;border-top:2px solid #eeece7;padding-top:22px;margin-bottom:clamp(40px,5vw,64px)" data-reveal="1">
+      <div>
+        <p style="font-family:Syne,sans-serif;font-weight:700;font-size:0.68rem;letter-spacing:0.24em;text-transform:uppercase;color:#7fa9f5;margin:0 0 18px">Tech Stack</p>
+        <h2 style="font-family:'Zen Old Mincho',serif;font-weight:900;font-size:clamp(1.9rem,4vw,3.3rem);line-height:1.18;letter-spacing:-0.015em;margin:0;color:#eeece7">対応技術スタック</h2>
+      </div>
+      <p style="font-size:0.92rem;line-height:2.05;color:#a3a3ad;margin:0;max-width:48ch">要件に最適な技術を選定します。受託開発で実際に採用している主な技術です。</p>
+    </div>
+  </div>
+  <div style="display:flex;width:max-content;animation:marquee 42s linear infinite;margin-bottom:clamp(40px,5vw,64px);will-change:transform">
+    <div style="display:flex;gap:0.7em;font-family:Syne,sans-serif;font-weight:800;font-size:clamp(2.2rem,5vw,4.2rem);letter-spacing:-0.03em;color:transparent;-webkit-text-stroke:1px rgba(238,236,231,0.42);padding-right:0.7em">
+      <sc-for list="{{ marquee }}" as="m" hint-placeholder-count="12">
+        <span>{{ m }}</span>
+      </sc-for>
+    </div>
+    <div style="display:flex;gap:0.7em;font-family:Syne,sans-serif;font-weight:800;font-size:clamp(2.2rem,5vw,4.2rem);letter-spacing:-0.03em;color:transparent;-webkit-text-stroke:1px rgba(238,236,231,0.42);padding-right:0.7em" aria-hidden="true">
+      <sc-for list="{{ marquee }}" as="m" hint-placeholder-count="12">
+        <span>{{ m }}</span>
+      </sc-for>
+    </div>
+  </div>
+  <div style="width:100%;max-width:1180px;margin:0 auto;padding:0 clamp(20px,5vw,48px)">
+    <div style="border-top:1px solid rgba(238,236,231,0.18)">
+      <sc-for list="{{ techStack }}" as="g" hint-placeholder-count="4">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:6px clamp(24px,4vw,64px);border-bottom:1px solid rgba(238,236,231,0.18);padding:clamp(20px,2.4vw,30px) 0" data-reveal="1">
+          <h3 style="font-family:'Zen Old Mincho',serif;font-size:0.95rem;font-weight:700;margin:0;color:#eeece7">{{ g.category }}</h3>
+          <ul style="display:flex;flex-wrap:wrap;align-items:baseline;list-style:none;margin:0;padding:0;grid-column:span 2;font-family:Syne,sans-serif;font-weight:500;font-size:0.82rem;line-height:1.9;color:#a3a3ad">
+            <sc-for list="{{ g.items }}" as="t" hint-placeholder-count="6">
+              <li style="white-space:nowrap;margin-right:0.8em">{{ t }}</li>
+            </sc-for>
+          </ul>
+        </div>
+      </sc-for>
+    </div>
+  </div>
+</section>
+
+<section id="process" data-screen-label="Process" style="scroll-snap-align:start;padding:clamp(90px,11vh,150px) 0">
+  <div style="width:100%;max-width:1180px;margin:0 auto;padding:0 clamp(20px,5vw,48px)">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:24px clamp(32px,6vw,80px);align-items:end;border-top:2px solid #14141a;padding-top:22px;margin-bottom:clamp(44px,5vw,72px)" data-reveal="1">
+      <div>
+        <p style="font-family:Syne,sans-serif;font-weight:700;font-size:0.68rem;letter-spacing:0.24em;text-transform:uppercase;color:var(--ac,#1f6feb);margin:0 0 18px">Process</p>
+        <h2 style="font-family:'Zen Old Mincho',serif;font-weight:900;font-size:clamp(1.9rem,4vw,3.3rem);line-height:1.18;letter-spacing:-0.015em;margin:0">進め方とご依頼</h2>
+      </div>
+      <p style="font-size:0.92rem;line-height:2.05;color:#54545f;margin:0;max-width:48ch">要件整理から運用まで、無理のない進め方でご一緒します。</p>
+    </div>
+    <ol style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:0 clamp(20px,3vw,40px);list-style:none;margin:0 0 28px;padding:0">
+      <sc-for list="{{ flow }}" as="f" hint-placeholder-count="5">
+        <li style="border-top:1px solid rgba(20,20,26,0.22);padding-top:20px;margin-bottom:26px" data-reveal="1">
+          <span style="font-family:Syne,sans-serif;font-weight:700;font-size:0.74rem;letter-spacing:0.18em;color:var(--ac,#1f6feb)">{{ f.no }}</span>
+          <h3 style="font-family:'Zen Old Mincho',serif;font-weight:700;font-size:1rem;line-height:1.5;margin:12px 0 8px">{{ f.title }}</h3>
+          <p style="font-size:0.8rem;line-height:1.85;color:#5c5c66;margin:0">{{ f.body }}</p>
+        </li>
+      </sc-for>
+    </ol>
+    <p style="max-width:62ch;font-size:0.87rem;line-height:1.95;color:#54545f;margin:0 0 clamp(56px,7vw,92px);padding-top:22px;border-top:1px solid rgba(20,20,26,0.14)">ウォーターフォール型の標準フローを基本に、案件の規模やフェーズに応じてスクラム・アジャイル開発も取り入れ、最適な進め方を選びます。</p>
+    <h3 style="font-family:'Zen Old Mincho',serif;font-weight:900;font-size:clamp(1.3rem,2.4vw,1.8rem);letter-spacing:-0.02em;margin:0 0 clamp(24px,3vw,36px)">ご依頼の形</h3>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:0 clamp(28px,4vw,56px)">
+      <sc-for list="{{ plans }}" as="p" hint-placeholder-count="3">
+        <article style="border-top:1px solid rgba(20,20,26,0.22);padding-top:22px;margin-bottom:28px" data-reveal="1">
+          <span style="font-family:Syne,sans-serif;font-weight:700;font-size:0.74rem;letter-spacing:0.18em;color:var(--ac,#1f6feb)">{{ p.no }}</span>
+          <h3 style="font-family:'Zen Old Mincho',serif;font-weight:700;font-size:1.08rem;line-height:1.55;margin:14px 0 12px">{{ p.title }}</h3>
+          <p style="font-size:0.88rem;line-height:1.95;color:#54545f;margin:0">{{ p.body }}</p>
+        </article>
+      </sc-for>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:0 clamp(28px,4vw,56px);margin-top:clamp(40px,5vw,68px)">
+      <div style="border-top:1px solid rgba(20,20,26,0.22);padding-top:22px;margin-bottom:24px">
+        <h3 style="font-family:'Zen Old Mincho',serif;font-weight:700;font-size:1.05rem;margin:0 0 12px">料金</h3>
+        <p style="font-size:0.88rem;line-height:1.95;color:#54545f;margin:0">プロジェクトの規模・要件に応じて個別にお見積りします（<strong style="color:#14141a">お見積り無料</strong>）。小さく始めて段階的に広げるスモールスタートにも対応します。</p>
+      </div>
+      <div style="border-top:1px solid rgba(20,20,26,0.22);padding-top:22px;margin-bottom:24px">
+        <h3 style="font-family:'Zen Old Mincho',serif;font-weight:700;font-size:1.05rem;margin:0 0 12px">体制</h3>
+        <p style="font-size:0.88rem;line-height:1.95;color:#54545f;margin:0">プロジェクトマネジメントを兼ねるシニアエンジニア（PM 兼 SE）を中核に、案件の規模に応じてエンジニアを増員する少数精鋭チームです。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="faq" data-screen-label="FAQ" style="scroll-snap-align:start;padding:clamp(90px,11vh,150px) 0;background:rgba(255,255,255,0.55);border-block:1px solid rgba(20,20,26,0.1)">
+  <div style="width:100%;max-width:1180px;margin:0 auto;padding:0 clamp(20px,5vw,48px)">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:24px clamp(32px,6vw,80px);align-items:end;border-top:2px solid #14141a;padding-top:22px;margin-bottom:clamp(40px,5vw,64px)" data-reveal="1">
+      <div>
+        <p style="font-family:Syne,sans-serif;font-weight:700;font-size:0.68rem;letter-spacing:0.24em;text-transform:uppercase;color:var(--ac,#1f6feb);margin:0 0 18px">FAQ</p>
+        <h2 style="font-family:'Zen Old Mincho',serif;font-weight:900;font-size:clamp(1.9rem,4vw,3.3rem);line-height:1.18;letter-spacing:-0.015em;margin:0">よくあるご質問</h2>
+      </div>
+      <p style="font-size:0.92rem;line-height:2.05;color:#54545f;margin:0;max-width:48ch">受託開発のご依頼・費用・契約形態について、よくいただく質問をまとめました。</p>
+    </div>
+    <dl style="margin:0;border-top:1px solid rgba(20,20,26,0.14)">
+      <sc-for list="{{ faqs }}" as="f" hint-placeholder-count="8">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px clamp(28px,4vw,64px);align-items:start;border-bottom:1px solid rgba(20,20,26,0.14);padding:clamp(20px,2.4vw,30px) 0" data-reveal="1">
+          <dt style="font-family:'Zen Old Mincho',serif;font-size:1rem;font-weight:700;line-height:1.65;letter-spacing:-0.012em;margin:0">{{ f.q }}</dt>
+          <dd style="margin:0;grid-column:span 2;font-size:0.87rem;line-height:2;color:#54545f">{{ f.a }}</dd>
+        </div>
+      </sc-for>
+    </dl>
+  </div>
+</section>
+
+<section id="company" data-screen-label="Company" style="scroll-snap-align:start;padding:clamp(90px,11vh,150px) 0">
+  <div style="width:100%;max-width:1180px;margin:0 auto;padding:0 clamp(20px,5vw,48px)">
+    <div style="border-top:2px solid #14141a;padding-top:22px;margin-bottom:clamp(40px,5vw,64px)" data-reveal="1">
+      <p style="font-family:Syne,sans-serif;font-weight:700;font-size:0.68rem;letter-spacing:0.24em;text-transform:uppercase;color:var(--ac,#1f6feb);margin:0 0 18px">Company</p>
+      <h2 style="font-family:'Zen Old Mincho',serif;font-weight:900;font-size:clamp(1.9rem,4vw,3.3rem);line-height:1.18;letter-spacing:-0.015em;margin:0">会社概要</h2>
+    </div>
+    <dl style="margin:0;border-top:1px solid rgba(20,20,26,0.14)">
+      <sc-for list="{{ overview }}" as="o" hint-placeholder-count="5">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:4px clamp(24px,4vw,64px);border-bottom:1px solid rgba(20,20,26,0.14);padding:clamp(18px,2.2vw,26px) 0" data-reveal="1">
+          <dt style="font-size:0.88rem;font-weight:700;margin:0">{{ o.label }}</dt>
+          <dd style="margin:0;grid-column:span 3;font-size:0.9rem;color:#54545f">{{ o.value }}</dd>
+        </div>
+      </sc-for>
+    </dl>
+  </div>
+</section>
+
+<section id="contact" data-screen-label="Contact" style="scroll-snap-align:start;position:relative;padding:clamp(100px,13vh,170px) 0;background:#14141a;color:#eeece7;overflow:hidden">
+  <canvas data-contact-canvas="" style="position:absolute;inset:0;width:100%;height:100%;display:block;opacity:0.9"></canvas>
+  <div style="position:relative;z-index:1;width:100%;max-width:1180px;margin:0 auto;padding:0 clamp(20px,5vw,48px)">
+    <p style="font-family:Syne,sans-serif;font-weight:700;font-size:0.68rem;letter-spacing:0.24em;text-transform:uppercase;color:#7fa9f5;margin:0 0 22px" data-reveal="1">Contact</p>
+    <h2 style="font-family:'Zen Old Mincho',serif;font-weight:900;font-size:clamp(2.2rem,6vw,5rem);line-height:1.12;letter-spacing:-0.025em;margin:0 0 26px;color:#eeece7;max-width:16ch">
+      <span style="display:block" data-reveal="wipe">一緒に、</span>
+      <span style="display:block;color:#7fa9f5" data-reveal="wipe" data-reveal-delay="130">いいものを</span>
+      <span style="display:block;color:#7fa9f5" data-reveal="wipe" data-reveal-delay="260">つくりましょう</span>
+    </h2>
+    <p style="font-size:0.95rem;line-height:2;color:#a3a3ad;margin:0 0 40px;max-width:46ch">お気軽にご相談ください。最短当日中にご返信します。</p>
+    <button data-copy="contact@promethix-tokyo.com" data-magnetic="1" style="display:inline-flex;align-items:center;gap:18px;background:transparent;border:1px solid rgba(238,236,231,0.4);color:#eeece7;padding:18px 26px;cursor:pointer;font-family:inherit;will-change:transform;transition:border-color .2s ease,background .2s ease" style-hover="border-color:#7fa9f5;background:rgba(127,169,245,0.08)">
+      <span style="font-family:Syne,sans-serif;font-weight:700;font-size:clamp(1rem,2vw,1.4rem);letter-spacing:-0.015em">contact@promethix-tokyo.com</span>
+      <span data-copy-badge="1" style="font-family:Syne,sans-serif;font-size:0.66rem;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:#8a8a92;border-left:1px solid rgba(238,236,231,0.24);padding-left:18px">Click to copy</span>
+    </button>
+    <address style="font-style:normal;font-size:0.84rem;color:#8a8a92;margin-top:44px;padding-top:22px;border-top:1px solid rgba(238,236,231,0.18);max-width:660px">〒150-0044 東京都渋谷区円山町5番3号 MIEUX渋谷ビル8階</address>
+  </div>
+</section>
+
+<footer style="background:#14141a;color:#eeece7;padding:36px 0;border-top:1px solid rgba(238,236,231,0.18)">
+  <div style="width:100%;max-width:1180px;margin:0 auto;padding:0 clamp(20px,5vw,48px);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:18px 32px">
+    <div style="display:flex;align-items:center;gap:11px">
+      <span style="display:grid;place-items:center;width:28px;height:28px;background:#eeece7;color:#14141a;font-family:Syne,sans-serif;font-weight:800;font-size:0.66rem">PX</span>
+      <span style="font-family:Syne,sans-serif;font-weight:700;font-size:0.86rem">Promethix LLC</span>
+    </div>
+    <nav style="display:flex;flex-wrap:wrap;gap:6px 20px">
+      <sc-for list="{{ nav }}" as="n" hint-placeholder-count="8">
+        <a href="{{ n.href }}" style="font-family:Syne,sans-serif;font-size:0.76rem;font-weight:500;color:#8a8a92" style-hover="color:#7fa9f5">{{ n.label }}</a>
+      </sc-for>
+    </nav>
+    <small style="font-size:0.74rem;color:#8a8a92">© 2026 Promethix合同会社 (Promethix LLC)</small>
+  </div>
+</footer>
+</x-dc>
+<!-- dc-source.jsx に分離 -->
+
+
