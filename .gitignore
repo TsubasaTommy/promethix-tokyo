@@ -8,3 +8,6 @@ dist
 
 # Claude で作成したデザインのバンドル（約17MB。抽出物は design/reference/ にある）
 Promethix LLC.html
+
+# Python のキャッシュ（scripts/ 用）
+__pycache__/

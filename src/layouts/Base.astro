@@ -50,9 +50,11 @@ const ogImageUrl = Astro.site ? new URL(ogImage, Astro.site).href : ogImage;
     <!-- 自己ホストフォント（Syne / Zen Kaku Gothic New / Zen Old Mincho）。
          @font-face が 251 サブセット分あり 144KB になるため、HTML へのインライン化を避けて
          public/ の静的スタイルシートとして別キャッシュで配る。実体は public/fonts/。
-         さらに描画をブロックしないよう media を後から切り替えて読み込む
-         （font-display: swap なのでフォント到着前もフォールバックで本文が読める） -->
-    <link rel="stylesheet" href="/fonts.css" media="print" onload="this.media='all'" />
+         さらに描画をブロックしないよう media="print" で読み込み、下のモジュールスクリプトが
+         media を all に切り替える（font-display: swap なのでフォント到着前もフォールバックで
+         本文が読める）。onload 属性を使わないのは、インラインイベントハンドラだと
+         CSP を厳しくした際に動かなくなるため -->
+    <link rel="stylesheet" href="/fonts.css" media="print" data-font-css />
     <noscript><link rel="stylesheet" href="/fonts.css" /></noscript>
 
     <link rel="canonical" href={canonical} />
@@ -98,6 +100,9 @@ const ogImageUrl = Astro.site ? new URL(ogImage, Astro.site).href : ogImage;
     <Footer />
 
     <script>
+      // 非ブロッキングで読み込んだフォントCSSを有効化する（<head> の media="print" を外す）
+      document.querySelector('link[data-font-css]')?.setAttribute('media', 'all');
+
       // 全ページ共通の挙動（イントロ・出現アニメ・カーソル・進捗・カウンタ・コピー）。
       // ページ側ではなくレイアウトで呼ぶことで、ページを増やしたときに呼び忘れて
       // オーバーレイが解除されないまま残る事故を防ぐ
