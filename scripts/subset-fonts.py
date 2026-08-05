@@ -38,14 +38,18 @@ ROOT = Path(__file__).resolve().parent.parent
 FONTS_DIR = ROOT / 'public' / 'fonts'
 FONTS_CSS = ROOT / 'public' / 'fonts.css'
 
-# 取得する書体とウェイト。マークアップが実際に要求する組み合わせだけを並べる
-#   Syne               … ラベル・数字・タグ・nav・マーキー（可変 400..800）
+# 取得する書体と wght の指定（Google Fonts CSS2 API の記法をそのまま渡す）。
+# マークアップが実際に要求する組み合わせだけを並べる。
+#   Syne               … ラベル・数字・タグ・nav・マーキー。可変フォントなので
+#                         `400..800` の範囲指定にして1ファイルで全ウェイトを賄う
+#                         （`400;500;600;700;800` と書くと静的インスタンスが5個返り、
+#                          同じ内容のファイルを5回ダウンロードすることになる）
 #   Zen Kaku Gothic New … 本文（400）とラベル強調（700）
 #   Zen Old Mincho      … 見出し（700 / 900）
-FAMILIES: list[tuple[str, list[int]]] = [
-    ('Syne', [400, 500, 600, 700, 800]),
-    ('Zen Kaku Gothic New', [400, 700]),
-    ('Zen Old Mincho', [700, 900]),
+FAMILIES: list[tuple[str, str]] = [
+    ('Syne', '400..800'),
+    ('Zen Kaku Gothic New', '400;700'),
+    ('Zen Old Mincho', '700;900'),
 ]
 
 # woff2 を返させるために必要（古い UA だと ttf が返る）
@@ -144,71 +148,78 @@ def main() -> int:
     downloaded: list[tuple[str, bytes]] = []  # (ファイル名, 中身)
     css_blocks: list[str] = []
 
-    def request_faces(family: str, weights: list[int], subset: list[str]) -> list[tuple[str, str]]:
-        """(font-weight, woff2 URL) の一覧を返す。text= が長すぎる場合は文字集合を
-        2分割して再帰し、複数チャンクに分けて取得する。"""
-        spec = ';'.join(str(w) for w in weights)
+    def request_faces(
+        family: str, wght: str, subset: list[str], split: bool = False
+    ) -> list[dict[str, str | None]]:
+        """@font-face を {weight, src, range} の形で返す。
+
+        - `text=` を使うと Google が返す src は `https://fonts.gstatic.com/l/font?kit=...`
+          という拡張子の無い URL になる（`.woff2` で終わらない）ので、末尾で判定しない。
+        - Google が `unicode-range` を返してきた場合はその値をそのまま使う。
+        - URL が長すぎて弾かれた場合は文字集合を2分割して再帰する。この場合 Google 側は
+          範囲を返さないので、自分が投げた文字集合から `unicode-range` を組み立てる。
+        """
         url = (
             'https://fonts.googleapis.com/css2?family='
             + urllib.parse.quote(family.replace(' ', '+'), safe='+')
-            + f':wght@{spec}&display=swap&text='
+            + f':wght@{wght}&display=swap&text='
             + urllib.parse.quote(''.join(subset), safe='')
         )
         try:
             css = fetch(url).decode('utf-8')
         except urllib.error.HTTPError as e:
-            if e.code in (400, 413, 414) and len(subset) > 40:
+            if e.code in (400, 413, 414, 431) and len(subset) > 40:
                 half = len(subset) // 2
                 print(f'    … text= が長すぎたため分割（HTTP {e.code}、{len(subset)}字 → '
                       f'{half}字 + {len(subset) - half}字）')
-                return request_faces(family, weights, subset[:half]) + request_faces(
-                    family, weights, subset[half:]
+                return request_faces(family, wght, subset[:half], True) + request_faces(
+                    family, wght, subset[half:], True
                 )
             raise
 
-        faces = re.findall(r'@font-face\s*\{(.*?)\}', css, re.S)
-        out: list[tuple[str, str]] = []
-        for face in faces:
+        out: list[dict[str, str | None]] = []
+        for face in re.findall(r'@font-face\s*\{(.*?)\}', css, re.S):
             weight_m = re.search(r'font-weight:\s*([^;]+);', face)
-            src_m = re.search(r'url\((https://[^)]+\.woff2)\)', face)
+            src_m = re.search(r'url\((https?://[^)]+)\)', face)
+            range_m = re.search(r'unicode-range:\s*([^;]+);', face)
             if not src_m:
                 continue
-            out.append((weight_m.group(1).strip() if weight_m else '400', src_m.group(1)))
+            out.append({
+                'weight': weight_m.group(1).strip() if weight_m else '400',
+                'src': src_m.group(1),
+                'range': range_m.group(1).strip() if range_m else (
+                    unicode_range(subset) if split else None
+                ),
+            })
         return out
 
-    for family, weights in FAMILIES:
-        chunks: list[list[str]] = []
+    for family, wght in FAMILIES:
         try:
-            # 分割が起きたかを知るため、まず全体で1回試す
-            faces = request_faces(family, weights, sorted(chars))
-            chunks = [sorted(chars)]
+            faces = request_faces(family, wght, sorted(chars))
+        except urllib.error.HTTPError as e:
+            print(f'  ✗ {family}: HTTP {e.code} で取得できませんでした。')
+            return 1
         except urllib.error.URLError as e:
-            reason = getattr(e, 'reason', e)
-            print(f'  ✗ {family}: 取得できませんでした（{reason}）。ネットワークを確認してください。')
+            print(f'  ✗ {family}: 取得できませんでした（{getattr(e, "reason", e)}）。'
+                  f' ネットワークを確認してください。')
             return 1
 
         if not faces:
             print(f'  ✗ {family}: @font-face が返ってきませんでした。書体名を確認してください。')
             return 1
 
-        # 同じウェイトが複数返る場合＝分割が起きた場合。その順番で文字集合も等分する
-        per_weight: dict[str, list[str]] = {}
-        for weight, _ in faces:
-            per_weight.setdefault(weight, [])
-        n_chunks = len(faces) // max(1, len(per_weight))
-        all_chars = sorted(chars)
-        size = (len(all_chars) + n_chunks - 1) // n_chunks
-        chunks = [all_chars[i * size:(i + 1) * size] for i in range(n_chunks)]
-
         seen: dict[str, int] = {}
-        for weight, src in faces:
+        for face in faces:
+            weight = str(face['weight'])
             idx = seen.get(weight, 0)
             seen[weight] = idx + 1
-            suffix = '' if n_chunks == 1 else f'-{idx + 1}'
+            # 同じウェイトが複数返るのは分割された場合。その時だけ連番を付ける
+            same = sum(1 for f in faces if f['weight'] == weight)
+            suffix = '' if same == 1 else f'-{idx + 1}'
             name = f'{slug(family)}-{slug(weight)}{suffix}.woff2'
-            body = fetch(src)
+            body = fetch(str(face['src']))
             downloaded.append((name, body))
-            ur = '' if n_chunks == 1 else f'  unicode-range: {unicode_range(chunks[idx])};\n'
+            ur = f'  unicode-range: {face["range"]};\n' if face['range'] else ''
             css_blocks.append(
                 '@font-face {\n'
                 f"  font-family: '{family}';\n"
