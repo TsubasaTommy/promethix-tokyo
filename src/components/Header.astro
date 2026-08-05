@@ -1,28 +1,31 @@
 ---
 import Brand from '@/components/Brand.astro';
-import { siteNav } from '@/data/site';
+import { company, siteNav } from '@/data/site';
 ---
 
 <header class="site-header">
-  <div class="container site-header__inner">
-    <Brand href="/" size="md" />
+  <div class="site-header__inner">
+    <Brand href="/" tone="ink" />
 
     <nav class="site-nav" aria-label="グローバルナビ">
       <ul>
         {siteNav.map((item) => (
           <li>
-            <a href={item.href} class="site-nav__link">{item.label}</a>
+            <a href={item.href} data-nav={item.href.slice(1)}>{item.label}</a>
           </li>
         ))}
       </ul>
     </nav>
 
-    <a href="#contact" class="btn btn--primary site-header__cta">お問い合わせ</a>
+    <a href={`mailto:${company.email}`} class="btn btn--solid site-header__cta" data-magnetic>お問い合わせ</a>
 
-    <button class="site-header__toggle" aria-label="メニューを開閉" data-menu-toggle>
+    <button class="site-header__toggle" aria-label="メニューを開閉" aria-expanded="false" data-menu-toggle>
       <span></span><span></span><span></span>
     </button>
   </div>
+
+  <!-- スクロール進捗（幅は src/lib/ui-chrome.ts が更新する） -->
+  <div data-progress aria-hidden="true"></div>
 </header>
 
 <style>
@@ -30,50 +33,43 @@ import { siteNav } from '@/data/site';
     position: sticky;
     top: 0;
     z-index: 50;
-    background: rgba(255, 255, 255, 0.92); /* blur 無効時（モバイル）の視認性を確保する不透明寄り背景 */
-    border-bottom: 1px solid var(--color-border);
+    /* blur が効かない環境でも読めるよう不透明寄りにしておく */
+    background: rgba(238, 236, 231, 0.92);
+    border-bottom: 1px solid rgba(20, 20, 26, 0.1);
   }
 
   /* backdrop-filter はスクロール中の合成コストが高くモバイルGPUでジャンク要因になるため、
-     デスクトップ幅（既存ブレークポイント 800px と整合する 801px 以上）に限定して有効化する */
-  @media (min-width: 801px) {
+     デスクトップ幅に限定して有効化する */
+  @media (min-width: 861px) {
     .site-header {
-      background: rgba(255, 255, 255, 0.82);
-      -webkit-backdrop-filter: saturate(180%) blur(16px);
-      backdrop-filter: saturate(180%) blur(16px);
+      background: rgba(238, 236, 231, 0.72);
+      -webkit-backdrop-filter: saturate(150%) blur(14px);
+      backdrop-filter: saturate(150%) blur(14px);
     }
   }
 
   .site-header__inner {
+    width: 100%;
+    max-width: var(--container);
+    margin: 0 auto;
+    /* .container と同じ左右余白にする（元デザインはヘッダーだけ下限16pxで揃っていなかった） */
+    padding: 0 var(--pad-x);
+    height: var(--header-h);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    height: 72px;
     gap: 16px;
   }
 
   .site-nav ul {
     display: flex;
-    gap: 4px;
+    gap: clamp(10px, 1.6vw, 22px);
     list-style: none;
     margin: 0;
     padding: 0;
   }
 
-  .site-nav__link {
-    display: block;
-    padding: 6px 14px;
-    border-radius: 8px;
-    font-size: 0.875rem;
-    font-weight: 500;
-    color: var(--color-text-muted);
-    transition: color 0.15s ease, background 0.15s ease;
-  }
-
-  .site-nav__link:hover {
-    color: var(--color-text);
-    background: var(--color-bg-soft);
-  }
+  .site-header__cta { padding: 11px 20px; font-size: 0.76rem; }
 
   .site-header__toggle {
     display: none;
@@ -84,17 +80,16 @@ import { siteNav } from '@/data/site';
     cursor: pointer;
     padding: 8px;
   }
-
   .site-header__toggle span {
     display: block;
     width: 22px;
     height: 2px;
-    background: var(--color-text);
-    border-radius: 2px;
-    transition: transform 0.2s ease, opacity 0.2s ease;
+    background: var(--ink);
   }
 
-  @media (max-width: 800px) {
+  /* 元デザインの nav は折り返しもメニュー化もせず、狭い画面では単に見切れる作りだった。
+     8項目あるためモバイルではドロワーに切り替える */
+  @media (max-width: 860px) {
     .site-nav,
     .site-header__cta { display: none; }
     .site-header__toggle { display: inline-flex; }
@@ -102,21 +97,19 @@ import { siteNav } from '@/data/site';
     .site-header[data-open='true'] .site-nav {
       display: block;
       position: fixed;
-      top: 72px;
+      top: var(--header-h);
       inset-inline: 0;
-      background: var(--color-bg);
+      background: var(--bone);
       padding: 12px 0 20px;
-      border-bottom: 1px solid var(--color-border);
-      box-shadow: var(--shadow-md);
+      border-bottom: 1px solid rgba(20, 20, 26, 0.1);
     }
-
     .site-header[data-open='true'] .site-nav ul {
       flex-direction: column;
       gap: 2px;
-      padding-inline: 16px;
+      padding-inline: 20px;
     }
-
-    .site-header[data-open='true'] .site-nav__link {
+    .site-header[data-open='true'] .site-nav a {
+      display: block;
       padding-block: 12px;
     }
   }
@@ -128,11 +121,14 @@ import { siteNav } from '@/data/site';
   toggle?.addEventListener('click', () => {
     const open = header?.getAttribute('data-open') === 'true';
     header?.setAttribute('data-open', open ? 'false' : 'true');
+    toggle.setAttribute('aria-expanded', open ? 'false' : 'true');
   });
+
   // リンク個別ではなく nav へのイベント委譲。項目が増減してもリスナは1つで済む
   document.querySelector('.site-nav')?.addEventListener('click', (e) => {
-    if (e.target instanceof Element && e.target.closest('.site-nav__link')) {
+    if (e.target instanceof Element && e.target.closest('[data-nav]')) {
       header?.setAttribute('data-open', 'false');
+      toggle?.setAttribute('aria-expanded', 'false');
     }
   });
 </script>

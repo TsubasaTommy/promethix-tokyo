@@ -1,0 +1,14 @@
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-snap-type: y proximity; background: #eeece7; }
+  body { margin: 0; background: #eeece7; color: #14141a; font-family: 'Zen Kaku Gothic New', sans-serif; -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+  a { color: #14141a; text-decoration: none; transition: color .2s ease; }
+  a:hover { color: var(--ac, #1f6feb); }
+  ::selection { background: var(--ac, #1f6feb); color: #fff; }
+  @keyframes rise { from { opacity: 0; transform: translateY(30px); } to { opacity: 1; transform: none; } }
+  @keyframes riseSm { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+  @keyframes wipeUp { from { clip-path: inset(0 0 110% 0); transform: translateY(0.16em); } to { clip-path: inset(0 0 -20% 0); transform: none; } }
+  @keyframes growX { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+  @keyframes marquee { from { transform: translate3d(0,0,0); } to { transform: translate3d(-50%,0,0); } }
+  @keyframes blink { 0%,100% { opacity: .25; } 50% { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } html { scroll-snap-type: none; } }

@@ -5,3 +5,6 @@ dist
 .env
 .env.production
 *.log
+
+# Claude で作成したデザインのバンドル（約17MB。抽出物は design/reference/ にある）
+Promethix LLC.html

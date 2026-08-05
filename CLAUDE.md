@@ -33,22 +33,33 @@ Astro 6 製の静的コーポレートサイト（受託開発会社 Promethix L
 
 ## スタイリング
 
-- `src/styles/global.css` の `:root` に **デザイントークン**（カラー・角丸・シャドウ・コンテナ幅・フォント）を集約。ブランドカラーは `--color-accent: #6366f1`（サブ `--color-accent-2: #06b6d4`、`--gradient-accent` でグラデーション）。配色変更はこの変数を編集する。
-- 透過色は `rgba(var(--color-accent-rgb), α)` で作る（`--color-accent-rgb` / `--color-accent-2-rgb` は同じ色の RGB チャンネル。アクセント色を変えるときは hex と合わせて更新する）。
-- **ユーティリティクラス**も global.css に定義: `.btn`（`--primary` / `--ghost`）, `.card`, `.section`（`--soft`）, `.section__header`, `.container`, `.grid--2` / `.grid--3`, `.eyebrow`, `.gradient-text`, `.fade-up`。
-- **`.card` と `.fade-up` の併用には既知の落とし穴がある**: 両者は同詳細度（クラス1つ）で `.fade-up` が後方にあるため、`.fade-up` の `transition` ショートハンドが `.card` のそれを上書きし、ホバーの `box-shadow` / `border-color` がトランジションしなくなる（`transition-delay` の段差も残る）。ホバー挙動を正しく効かせたいカードは、`.strength` のようにスコープ CSS 側（詳細度 0,2,0）で枠・余白・transition を持たせて `.fade-up` に勝たせる。
-- ページ・コンポーネント固有のスタイルは各 `.astro` の `<style>` ブロック（スコープ CSS）。**`index.astro` のスコープ CSS は同ファイル内の全セクションで共有される**点に注意。セクションをまたいで使う部品は用途中立な名前にしてある（`.card-icon` = Services / Works / Plans のグラデーションアイコン、`.tag-list` = Services / Tech / Works のタグ列。差分は `.service-card__tags` などの併用クラスで持つ）。
-- ブランドマーク（PX ロゴ＋社名）は `src/components/Brand.astro`。ヘッダーは `size="md"`、フッターは `size="sm"`（差分はサイズのみ）。
+デザインは Claude で作成した1枚もののビジュアル（元データは `design/reference/`、詳細はそこの README）を移植したもの。基調は **骨色 `#eeece7` の地に黒インク `#14141a`、アクセントは青 `#1f6feb`**。書体は3つで役割を分ける。
 
-**クライアントサイドの挙動は `index.astro` の `<script>` に集約**:
-- `.fade-up` + `IntersectionObserver` によるスクロール出現アニメーション。新しい要素をフェードインさせたいときは `fade-up` クラスを付けるだけでよい（observer が一括監視）。段階表示は各要素に `style="--i:n"` で順番だけ渡し、刻み幅はセクション側で `--fade-step` を上書きして決める（既定 0.1s）。`transition-delay` を直接書かないこと。
-- `[data-copy]` 属性のボタンでクリップボードコピー（お問い合わせメールのコピー UI）。
+| 用途 | 書体 | CSS 変数 |
+|---|---|---|
+| 見出し（h1〜h4・FAQ の質問） | Zen Old Mincho（明朝） | `--font-display` |
+| 本文 | Zen Kaku Gothic New | `--font-body` |
+| ラベル・数字・タグ・nav・マーキー | Syne | `--font-ui` |
+
+- フォントは **`public/fonts.css` ＋ `public/fonts/`（251サブセット）で自己ホスト**。`astro:fonts` は使っていない（Google Fonts から取得するため、外向き通信のない環境でビルドできない）。@font-face が 144KB あるので HTML にインライン化させず `Base.astro` から `<link>` で読む。サブセットは「サイトに出現する文字を含むものだけ」に絞ってあるので、**本文に新しい漢字を追加したら `design/reference/README.md` の手順でサブセットを見直す**こと。
+- `src/styles/global.css` の `:root` にトークンを集約。色は `--bone` / `--ink` / `--ac` / `--ac-ink` / `--ac-bright` / `--muted` / `--label` / `--faint` / `--on-dark` / `--on-dark-dim`、罫線は `--rule-strong` / `--rule-card` / `--rule-row` / `--rule-hair` / `--rule-on-dark`。
+- **小さな文字にアクセント色を使うときは `--ac-ink`**（`--ac` は骨色地で 3.93:1 しかなく本文サイズの AA に届かない。`--ac-ink` は 4.71:1）。
+- 共通クラス: `.container` / `.section`（`--zone` = 薄い白の面、`--dark` = 全面反転）/ `.section-head`（`--wide`）/ `.eyebrow` / `.lead` / `.num` / `.btn`（`--solid` / `--outline`）/ `.cards`（`--wide`）/ `.card` / `.rows` / `.spec` / `.tags`。
+- 影と角丸は使わない（カーソルリングの円だけが例外）。構造は罫線と余白で示す。
+- 行長は `ch` ではなく `em` で指定する（`ch` はラテン「0」の字幅基準で、和文だと想定の半分程度の幅になる）。
+
+**クライアントサイドの挙動は2つのモジュールに分離**（どちらも依存ライブラリなし）:
+
+- **`src/lib/hero-particles.ts`** — Hero の WebGL2 パーティクル。Canvas 2D に "PX" を描いて不透明ピクセルを座標として抽出し、18000点を `POINTS` で描画する。下から集束・ポインタで反発・クリックで爆発・スクロールで散開。**GLSL は元デザインから一字一句そのまま**なので、見た目を変えたくないなら数式を触らないこと。`prefers-reduced-motion` では集束後の1フレームだけ描く。WebGL2 が無い環境では `null` を返して何も描かない。
+- **`src/lib/ui-chrome.ts`** — イントロオーバーレイ / `[data-reveal]` の出現 / カスタムカーソルとマグネットボタン / スクロール進捗と nav の現在地 / カウントアップ / メールのコピー。**必要な `data-*` 属性はこのファイル先頭のコメントに一覧がある**。要素が無い機能は黙ってスキップする。
+
+タイミングは元デザインの値をそのまま使っている（イントロ 1100ms、カウントアップは表示から 2100ms 待って 1400ms、Hero の見出しは `animation-delay` 1.6s/1.76s）。**イントロと Hero の演出は重なる前提で調整されている**ので、片方だけ削ると「一瞬本文が見えて消える」ような破綻が起きる。
 
 ## 編集ガイド
 
 | 変更したい内容 | 対象 |
 |---|---|
-| Hero の見出し・数字 | `src/pages/index.astro`（Hero セクション内の `hero__stats`） |
+| Hero の見出し・数字 | `src/pages/index.astro`（Hero セクションの `.hero__title` と `.stats` の `data-count`） |
 | 強み（About の3項目） | `src/pages/index.astro` の `strengths` 配列 |
 | サービス内容 | `src/pages/index.astro` の `services` 配列 |
 | 開発実績（Works） | `src/pages/index.astro` の `works` 配列 |
@@ -61,10 +72,13 @@ Astro 6 製の静的コーポレートサイト（受託開発会社 Promethix L
 | 会社概要の行構成 | `src/pages/index.astro` の `overview` 配列（値は `src/data/site.ts` から取る） |
 | 構造化データ（JSON-LD） | `src/pages/index.astro` の `jsonLd`（`Base.astro` が `<head>` に出力） |
 | title / meta description | `src/pages/index.astro` の `<Base>` 呼び出し（`Base.astro` が会社名サフィックスを付与） |
-| OGP / アイコン画像 | `design/*.svg` を編集して `pnpm gen:images`（出力は `public/og.png` / `logo.png` / `apple-touch-icon.png`） |
+| OGP / アイコン画像 | `design/*.svg` を編集して `pnpm gen:images`（出力は `public/og.png` / `logo.png` / `apple-touch-icon.png`）。**現在の OGP はダーク基調の旧デザインのままで、骨色の新デザインと揃っていない** |
+| Hero のパーティクル（点数・字形・アクセント色） | `src/pages/index.astro` の `<script>` から `initHeroParticles()` に渡すオプション（既定 18000点 / "PX" / `#1f6feb`） |
+| フォント | `public/fonts.css`（実体は `public/fonts/`）。手順は `design/reference/README.md` |
 | グローバルナビ | **`src/data/site.ts` の `siteNav` 配列**（Header / Footer が共有） |
 | フッターのレイアウト・コピーライト表記 | `src/components/Footer.astro`（社名・メールの値自体は `src/data/site.ts`） |
 | 配色・タイポグラフィ | `src/styles/global.css`（`:root` 変数） |
+| 元デザインとの対応・意図的な差分 | `design/reference/README.md` |
 | LLM 向けサイト概要 | `public/llms.txt`（`index.astro` の各配列と内容が重複するため、サービス・技術スタック・強みを変えたら合わせて更新する） |
 
 **Works（実績）掲載時の制約**: 守秘義務のため、プロジェクトのコードネーム・クライアント名・業界（ドメイン）は記載しない。掲載してよいのは「システム種別・機能・規模感・公開されている技術スタック」まで。

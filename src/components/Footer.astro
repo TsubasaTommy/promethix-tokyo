@@ -6,19 +6,16 @@ const year = new Date().getFullYear();
 ---
 
 <footer class="site-footer">
-  <div class="container">
+  <div class="container site-footer__inner">
     <div class="site-footer__top">
-      <Brand size="sm" />
+      <Brand tone="bone" />
       <nav class="site-footer__nav" aria-label="フッターナビ">
-        {siteNav.map((item) => (
-          <a href={item.href}>{item.label}</a>
-        ))}
+        {siteNav.map((item) => <a href={item.href}>{item.label}</a>)}
       </nav>
     </div>
+
     <div class="site-footer__bottom">
-      <div class="site-footer__links">
-        <a href={`mailto:${company.email}`}>{company.email}</a>
-      </div>
+      <a class="site-footer__mail" href={`mailto:${company.email}`}>{company.email}</a>
       <small class="site-footer__copy">© {year} {companyFullName}</small>
     </div>
   </div>
@@ -26,9 +23,10 @@ const year = new Date().getFullYear();
 
 <style>
   .site-footer {
-    border-top: 1px solid var(--color-border);
-    padding-block: 40px;
-    background: var(--color-bg);
+    background: var(--ink);
+    color: var(--bone);
+    padding: 36px 0;
+    border-top: var(--rule-on-dark);
   }
 
   .site-footer__top {
@@ -37,8 +35,8 @@ const year = new Date().getFullYear();
     justify-content: space-between;
     gap: 20px 32px;
     flex-wrap: wrap;
-    padding-bottom: 28px;
-    border-bottom: 1px solid var(--color-border);
+    padding-bottom: 26px;
+    border-bottom: var(--rule-on-dark);
   }
 
   .site-footer__nav {
@@ -46,16 +44,13 @@ const year = new Date().getFullYear();
     flex-wrap: wrap;
     gap: 6px 20px;
   }
-
   .site-footer__nav a {
-    font-size: 0.85rem;
-    color: var(--color-text-muted);
-    transition: color 0.15s ease;
+    font-family: var(--font-ui);
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--on-dark-dim);
   }
-
-  .site-footer__nav a:hover {
-    color: var(--color-accent);
-  }
+  .site-footer__nav a:hover { color: var(--ac-bright); }
 
   .site-footer__bottom {
     display: flex;
@@ -63,22 +58,21 @@ const year = new Date().getFullYear();
     justify-content: space-between;
     gap: 16px 24px;
     flex-wrap: wrap;
-    padding-top: 24px;
+    padding-top: 22px;
   }
 
-  .site-footer__links a {
-    font-size: 0.875rem;
-    color: var(--color-text-muted);
-    transition: color 0.15s ease;
+  .site-footer__mail {
+    font-family: var(--font-ui);
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--on-dark);
   }
-
-  .site-footer__links a:hover {
-    color: var(--color-accent);
-  }
+  .site-footer__mail:hover { color: var(--ac-bright); }
 
   .site-footer__copy {
-    font-size: 0.8rem;
-    color: var(--color-text-muted);
+    font-family: var(--font-ui);
+    font-size: 0.72rem;
+    color: var(--on-dark-dim);
   }
 
   @media (max-width: 600px) {
