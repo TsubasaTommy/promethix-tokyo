@@ -23,10 +23,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
       - name: Build with Astro
         # pnpm-lock.yaml を検出し install→astro build→dist を Pages アーティファクトとして upload
-        uses: withastro/action@v3
+        # v6 は内部の setup-node / pnpm-action-setup / upload-pages-artifact が Node 24 対応版
+        uses: withastro/action@v6
         with:
           node-version: 22 # pnpm CLI が要求する Node >=22.13 を満たす
           package-manager: pnpm@latest
@@ -40,4 +41,4 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
