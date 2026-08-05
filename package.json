@@ -8,7 +8,8 @@
     "start": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "astro": "astro"
+    "astro": "astro",
+    "gen:images": "node scripts/generate-images.mjs"
   },
   "dependencies": {
     "@astrojs/sitemap": "^3.7.3",

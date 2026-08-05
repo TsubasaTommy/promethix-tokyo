@@ -1,5 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
+import { addressLine, company, companyFullName } from '@/data/site';
 
 const strengths = [
   {
@@ -19,18 +20,21 @@ const strengths = [
   },
 ];
 
+// 開発系サービスで共通のタグセット（Webアプリ開発 / 業務システム開発で共有）
+const devStackTags = ['GCP', 'Go', 'PHP', 'Echo', 'Laravel', 'Laravel Octane (FrankenPHP)', 'gRPC', 'Mysql', 'Postgre', 'BigQuery'];
+
 const services = [
   {
     icon: '◈',
     title: 'Webアプリ開発, API構築',
     body: 'マイクロサービス・SaaS・社内ツール・LPまで、要件に合わせた最適なスタックで構築します。自社プロダクトで磨いた設計力をそのまま提供します。',
-    tags: ['GCP', 'Go', 'PHP', 'Echo', 'Laravel', 'Laravel Octane (FrankenPHP)' ,'gRPC', 'Mysql', 'Postgre', 'BigQuery' ],
+    tags: devStackTags,
   },
   {
     icon: '◉',
     title: '業務システム開発',
     body: '請求・記録・スケジューリングなど、複雑な業務プロセスを長期運用に耐える設計でシステム化します。要件整理から実装・運用までワンストップ。',
-    tags: ['GCP', 'Go', 'PHP', 'Echo', 'Laravel', 'Laravel Octane (FrankenPHP)' ,'gRPC', 'Mysql', 'Postgre', 'BigQuery' ],
+    tags: devStackTags,
   },
   {
     icon: '◎',
@@ -167,12 +171,25 @@ const plans = [
   },
 ];
 
+// Process セクション末尾の補足カード（料金・体制）
+const processNotes = [
+  {
+    title: '料金',
+    body: 'プロジェクトの規模・要件に応じて個別にお見積りします（<strong>お見積り無料</strong>）。小さく始めて段階的に広げるスモールスタートにも対応します。',
+  },
+  {
+    title: '体制',
+    body: 'プロジェクトマネジメントを兼ねるシニアエンジニア（PM 兼 SE）を中核に、案件の規模に応じてエンジニアを増員する少数精鋭チームです。',
+  },
+];
+
+// 表示値は src/data/site.ts（会社情報の単一ソース）から組み立てる
 const overview: { label: string; value: string; datetime?: string }[] = [
-  { label: '会社名',    value: 'Promethix合同会社 (Promethix LLC)' },
-  { label: '代表社員',  value: '山本 翼' },
-  { label: '設立',      value: '2026年7月', datetime: '2026-07' },
-  { label: '事業内容',  value: 'Webアプリ・業務システムの受託開発' },
-  { label: '所在地',    value: '〒150-0044 東京都渋谷区円山町5番3号 MIEUX渋谷ビル8階' },
+  { label: '会社名',    value: companyFullName },
+  { label: '代表社員',  value: company.founder },
+  { label: '設立',      value: company.founded.label, datetime: company.founded.iso },
+  { label: '事業内容',  value: company.businessDescription },
+  { label: '所在地',    value: addressLine },
 ];
 
 // 対応技術スタック（公開技術のみ。守秘義務に無関係）。技術指定KW（Laravel/Go/FastAPI 受託開発 等）の回収用
@@ -199,7 +216,7 @@ const techStack = [
 const faqs = [
   {
     q: '対応エリアはどこですか？',
-    a: '東京都渋谷区円山町（道玄坂）に拠点を置いていますが、打ち合わせはオンライン中心のため、全国どこからのご依頼にも対応できます。',
+    a: '東京都内に拠点を置いていますが、打ち合わせはオンライン中心のため、全国どこからのご依頼にも対応できます。',
   },
   {
     q: '費用の目安は？お見積りは無料ですか？',
@@ -232,35 +249,40 @@ const faqs = [
 ];
 
 // 構造化データ（schema.org JSON-LD）。@id で相互参照し同一エンティティの複数側面として統合させる
-const SITE = 'https://promethix-tokyo.com';
+// URL は astro.config.mjs の site を単一ソースとする。未設定のまま localhost を構造化データに
+// 焼き込むと検索エンジンに無効な JSON-LD を配信してしまうため、黙って続行せずビルドを止める
+if (!Astro.site) {
+  throw new Error('astro.config.mjs の site が未設定です（JSON-LD の絶対URL生成に必要）');
+}
+const SITE = Astro.site.origin;
 const jsonLd = {
   '@context': 'https://schema.org',
   '@graph': [
     {
       '@type': ['Organization', 'ProfessionalService'],
       '@id': `${SITE}/#organization`,
-      name: 'Promethix合同会社',
-      alternateName: 'Promethix LLC',
-      legalName: 'Promethix合同会社',
+      name: company.legalName,
+      alternateName: company.brandName,
+      legalName: company.legalName,
       url: SITE,
       logo: `${SITE}/logo.png`,
       image: `${SITE}/og.png`,
-      email: 'contact@promethix-tokyo.com',
-      foundingDate: '2026-07',
-      founder: { '@type': 'Person', name: '山本 翼' },
+      email: company.email,
+      foundingDate: company.founded.iso,
+      founder: { '@type': 'Person', name: company.founder },
       address: {
         '@type': 'PostalAddress',
-        postalCode: '150-0044',
-        addressRegion: '東京都',
-        addressLocality: '渋谷区',
-        streetAddress: '円山町5番3号 MIEUX渋谷ビル8階',
+        postalCode: company.address.postalCode,
+        addressRegion: company.address.region,
+        addressLocality: company.address.locality,
+        streetAddress: company.address.street,
         addressCountry: 'JP',
       },
       areaServed: { '@type': 'Country', name: '日本' },
-      serviceType: 'Webアプリ・業務システムの受託開発',
+      serviceType: company.businessDescription,
       contactPoint: {
         '@type': 'ContactPoint',
-        email: 'contact@promethix-tokyo.com',
+        email: company.email,
         contactType: 'customer service',
         availableLanguage: 'Japanese',
       },
@@ -269,7 +291,7 @@ const jsonLd = {
       '@type': 'WebSite',
       '@id': `${SITE}/#website`,
       url: SITE,
-      name: 'Promethix LLC',
+      name: company.brandName,
       inLanguage: 'ja',
       publisher: { '@id': `${SITE}/#organization` },
     },
@@ -287,8 +309,8 @@ const jsonLd = {
 ---
 
 <Base
-  title="渋谷の受託開発会社・Webアプリ／業務システム開発"
-  description="渋谷・道玄坂の受託開発会社 Promethix LLC。Webアプリ・業務システム開発から運用保守まで、自社プロダクトで磨いた設計力と生成AIで長く使えるシステムを構築。お見積り無料。"
+  title="受託開発会社・Webアプリ／業務システム開発"
+  description="受託開発会社 Promethix LLC。Webアプリ・業務システム開発から運用保守まで、自社プロダクトで磨いた設計力と生成AIで長く使えるシステムを構築。お見積り無料。"
   jsonLd={jsonLd}
 >
 
@@ -299,22 +321,22 @@ const jsonLd = {
       <div class="hero__blob hero__blob--2"></div>
     </div>
     <div class="container hero__inner">
-      <p class="eyebrow fade-up" lang="en">Software Development — Shibuya, Tokyo</p>
-      <h1 class="fade-up" style="transition-delay: 0.07s">
+      <p class="eyebrow fade-up" lang="en">Software Development — Tokyo, Japan</p>
+      <h1 class="fade-up" style="--i:1">
         自社開発で磨かれた<br />
         <span class="gradient-text">技術力をあなたへ。</span>
       </h1>
-      <p class="hero__lead fade-up" style="transition-delay: 0.14s">
+      <p class="hero__lead fade-up" style="--i:2">
         多くの自社プロダクトを支える現役エンジニアチームが、<br class="hero__br" />
         最新AIと要件に合わせた設計で、長く使えるシステムを構築します。
       </p>
-      <div class="hero__actions fade-up" style="transition-delay: 0.21s">
-        <a href="mailto:contact@promethix-tokyo.com" class="btn btn--primary">
+      <div class="hero__actions fade-up" style="--i:3">
+        <a href={`mailto:${company.email}`} class="btn btn--primary">
           お問い合わせはこちら →
         </a>
         <a href="#services" class="btn btn--ghost">サービスを見る</a>
       </div>
-      <dl class="hero__stats fade-up" style="transition-delay: 0.28s">
+      <dl class="hero__stats fade-up" style="--i:4">
         <div><dt>開発プロジェクト</dt><dd>30<small>+</small></dd></div>
         <div><dt>継続運用中システム</dt><dd>5<small>+</small></dd></div>
       </dl>
@@ -358,10 +380,10 @@ const jsonLd = {
       <div class="grid grid--3">
         {services.map((s, i) => (
           <article class="card service-card fade-up" style={`--i:${i}`}>
-            <span class="service-card__icon" aria-hidden="true">{s.icon}</span>
+            <span class="card-icon" aria-hidden="true">{s.icon}</span>
             <h3>{s.title}</h3>
             <p>{s.body}</p>
-            <ul class="service-card__tags" role="list">
+            <ul class="tag-list service-card__tags" role="list">
               {s.tags.map(t => <li>{t}</li>)}
             </ul>
           </article>
@@ -382,7 +404,7 @@ const jsonLd = {
       <div class="grid grid--2">
         {works.map((w, i) => (
           <article class="card work-card fade-up" style={`--i:${i % 2}`}>
-            <span class="service-card__icon" aria-hidden="true">{w.icon}</span>
+            <span class="card-icon" aria-hidden="true">{w.icon}</span>
             <h3>{w.category}</h3>
             <p class="work-card__intro">{w.intro}</p>
             <ul class="work-card__items" role="list">
@@ -390,7 +412,7 @@ const jsonLd = {
                 <li class="work-item">
                   <h4 class="work-item__name">{item.name}</h4>
                   <p class="work-item__desc">{item.desc}</p>
-                  <ul class="work-item__tags" role="list">
+                  <ul class="tag-list work-item__tags" role="list">
                     {item.tech.map((t) => <li>{t}</li>)}
                   </ul>
                 </li>
@@ -415,7 +437,7 @@ const jsonLd = {
         {techStack.map((group, i) => (
           <article class="card tech-card fade-up" style={`--i:${i % 2}`}>
             <h3>{group.category}</h3>
-            <ul class="service-card__tags tech-card__tags" role="list">
+            <ul class="tag-list tech-card__tags" role="list">
               {group.items.map((t) => <li>{t}</li>)}
             </ul>
           </article>
@@ -452,7 +474,7 @@ const jsonLd = {
       <div class="grid grid--3">
         {plans.map((p, i) => (
           <article class="card plan-card fade-up" style={`--i:${i}`}>
-            <span class="service-card__icon" aria-hidden="true">{p.icon}</span>
+            <span class="card-icon" aria-hidden="true">{p.icon}</span>
             <h3>{p.title}</h3>
             <p>{p.body}</p>
           </article>
@@ -461,14 +483,12 @@ const jsonLd = {
 
       <!-- 料金・体制 -->
       <div class="grid grid--2 process__notes">
-        <div class="card process-note fade-up">
-          <h3>料金</h3>
-          <p>プロジェクトの規模・要件に応じて個別にお見積りします（<strong>お見積り無料</strong>）。小さく始めて段階的に広げるスモールスタートにも対応します。</p>
-        </div>
-        <div class="card process-note fade-up" style="transition-delay: 0.1s">
-          <h3>体制</h3>
-          <p>プロジェクトマネジメントを兼ねるシニアエンジニア（PM 兼 SE）を中核に、案件の規模に応じてエンジニアを増員する少数精鋭チームです。</p>
-        </div>
+        {processNotes.map((n, i) => (
+          <div class="card process-note fade-up" style={`--i:${i}`}>
+            <h3>{n.title}</h3>
+            <p set:html={n.body} />
+          </div>
+        ))}
       </div>
     </div>
   </section>
@@ -501,7 +521,7 @@ const jsonLd = {
         <h2 id="company-title">会社概要</h2>
       </header>
 
-      <dl class="overview fade-up" style="transition-delay: 0.1s">
+      <dl class="overview fade-up" style="--i:1">
         {overview.map((row) => (
           <div class="overview__row">
             <dt>{row.label}</dt>
@@ -528,14 +548,14 @@ const jsonLd = {
           お気軽にご相談ください。最短当日中にご返信します。
         </p>
       </div>
-      <div class="contact-section__actions fade-up" style="transition-delay: 0.12s">
-        <button class="email-copy" data-copy="contact@promethix-tokyo.com">
-          <span class="email-copy__text">contact@promethix-tokyo.com</span>
+      <div class="contact-section__actions fade-up" style="--i:3">
+        <button class="email-copy" data-copy={company.email}>
+          <span class="email-copy__text">{company.email}</span>
           <span class="email-copy__badge" role="status" aria-live="polite">クリックでコピー</span>
         </button>
       </div>
-      <address class="contact-section__address fade-up" style="transition-delay: 0.2s">
-        〒150-0044 東京都渋谷区円山町5番3号 MIEUX渋谷ビル8階
+      <address class="contact-section__address fade-up" style="--i:5">
+        {addressLine}
       </address>
     </div>
   </section>
@@ -568,7 +588,7 @@ const jsonLd = {
     height: clamp(300px, 45vw, 560px);
     top: -15%;
     right: -8%;
-    background: radial-gradient(circle, rgba(99, 102, 241, 0.14) 0%, transparent 65%);
+    background: radial-gradient(circle, rgba(var(--color-accent-rgb), 0.14) 0%, transparent 65%);
   }
 
   .hero__blob--2 {
@@ -576,7 +596,7 @@ const jsonLd = {
     height: clamp(240px, 36vw, 480px);
     bottom: -10%;
     left: -6%;
-    background: radial-gradient(circle, rgba(6, 182, 212, 0.12) 0%, transparent 65%);
+    background: radial-gradient(circle, rgba(var(--color-accent-2-rgb), 0.12) 0%, transparent 65%);
   }
 
   .hero__inner {
@@ -584,6 +604,9 @@ const jsonLd = {
     z-index: 1;
     max-width: 820px;
   }
+
+  /* Hero 内の段階フェードは 0.07s 刻み（各要素は style="--i:n" で順番だけ渡す） */
+  .hero__inner .fade-up { --fade-step: 0.07s; }
 
   .hero__lead {
     font-size: clamp(1rem, 1.5vw + 0.5rem, 1.15rem);
@@ -648,6 +671,9 @@ const jsonLd = {
     margin-bottom: 0;
   }
 
+  /* 見た目は .card と同等だが、ユーティリティに寄せると .fade-up（後方で同詳細度）が
+     transition ショートハンドを上書きし、ホバーの box-shadow / border-color が効かなくなる。
+     スコープ CSS（詳細度 0,2,0）で持つことで .fade-up に勝たせている */
   .strength {
     border-radius: var(--radius-lg);
     padding: clamp(24px, 3vw, 40px);
@@ -659,7 +685,7 @@ const jsonLd = {
   .strength:hover {
     transform: translateY(-5px);
     box-shadow: var(--shadow-md);
-    border-color: rgba(99, 102, 241, 0.3);
+    border-color: rgba(var(--color-accent-rgb), 0.3);
   }
 
   .strength__no,
@@ -678,9 +704,15 @@ const jsonLd = {
   .service-card {
     display: flex;
     flex-direction: column;
+    --fade-step: 0.12s;
   }
 
-  .service-card__icon {
+  .service-card p {
+    flex: 1;
+  }
+
+  /* グラデーションのカードアイコン（Services / Works / Plans で共有） */
+  .card-icon {
     display: inline-block;
     font-size: 1.5rem;
     margin-bottom: 18px;
@@ -690,29 +722,25 @@ const jsonLd = {
     background-clip: text;
   }
 
-  .service-card p {
-    flex: 1;
-  }
-
-  .service-card__tags,
-  .work-item__tags {
+  /* ── Tag lists（Services / Tech / Works で共有。差分は余白と文字サイズのみ） ── */
+  .tag-list {
     display: flex;
     flex-wrap: wrap;
     gap: 6px 8px;
     list-style: none;
+    margin: 0;
     padding: 0;
   }
 
-  .service-card__tags { margin: 16px 0 0; }
-
-  .service-card__tags li,
-  .work-item__tags li {
+  .tag-list li {
     font-weight: 600;
     border-radius: 999px;
     border: 1px solid var(--color-border);
     color: var(--color-text-muted);
     background: var(--color-bg-soft);
   }
+
+  .service-card__tags { margin-top: 16px; }
 
   .service-card__tags li {
     font-size: 0.72rem;
@@ -759,7 +787,7 @@ const jsonLd = {
     color: var(--color-text-muted);
   }
 
-  .work-item__tags { margin: 10px 0 0; }
+  .work-item__tags { margin-top: 10px; }
 
   .work-item__tags li {
     font-size: 0.68rem;
@@ -782,6 +810,7 @@ const jsonLd = {
     border-radius: var(--radius-md);
     background: var(--color-bg);
     border: 1px solid var(--color-border);
+    --fade-step: 0.08s;
   }
 
   .flow__no { margin-bottom: 10px; }
@@ -842,12 +871,9 @@ const jsonLd = {
     margin-bottom: 16px;
   }
 
-  .tech-card__tags {
-    margin: 0;
-  }
-
   .tech-card__tags li {
     font-size: 0.78rem;
+    letter-spacing: 0.06em;
     padding: 5px 12px;
   }
 
@@ -953,7 +979,7 @@ const jsonLd = {
     top: -20%;
     left: 50%;
     transform: translateX(-70%);
-    background: radial-gradient(circle, rgba(99, 102, 241, 0.10) 0%, transparent 60%);
+    background: radial-gradient(circle, rgba(var(--color-accent-rgb), 0.10) 0%, transparent 60%);
   }
 
   .contact-section__blob--2 {
@@ -961,13 +987,16 @@ const jsonLd = {
     height: 350px;
     bottom: -15%;
     right: 5%;
-    background: radial-gradient(circle, rgba(6, 182, 212, 0.09) 0%, transparent 60%);
+    background: radial-gradient(circle, rgba(var(--color-accent-2-rgb), 0.09) 0%, transparent 60%);
   }
 
   .contact-section__inner {
     position: relative;
     z-index: 1;
   }
+
+  /* Contact は 0.04s 刻み（見出し 0 / メール 0.12s / 住所 0.2s を --i で表現） */
+  .contact-section__inner .fade-up { --fade-step: 0.04s; }
 
   .contact-section h2 {
     margin-top: 8px;
@@ -1066,36 +1095,66 @@ const jsonLd = {
   const navIds = new Set(
     navLinks.map((a) => a.getAttribute('href')?.slice(1)).filter(Boolean)
   );
-  const setCurrent = (id: string) => {
+  let currentId: string | null = null;
+  const setCurrent = (id: string | null) => {
+    currentId = id;
     navLinks.forEach((a) => {
-      if (a.getAttribute('href') === `#${id}`) a.setAttribute('aria-current', 'page');
+      if (id && a.getAttribute('href') === `#${id}`) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
     });
   };
   const spyTargets = Array.from(document.querySelectorAll('section[id]')).filter((s) =>
     navIds.has(s.id)
   );
+  // バンド内のセクションid。コールバックは変化した entry しか渡さないため、累積で持たないと
+  // 「バンド内に何も無い」状態（nav 対象外の Hero 表示中など）を判定できない。
+  // 比率は保存しない（threshold:0 ではバンド通過時点の値しか取れず、すぐ古くなるため）
+  const inBand = new Set<string>();
   const spyObserver = new IntersectionObserver(
     (entries) => {
-      const visible = entries
+      entries.forEach((e) => {
+        if (e.isIntersecting) inBand.add(e.target.id);
+        else inBand.delete(e.target.id);
+      });
+      // 今バンドに入ったものを即座に現在地にする（同一バッチ内の新しい比率のみで比較）
+      const entering = entries
         .filter((e) => e.isIntersecting)
         .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
-      if (visible[0]) setCurrent(visible[0].target.id);
+      if (entering[0]) setCurrent(entering[0].target.id);
+      else if (!inBand.size) setCurrent(null);
+      else if (!currentId || !inBand.has(currentId)) {
+        // 現在地がバンドから外れたら、まだバンド内にある先頭セクションへ引き継ぐ
+        setCurrent(spyTargets.find((s) => inBand.has(s.id))?.id ?? null);
+      }
     },
     { rootMargin: '-45% 0px -45% 0px', threshold: 0 }
   );
   spyTargets.forEach((s) => spyObserver.observe(s));
 
   document.querySelectorAll('[data-copy]').forEach((btn) => {
+    // 連打時に前回のタイマーがバッジを早く消さないよう、クリックごとに張り替える
+    let timer: ReturnType<typeof setTimeout> | undefined;
     btn.addEventListener('click', async () => {
-      await navigator.clipboard.writeText(btn.getAttribute('data-copy') ?? '');
       const badge = btn.querySelector('.email-copy__badge');
+      clearTimeout(timer);
+      const reset = (ms: number) => {
+        timer = setTimeout(() => {
+          if (badge) badge.textContent = 'クリックでコピー';
+          btn.removeAttribute('data-copied');
+        }, ms);
+      };
+      try {
+        // 非セキュアオリジン（http でのLAN確認など）では navigator.clipboard が無く、
+        // 権限拒否時も reject するため、失敗を aria-live のバッジで必ず伝える
+        await navigator.clipboard.writeText(btn.getAttribute('data-copy') ?? '');
+      } catch {
+        if (badge) badge.textContent = 'コピーできませんでした';
+        reset(3000);
+        return;
+      }
       if (badge) badge.textContent = 'コピーしました！';
       btn.setAttribute('data-copied', 'true');
-      setTimeout(() => {
-        if (badge) badge.textContent = 'クリックでコピー';
-        btn.removeAttribute('data-copied');
-      }, 2000);
+      reset(2000);
     });
   });
 </script>

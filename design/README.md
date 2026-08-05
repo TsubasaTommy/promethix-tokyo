@@ -11,38 +11,15 @@
 
 ## 再生成
 
-SVG→PNG のラスタライズには Astro が依存として持つ `sharp`（日本語はシステムフォントで描画）を使います。
-pnpm はトランジティブ依存を hoist しないため、`.pnpm` 配下を `createRequire` で参照します。
+SVG を編集したら、リポジトリルートで次を実行して 3枚まとめて再生成します。
 
 ```sh
-node -e '
-const { createRequire } = require("module");
-const { readFileSync, writeFileSync } = require("fs");
-const g = require("glob"); // 不要。下のパスは sharp のバージョンに合わせて調整
-'
+pnpm gen:images
 ```
 
-実際には次の使い捨てスクリプトで生成しています（`sharp@x.y.z` のバージョン部分は `ls node_modules/.pnpm | grep "^sharp@"` で確認して合わせる）:
-
-```js
-// gen.mjs
-import { createRequire } from 'module';
-import { readFileSync, writeFileSync } from 'fs';
-const base = new URL('./node_modules/.pnpm/sharp@0.34.5/node_modules/sharp/package.json', import.meta.url);
-const sharp = createRequire(base)('sharp');
-const jobs = [
-  ['design/og.svg', 'public/og.png'],
-  ['design/logo.svg', 'public/logo.png'],
-  ['design/apple-touch-icon.svg', 'public/apple-touch-icon.png'],
-];
-for (const [src, out] of jobs) {
-  writeFileSync(out, await sharp(readFileSync(src)).png({ compressionLevel: 9 }).toBuffer());
-}
-```
-
-```sh
-node gen.mjs
-```
+実体は `scripts/generate-images.mjs`。SVG→PNG のラスタライズには Astro が依存として持つ `sharp`
+（日本語はシステムフォントで描画）を使います。pnpm はトランジティブ依存を hoist しないため、
+通常解決に失敗した場合は `node_modules/.pnpm` 配下から自動で解決します（バージョン番号のベタ書きは不要）。
 
 > SVG の `font-family` に `Hiragino Sans` 等のシステムフォントを指定しているため、日本語が正しく描画されます。
 > `og.png` を差し替えたら SNS のキャッシュが残るため、X / Facebook / Slack の OGP デバッガで再取得してください。
