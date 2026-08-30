@@ -22,7 +22,7 @@ Astro 6 製の静的コーポレートサイト（受託開発会社 Promethix L
 
 **データ駆動パターン**: `index.astro` のフロントマター（`---` ブロック）で配列（`strengths` / `services` / `works` / `flowSteps` / `plans` / `processNotes` / `overview` / `techStack` / `faqs`）を定義し、テンプレート側で `.map()` してセクションを描画する。コピーや実績を増減するときは、HTML を直接いじるのではなく **これらの配列を編集する**のが基本。
 
-**共有データの単一ソース**: 会社情報（社名・メール・代表者・設立・所在地）とグローバルナビは **`src/data/site.ts`** に集約されており、`Header.astro` / `Footer.astro` / `Base.astro` / `index.astro`（本文・JSON-LD）がすべてここを参照する。社名変更・移転・メール変更・ナビ項目の増減は **このファイルだけを編集すればよい**（表示用の1行表記は `companyFullName` / `addressLine` が組み立てる）。
+**共有データの単一ソース**: 会社情報（社名・メール・代表者・設立・所在地）とグローバルナビは **`src/data/site.ts`** に集約されており、`Header.astro` / `Footer.astro` / `Base.astro` / `index.astro`（本文・JSON-LD）がすべてここを参照する。社名変更・移転・メール変更・ナビ項目の増減は **このファイルだけを編集すればよい**（表示用の1行表記は `companyFullName` / `addressLine` が組み立てる）。「チームでの活動年数」「メンバー最長のエンジニア歴」も同じファイルの `milestones`（起点の年月）に集約し、表示する年数は `yearsSince()` が算出する。
 
 **セクションとアンカーナビの同期**: `index.astro` の各 `<section>` は `id`（`hero` / `about` / `services` / `works` / `tech` / `process` / `faq` / `company` / `contact`）を持ち、`src/data/site.ts` の `siteNav` 配列がその `#id` にリンクする（Header / Footer が同じ配列を共有）。セクションを追加・改名したら `siteNav` を更新する（`scroll-margin-top` は global.css で設定済みなのでヘッダー被りは自動回避）。
 
@@ -53,7 +53,7 @@ Astro 6 製の静的コーポレートサイト（受託開発会社 Promethix L
 **クライアントサイドの挙動は2つのモジュールに分離**（どちらも依存ライブラリなし）:
 
 - **`src/lib/hero-particles.ts`** — Hero の WebGL2 パーティクル。Canvas 2D に "PX" を描いて不透明ピクセルを座標として抽出し、18000点を `POINTS` で描画する。下から集束・ポインタで反発・クリックで爆発・スクロールで散開。**GLSL は元デザインから一字一句そのまま**なので、見た目を変えたくないなら数式を触らないこと。`prefers-reduced-motion` では集束後の1フレームだけ描く。WebGL2 が無い環境では `null` を返して何も描かない。
-- **`src/lib/ui-chrome.ts`** — イントロオーバーレイ / `[data-reveal]` の出現 / カスタムカーソルとマグネットボタン / スクロール進捗と nav の現在地 / カウントアップ / メールのコピー。**必要な `data-*` 属性はこのファイル先頭のコメントに一覧がある**。要素が無い機能は黙ってスキップする。
+- **`src/lib/ui-chrome.ts`** — イントロオーバーレイ / `[data-reveal]` の出現 / カスタムカーソルとマグネットボタン / スクロール進捗と nav の現在地 / 経過年数（`[data-years-since]`）の再計算 / カウントアップ / メールのコピー。**必要な `data-*` 属性はこのファイル先頭のコメントに一覧がある**。要素が無い機能は黙ってスキップする。
 
 タイミングは元デザインの値をそのまま使っている（イントロ 1100ms、カウントアップは表示から 2100ms 待って 1400ms、Hero の見出しは `animation-delay` 1.6s/1.76s）。**イントロと Hero の演出は重なる前提で調整されている**ので、片方だけ削ると「一瞬本文が見えて消える」ような破綻が起きる。
 
@@ -77,6 +77,7 @@ Astro 6 製の静的コーポレートサイト（受託開発会社 Promethix L
 | OGP / アイコン画像 | `design/*.svg` を編集して `pnpm gen:images`。**sharp は「システムにインストールされた書体」でしか描けない**ため、本体の Zen Old Mincho / Syne は使えずヒラギノの明朝・角ゴで代替している（出力は `public/og.png` / `logo.png` / `apple-touch-icon.png`）（OGP・ロゴ・アイコン・favicon は骨色の新デザインに揃えてある） |
 | Hero のパーティクル（点数・字形・アクセント色） | `src/pages/index.astro` の `<script>` から `initHeroParticles()` に渡すオプション（既定 18000点 / "PX" / `#1f6feb`） |
 | フォント | `public/fonts.css`（実体は `public/fonts/`）。手順は `design/reference/README.md` |
+| チームでの活動年数・エンジニア歴 | **`src/data/site.ts` の `milestones`**（起点の年月だけを持つ。表示する「◯年」は SSR で `yearsSince()` が初期値を出し、ブラウザ側で `ui-chrome.ts` の `initElapsedYears()` が `[data-years-since]` を「今日」で計算し直すため、年が明けても再ビルド不要。`public/llms.txt` だけは静的なので「2017年から」のように起点年で書いてある） |
 | グローバルナビ | **`src/data/site.ts` の `siteNav` 配列**（Header / Footer が共有） |
 | フッターのレイアウト・コピーライト表記 | `src/components/Footer.astro`（社名・メールの値自体は `src/data/site.ts`） |
 | 配色・タイポグラフィ | `src/styles/global.css`（`:root` 変数） |

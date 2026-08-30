@@ -1,6 +1,6 @@
 /**
  * トップページのインタラクション（イントロ・スクロール出現・カーソル・ヘッダー進捗・
- * カウンタ・コピー UI）をまとめた依存ライブラリなしのモジュール。
+ * カウンタ・経過年数・コピー UI）をまとめた依存ライブラリなしのモジュール。
  *
  * 元実装は React コンポーネントのメソッド群だったが、DOM 操作しかしていないため
  * ここでは素の関数として移植している。各機能は
@@ -9,6 +9,8 @@
  *   - 追加したタイマー / リスナー / IntersectionObserver を `destroy()` で必ず解除する
  * という3点を共通ルールにしている。
  */
+
+import { yearsSince } from '@/data/site';
 
 export interface UiChromeHandle {
   destroy(): void;
@@ -280,7 +282,26 @@ function initChrome(cleanup: Cleanup[]): void {
   }
 }
 
-/* ── 5. 数値カウンタ ──
+/* ── 5. 経過年数 ──
+ * DOM 契約:
+ *   [data-years-since]  … 'YYYY-MM' 形式の起点。textContent をその起点からの満年数に書き換える。
+ *                          [data-count] も持つ要素では目標値（属性）も同じ値に更新する。
+ * HTML に入っているのはビルド時点の年数なので、ここで「今日」から計算し直す。
+ * これにより、再ビルドしないまま年が明けても「9年」のまま古くならない。
+ * 形式が不正な値はスキップする（NaN を表示しない）。
+ */
+function initElapsedYears(): void {
+  const now = new Date();
+  document.querySelectorAll<HTMLElement>('[data-years-since]').forEach((el) => {
+    const years = yearsSince(el.dataset.yearsSince ?? '', now);
+    if (!Number.isFinite(years)) return;
+    el.textContent = String(years);
+    // カウントアップ対象なら、0 から数え上げる目標値もこの値に揃える
+    if (el.hasAttribute('data-count')) el.setAttribute('data-count', String(years));
+  });
+}
+
+/* ── 6. 数値カウンタ ──
  * DOM 契約:
  *   [data-count]  … 目標値（整数の文字列）を持つ要素。textContent を書き換える。
  *                    値が数値として解釈できない場合はその要素をスキップする（NaN 非表示）。
@@ -345,7 +366,7 @@ function initCounters(cleanup: Cleanup[]): void {
   });
 }
 
-/* ── 6. クリップボードコピー ──
+/* ── 7. クリップボードコピー ──
  * DOM 契約:
  *   [data-copy]          … クリックでコピーするボタン。data-copy 属性の値がコピー対象文字列
  *   [data-copy-badge]    … [data-copy] の子孫（任意）。状態に応じて textContent と
@@ -406,6 +427,7 @@ export function initUiChrome(options: UiChromeOptions = {}): UiChromeHandle {
   initReveal(cleanup);
   initCursor(cleanup);
   initChrome(cleanup);
+  initElapsedYears();
   initCounters(cleanup);
   initCopy(cleanup);
 

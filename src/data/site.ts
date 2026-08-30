@@ -29,6 +29,23 @@ export const company = {
   },
 } as const;
 
+/** 年数表示（チーム歴・エンジニア歴）の起点。値は「開始年月」だけを持ち、
+ *  画面に出る「◯年」は yearsSince() がビルド時の日付から算出する。
+ *  毎年書き換える必要はないが、静的サイトなので数字が増えるのは再ビルドしたとき。 */
+export const milestones = {
+  /** チームとしての活動開始（Promethix 設立以前、同じ会社で開発・運用を始めた時点） */
+  teamSince: '2017-08',
+  /** 在籍メンバーで最も長いエンジニアのキャリア開始 */
+  longestCareerSince: '1986-08',
+} as const;
+
+/** 'YYYY-MM' から now までの満年数（月未満は切り下げ。実際の年数より多く見せないため） */
+export function yearsSince(since: string, now: Date = new Date()): number {
+  const [year, month] = since.split('-').map(Number);
+  const months = (now.getFullYear() - year) * 12 + (now.getMonth() + 1 - month);
+  return Math.max(0, Math.floor(months / 12));
+}
+
 /** 「Promethix合同会社 (Promethix LLC)」— 会社概要・コピーライト用の併記表記 */
 export const companyFullName = `${company.legalName} (${company.brandName})`;
 
