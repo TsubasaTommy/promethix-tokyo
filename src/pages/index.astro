@@ -9,7 +9,6 @@ import { addressLine, company, companyFullName, milestones, yearsSince } from '@
 // JS 非実行時とクローラ向けの初期値で、実際の表示は ui-chrome.ts の initElapsedYears() が
 // data-years-since を見て「今日」から計算し直す（＝再ビルドしなくても古くならない）
 const teamYears = yearsSince(milestones.teamSince);
-const careerYears = yearsSince(milestones.longestCareerSince);
 
 const strengths = [
   {
@@ -164,7 +163,7 @@ const processNotes = [
   },
   {
     title: '体制',
-    body: `プロジェクトマネジメントを兼ねるシニアエンジニア（PM 兼 SE）を中核に、案件の規模に応じてエンジニアを増員する少数精鋭チームです。<strong>エンジニア歴<span data-years-since="${milestones.longestCareerSince}">${careerYears}</span>年</strong>のベテランを含むメンバーが、<span data-years-since="${milestones.teamSince}">${teamYears}</span>年間チームとして積み上げてきた開発・運用の経験でご支援します。`,
+    body: `プロジェクトマネジメントを兼ねるシニアエンジニア（PM 兼 SE）を中核に、案件の規模に応じてエンジニアを増員する少数精鋭チームです。<strong><span data-years-since="${milestones.teamSince}">${teamYears}</span>年間</strong>チームとして積み上げてきた開発・運用の経験でご支援します。`,
   },
 ];
 
@@ -311,14 +310,9 @@ const jsonLd = {
             <dt>チームでの活動年数</dt>
             <dd><span data-count={teamYears} data-years-since={milestones.teamSince}>{teamYears}</span><small>年</small></dd>
           </div>
-          <div class="stats__item">
-            <dt>メンバー最長のエンジニア歴</dt>
-            <dd><span data-count={careerYears} data-years-since={milestones.longestCareerSince}>{careerYears}</span><small>年</small></dd>
-          </div>
         </dl>
         <p class="about__note" data-reveal="1">
           Promethix を立ち上げる以前から、同じチームで<span data-years-since={milestones.teamSince}>{teamYears}</span>年間ひとつの会社のプロダクトを開発・運用してきました。
-          エンジニア歴<span data-years-since={milestones.longestCareerSince}>{careerYears}</span>年のベテランを含む多様なメンバーが在籍しています。
         </p>
 
         <ul class="pillars" role="list">

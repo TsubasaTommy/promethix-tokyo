@@ -35,7 +35,7 @@ export const company = {
 export const milestones = {
   /** チームとしての活動開始（Promethix 設立以前、同じ会社で開発・運用を始めた時点） */
   teamSince: '2017-08',
-  /** 在籍メンバーで最も長いエンジニアのキャリア開始 */
+  /** 在籍メンバーで最も長いエンジニアのキャリア開始（現在はサイトに表示していない。再掲載するときのために残している） */
   longestCareerSince: '1986-08',
 } as const;
 
