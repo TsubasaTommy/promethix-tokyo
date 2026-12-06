@@ -21,8 +21,8 @@ const {
 } = Astro.props;
 
 const SITE_NAME = company.brandName;
-// title が会社名と一致するトップページでは「Promethix LLC | Promethix LLC」の重複を避ける
-const pageTitle = title === SITE_NAME ? title : `${title} | ${SITE_NAME}`;
+// 社名を先頭に置く（「Promethix LLC | 受託開発会社…」）。title が社名と一致するときは重複させない
+const pageTitle = title === SITE_NAME ? title : `${SITE_NAME} | ${title}`;
 // site 未設定でもビルドが落ちないようフォールバック
 const canonical = Astro.site ? new URL(Astro.url.pathname, Astro.site).href : Astro.url.href;
 // OGP/Twitter 画像は絶対URL必須。canonical と同じ Astro.site パターンで絶対化

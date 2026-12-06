@@ -61,6 +61,13 @@ const LAYOUT_TALL: [number, number, number, number][] = [
 ];
 
 /** sRGB の16進色をリニアの [r, g, b] にする（描画はリニアで行い、最後に sRGB へ戻す） */
+/**
+ * 日の出の太陽の位置（画面の割合。x は左端から、y は地平線（フッターの上端）から測る）。
+ * 空の式 sunrise()（webgpu.ts / webgl2.ts）と、太陽のまわりの火の粉（gimmicks.ts）が共有する。
+ * 昇りきると y = SUN.below の下から SUN.climb だけ上がる
+ */
+export const SUN = { x: 0.56, below: 0.06, climb: 0.13 };
+
 export function linear(hex: string): [number, number, number] {
   const n = parseInt(hex.slice(1), 16);
   const f = (c: number) => {
@@ -126,6 +133,8 @@ export interface FrameState {
   sleep: number;
   /** 日の出 0〜1（ページの最後まで読むと昇る） */
   sunrise: number;
+  /** 日の出の地平線の高さ（画面の下端からの割合。最後までスクロールしたときのフッターの上端） */
+  horizon: number;
   /** Works の星座線を引く進み具合 0〜1 */
   constellation: number;
 }
@@ -263,6 +272,7 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
     wind: 0,
     sleep: 0,
     sunrise: 0,
+    horizon: 0.15,
     constellation: 0,
   };
 
@@ -314,6 +324,9 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
       .map((el) => ({ top: el.getBoundingClientRect().top + scrollY, shape: Number(el.dataset.ember) }))
       .filter((a) => Number.isFinite(a.shape));
     scrollMax = Math.max(1, document.documentElement.scrollHeight - innerHeight);
+    // 日の出はフッターの上端の罫線を地平線にする（最後までスクロールしたとき、フッターは画面の下端に収まる）
+    const footer = document.querySelector<HTMLElement>('.site-footer');
+    f.horizon = footer ? Math.min(0.6, Math.max(0.05, footer.offsetHeight / innerHeight)) : 0.15;
     requestFrame();
   };
   const resize = () => {
@@ -342,7 +355,7 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
     (-(cy / height) * 2 + 1) * halfH,
   ];
   // 仕掛けに毎フレーム渡す値（作り直さず中身だけ書き換える）
-  const gimCtx: GimmickContext = { state: 0, center: [0, 0], scale: 1, model: f.model, pointer: f.pointer, pointerOn: 0, toWorld };
+  const gimCtx: GimmickContext = { state: 0, center: [0, 0], scale: 1, model: f.model, pointer: f.pointer, pointerOn: 0, toWorld, sun: [0, 0, 0] };
   const input = (e: PointerEvent) => {
     const [x, y] = toWorld(e.clientX, e.clientY);
     return { x, y, clientX: e.clientX, clientY: e.clientY, pointerType: e.pointerType };
@@ -514,6 +527,12 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
       gimCtx.center[1] = gy;
       gimCtx.scale = Math.hypot(f.model[0], f.model[1], f.model[2]);
       gimCtx.pointerOn = f.pointerOn;
+      // 日の出の太陽（ワールド座標）。円盤を出すのは横長の画面だけなので、火の粉もそれに合わせる
+      const sunV = f.horizon - SUN.below + f.sunrise * SUN.climb;
+      const [sx, sy] = toWorld(SUN.x * width, (1 - sunV) * height);
+      gimCtx.sun[0] = sx;
+      gimCtx.sun[1] = sy;
+      gimCtx.sun[2] = aspect >= 1 ? f.sunrise : 0;
       gim.update(dt, gimCtx, f.events, 0);
       f.sleep = gim.sleep;
     }

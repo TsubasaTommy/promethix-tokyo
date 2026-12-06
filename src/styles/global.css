@@ -401,7 +401,7 @@ main, .site-footer { position: relative; z-index: 1; }
 [data-copy-badge][data-state='error'] { color: #f0a0a0; }
 
 /* ── 火の核の仕掛け（src/lib/stage/gimmicks.ts） ── */
-/* カーソルの案内: 火の核の上では「長押しで火を受け取る」、火を持っている間は運び先を出す */
+/* カーソルの案内: 火を持っている間だけ運び先を出す（火の核に乗せただけでは何も出さない） */
 [data-cursor]::before {
   position: absolute;
   left: calc(100% + 12px);
@@ -417,7 +417,6 @@ main, .site-footer { position: relative; z-index: 1; }
   border-radius: 999px;
   background: rgba(5, 8, 34, 0.85);
 }
-html[data-core-hint] [data-cursor]::before { content: '長押しで火を受け取る・ドラッグで投げる'; }
 html[data-torch] [data-cursor]::before { content: 'お問い合わせのボタンへ運ぶ'; }
 html[data-torch] [data-cursor] { border-color: var(--ember); }
 
