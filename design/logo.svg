@@ -1,11 +1,25 @@
-<!-- 構造化データ（Organization.logo）用。角丸をやめ、骨色地＋インクの角板に統一した -->
+<!-- 構造化データ（Organization.logo）用（512×512）。本体のヘッダーの印と同じ「夜の地に火の色の輪＋金の PX」に、
+     社名を添える。検索結果などで小さく表示されても読めるよう、輪と文字は太めにしている -->
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#eeece7"/>
-  <rect x="148" y="116" width="216" height="216" fill="#14141a"/>
-  <text x="256" y="258" text-anchor="middle"
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0b1033"/>
+      <stop offset="1" stop-color="#050822"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ff8a3d" stop-opacity="0.3"/>
+      <stop offset="0.7" stop-color="#ff8a3d" stop-opacity="0.07"/>
+      <stop offset="1" stop-color="#ff8a3d" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#sky)"/>
+  <circle cx="256" cy="214" r="150" fill="url(#glow)"/>
+  <circle cx="256" cy="214" r="112" fill="none" stroke="#ff8a3d" stroke-opacity="0.2" stroke-width="18"/>
+  <circle cx="256" cy="214" r="112" fill="none" stroke="#ff8a3d" stroke-width="5"/>
+  <text x="256" y="244" text-anchor="middle"
         font-family="-apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif"
-        font-size="104" font-weight="800" fill="#eeece7" letter-spacing="-4">PX</text>
-  <text x="256" y="414" text-anchor="middle"
+        font-size="86" font-weight="800" fill="#ffd58a" letter-spacing="-3">PX</text>
+  <text x="256" y="428" text-anchor="middle"
         font-family="-apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif"
-        font-size="44" font-weight="700" fill="#14141a" letter-spacing="-1">Promethix</text>
+        font-size="46" font-weight="700" fill="#ece6da" letter-spacing="0">Promethix</text>
 </svg>

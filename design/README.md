@@ -9,6 +9,11 @@
 | `logo.svg` | `public/logo.png`（512×512） | 構造化データ Organization の `logo` |
 | `apple-touch-icon.svg` | `public/apple-touch-icon.png`（180×180） | iOS ホーム画面アイコン |
 
+ブラウザのタブのアイコン `public/favicon.svg` は SVG のまま配信しているため、生成の対象外です（直接編集します）。
+
+デザインは本体に合わせています: 瑠璃色の夜（`#0b1030`）の地に、火の色（`#ff8a3d`）の輪と金（`#ffd58a`）の PX。
+OGP は Hero と同じく左に明朝の見出し、右に燃える太陽。炎は SVG フィルタ（`feTurbulence` → `feDisplacementMap` / しきい値）で描いています。
+
 ## 再生成
 
 SVG を編集したら、リポジトリルートで次を実行して 3枚まとめて再生成します。
