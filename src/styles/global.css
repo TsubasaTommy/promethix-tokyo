@@ -1,14 +1,14 @@
 /* ── デザイントークン ──
    コンセプトは「火を渡す」。社名の由来であるプロメテウス（人に火を渡した神）と、
    コピー「技術力をあなたへ」を重ねている。ページは夜から暁へ向かう1本のスクロール体験で、
-   背面の three.js ステージ（src/lib/ember.ts）が空の色と火の核を描く。
+   背面の WebGPU / WebGL2 ステージ（src/lib/stage/）が空の色と火の核を描く。
    DOM 側の背景色はステージが描けなかったとき（WebGL 非対応など）のフォールバック。
 
    書体は3つで役割を分ける。見出しは明朝（Zen Old Mincho、章題は縦組み）、
    本文は Zen Kaku Gothic New、ラテン文字・数字は Syne。
    フォントは public/fonts.css で自己ホスト（Base.astro が <link> で読み込む）。 */
 :root {
-  /* 夜の地。three.js が描けないときの背景 */
+  /* 夜の地。背面のステージが描けないときの背景 */
   --night:       #0b1030;
   --night-deep:  #050822;
   /* 面を分けるときの一段明るい藍 */
@@ -97,7 +97,7 @@ p { margin: 0; }
   border: 0;
 }
 
-/* ── 背面の three.js ステージ（src/lib/ember.ts） ── */
+/* ── 背面の WebGPU / WebGL2 ステージ（src/lib/stage/） ── */
 .ember-stage {
   position: fixed;
   inset: 0;
@@ -161,7 +161,7 @@ main, .site-footer { position: relative; z-index: 1; }
 }
 
 /* 章: 左に縦組みの章題（sticky）、右に本文の列。
-   本文の列は画面の左寄り 60% ほどに収め、右側を three.js の火の核に空けておく */
+   本文の列は画面の左寄り 60% ほどに収め、右側を背面の火の核に空けておく */
 .chapter {
   display: grid;
   grid-template-columns: var(--rail) minmax(0, 1fr);

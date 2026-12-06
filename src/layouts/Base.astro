@@ -90,8 +90,8 @@ const ogImageUrl = Astro.site ? new URL(ogImage, Astro.site).href : ogImage;
     <!-- カスタムカーソル。視覚的な演出だけなので支援技術からは隠す。制御は src/lib/ui-chrome.ts -->
     <div data-cursor aria-hidden="true"></div>
 
-    <!-- ページ全体の背面に敷く three.js のステージ（夜空と火の核）。装飾なので支援技術からは隠す。
-         制御は src/lib/ember.ts。形の切り替えは各 section の data-ember で決まる -->
+    <!-- ページ全体の背面に敷く WebGPU / WebGL2 のステージ（夜空と火の核）。装飾なので支援技術からは隠す。
+         制御は src/lib/stage/（WebGPU、無ければ WebGL2）。形の切り替えは各 section の data-ember で決まる -->
     <canvas class="ember-stage" data-ember-canvas aria-hidden="true"></canvas>
 
     <a href="#main" class="skip-link">本文へスキップ</a>
@@ -111,11 +111,11 @@ const ogImageUrl = Astro.site ? new URL(ogImage, Astro.site).href : ogImage;
       initUiChrome();
       initMotion();
 
-      // three.js（gzip で約150KB）は見出しの描画を待たせないよう、初回描画後に遅延読み込みする。
-      // 読み込みや WebGL の初期化に失敗しても、CSS の背景だけで読めるので何もしない
+      // ステージは見出しの描画を待たせないよう、初回描画後に遅延読み込みする。
+      // 読み込みや WebGPU / WebGL2 の初期化に失敗しても、CSS の背景だけで読めるので何もしない
       const emberCanvas = document.querySelector<HTMLCanvasElement>('[data-ember-canvas]');
       if (emberCanvas) {
-        import('@/lib/ember').then(({ initEmber }) => initEmber(emberCanvas)).catch(() => {});
+        import('@/lib/stage/scene').then(({ initStage }) => initStage(emberCanvas)).catch(() => {});
       }
     </script>
 

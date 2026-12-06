@@ -34,7 +34,7 @@ Astro 6 製の静的コーポレートサイト（受託開発会社 Promethix L
 
 ## スタイリング
 
-コンセプトは **「火を渡す」**。社名の由来であるプロメテウス（人に火を渡した神）とコピー「技術力をあなたへ」を重ね、ページ全体を **夜から暁へ向かう1本のスクロール体験** にしている。主役は背面の three.js ステージ（下記 `ember.ts`）で、DOM 側は静かな組版に徹する。基調は **瑠璃色の夜 `#0b1030` の地に灰白の文字 `#ece6da`、火 `#ff8a3d` と芯の金 `#ffd58a`**。
+コンセプトは **「火を渡す」**。社名の由来であるプロメテウス（人に火を渡した神）とコピー「技術力をあなたへ」を重ね、ページ全体を **夜から暁へ向かう1本のスクロール体験** にしている。主役は背面の WebGPU / WebGL2 ステージ（下記 `src/lib/stage/`。外部ライブラリなし）で、DOM 側は静かな組版に徹する。基調は **瑠璃色の夜 `#0b1030` の地に灰白の文字 `#ece6da`、火 `#ff8a3d` と芯の金 `#ffd58a`**。
 
 | 用途 | 書体 | CSS 変数 |
 |---|---|---|
@@ -43,7 +43,7 @@ Astro 6 製の静的コーポレートサイト（受託開発会社 Promethix L
 | ラテン文字・数字・nav・タグ | Syne | `--font-ui` |
 
 - フォントは **`public/fonts.css` ＋ `public/fonts/`（5ファイル・約420KB）で自己ホスト**。`astro:fonts` は使っていない（Google Fonts から取得するため、外向き通信のない環境でビルドできない）。サブセットは「サイトに出現する文字を含むものだけ」に絞ってあるので、**本文に新しい漢字を追加したらサブセットを作り直す**こと（`pnpm subset:fonts` で確認、`python3 scripts/subset-fonts.py --apply` で反映）。スクリプトは Google Fonts CSS API の `text=` で書体×ウェイトごとに1ファイル取得する。**Syne は可変フォントなので `400..800` の範囲指定にしてある**。
-- `src/styles/global.css` の `:root` にトークンを集約。色は `--night` / `--night-deep` / `--indigo` / `--ember` / `--gold` / `--ash` / `--smoke` / `--smoke-dim`、罫線は `--rule` / `--rule-soft` / `--rule-ember`。DOM の背景色は **WebGL が使えないときのフォールバック**（描画に成功すると `<html>` に `has-ember` が付き、body の背景が透明になる）。
+- `src/styles/global.css` の `:root` にトークンを集約。色は `--night` / `--night-deep` / `--indigo` / `--ember` / `--gold` / `--ash` / `--smoke` / `--smoke-dim`、罫線は `--rule` / `--rule-soft` / `--rule-ember`。DOM の背景色は **WebGPU も WebGL2 も使えないときのフォールバック**（描画に成功すると `<html>` に `has-ember` が付き、body の背景が透明になる）。
 - **夜の地の上の小さな文字にアクセント色を使うときは `--gold`**（12.9:1）。`--ember` は線・発光・大きな面に使う。
 - 章のレイアウトは `.chapter`（左に縦組みの章題 `.chapter__title` を sticky、右に本文 `.chapter__body`）。本文の列は画面の左寄りに収め、**右側を火の核のために空けておく**。860px 以下では章題が横組みになり1カラムになる。章題は `src/components/ChapterTitle.astro`。
 - 共通クラス: `.container` / `.section` / `.chapter`（`__title` / `__body` / `__body--wide`）/ `.statement`（章冒頭の明朝リード）/ `.lead` / `.num` / `.btn`（`--solid` / `--ghost`。ホバーで下から火が満ちる）/ `.tags` / `.sr-only` / `.ignite`。
@@ -52,7 +52,19 @@ Astro 6 製の静的コーポレートサイト（受託開発会社 Promethix L
 
 **クライアントサイドの挙動は3つのモジュールに分離**:
 
-- **`src/lib/ember.ts`** — ページ全体の背面に固定する three.js のステージ（`Base.astro` の `<canvas class="ember-stage" data-ember-canvas>`）。three.js は gzip で約140KB あるため、`Base.astro` から **動的 import で初回描画後に読み込む**。1枚のキャンバスに、スクロール位置で夜→暁へ色が移る空（全画面の三角形）・星・**約2万粒の「火の核」**・ブルーム（`UnrealBloomPass`）を描く。火の核の形はすべて頂点シェーダー内で乱数シードから算出し、**各 section の `data-ember`（形の番号）に従ってスクロールで8つの形を補間する**。番号の定義は `src/lib/ember-shapes.ts`（three.js を読まずにフロントマターから参照するため別ファイル）: 0 燃える球体（Hero）/ 1 輪と芯（About）/ 2 3つの火（Services＝サービス3つ）/ 3 4つの星団（Works＝実績4分類）/ 4 4本の軌道（Tech＝4分類）/ 5 降りる道と5つの灯（Process＝5工程）/ 6 漂う火の粉（FAQ・会社概要。同じ番号を続けると形を保つ）/ 7 立ちのぼる炎（Contact）。**形の数を中身の数に合わせている**ので、サービスや工程の数を変えたらシェーダーの `shape()` も合わせる。画面上の配置（位置・大きさ・不透明度）は `LAYOUT_WIDE` / `LAYOUT_TALL`（縦長画面用）、空の色は `SKY`。ポインタで粒が逃げ、クリックで火の粉が散る。読み込み直後は画面下の一点から 2.6 秒で燃え広がる（Hero 見出しの点火と重なるよう調整済み）。`prefers-reduced-motion` では時間を止め、ループも回さず、変化があったときだけ1枚描く。WebGL が使えなければ `null` を返して何も描かない。
+- **`src/lib/stage/`** — ページ全体の背面に固定する火のステージ（`Base.astro` の `<canvas class="ember-stage" data-ember-canvas>`）。three.js は使わず、**WebGPU を優先し、使えなければ自前の WebGL2 版で描く**（`?stage=webgl2` で WebGL2 版を強制できる。どちらで描いているかは `<html data-stage>`）。`Base.astro` から **動的 import で初回描画後に読み込み**、使う方のレンダラーだけを取りに行く。
+  - `scene.ts` — 共通の駆動部（`initStage()`）。スクロール位置から形の番号・配置・空の色を求め、入力（ポインタ・クリック）・点火・フレーム制御・品質の自動調整を受け持って、毎フレーム `FrameState` をレンダラーに渡す。画面上の配置（位置・大きさ・不透明度）は `LAYOUT_WIDE` / `LAYOUT_TALL`（縦長画面用）、空の色は `SKY`、火の色は `FIRE`。
+  - `webgpu.ts` + `fluid.ts` — **3D 格子の流体シミュレーション（PC 約18万セル / スマホ幅 約4.7万セル）と約24万粒（スマホ幅9万粒）を、すべてコンピュートシェーダーで毎フレーム解く**。
+    - `fluid.ts` は速度と温度を持つ格子を、移流（RK2 のセミラグランジュ法）→ 熱源（ノイズでちらつかせる）→ 冷却（線形＋4乗）→ 浮力 → 渦の閉じ込め → 圧力投影（Jacobi）の順に進める。係数は `PHYS`、格子の範囲と解像度は `gridFor()`。格子はワールド座標に固定してあり、形が移動すると炎はその場に残って消える。
+    - 6割の「形の粒」は形の目標点へばねで引かれつつ流れに揺らされ、熱い粒は自分のいるセルに熱を積む（原子加算。流体の熱源）。4割の「炎の粒」は形の表面から生まれ、流体の速度に乗って流れ、その場所の温度で光って消える。
+    - 温度の場は 3D テクスチャに書き出し、レイマーチで炎の体として描く（明るさは `webgpu.ts` の `VOLUME`）。
+    - **シーンごとに火の性格が変わる**（`webgpu.ts` の `MOODS`。形の番号順に、浮力・冷却・渦・ちらつき・渦巻き・外への流れ・風・減衰・縁の色・瞬き・寿命・明るさを持ち、スクロールで隣どうしを補間する）: 燃える球体＝立ちのぼる炎 / 輪と芯＝輪の軸を巡る金の渦 / 3つの火＝ねじれ昇る炎 / 星団＝無重力で漂う菫の星雲 / 軌道＝周回する蒼白い炎 / 道＝流れ落ちる火の滝（負の浮力）/ 火の粉＝風に流れて瞬く蛍火 / 炎＝いちばん強く燃え上がる。
+    - ポインタの動きは流体をかき混ぜ、クリックは中心から外への衝撃と一瞬の燃え上がりになる。
+    - 粒を増やしたぶん1粒を小さく淡くして、全体の明るさを WebGL2 版に揃えている（`density`）。
+    - WGSL では `target` などが予約語で、ストレージへのポインタは関数の引数に渡せない。シェーダーのエラーはコンソールに `[stage]` 付きで出て、WebGL2 版に切り替わる。
+  - `webgl2.ts` — フォールバック。**約2万粒**の位置を状態を持たない頂点シェーダーで乱数シードから算出する（炎の粒の挙動はなく、形の補間だけ）。
+  - どちらも1枚のキャンバスに、スクロール位置で夜→暁へ色が移る空（全画面の三角形）・星・火の核・ブルーム（ミップチェーン。係数は `webgl2.ts` の `BLOOM` を両方で共有）を描き、リニアの半精度バッファから sRGB に戻して出力する。**形の定義 `shape()` は GLSL（webgl2.ts）と WGSL（webgpu.ts）の2箇所にある同じ数式**なので、変えるときは両方そろえる。
+  - **各 section の `data-ember`（形の番号）に従ってスクロールで8つの形を補間する**。番号の定義は `src/lib/ember-shapes.ts`（ステージ本体を読まずにフロントマターから参照するため別ファイル）: 0 燃える球体（Hero）/ 1 輪と芯（About）/ 2 3つの火（Services＝サービス3つ）/ 3 4つの星団（Works＝実績4分類）/ 4 4本の軌道（Tech＝4分類）/ 5 降りる道と5つの灯（Process＝5工程）/ 6 漂う火の粉（FAQ・会社概要。同じ番号を続けると形を保つ）/ 7 立ちのぼる炎（Contact）。**形の数を中身の数に合わせている**ので、サービスや工程の数を変えたら `shape()` も合わせる。ポインタで粒が逃げ、クリックで火の粉が散る。読み込み直後は画面下の一点から 2.6 秒で燃え広がる（Hero 見出しの点火と重なるよう調整済み）。`prefers-reduced-motion` では時間を止め、ループも回さず、変化があったときだけ1枚描く（WebGPU 版は流体を止め、炎を出さずに形の粒を目標点に置くだけ）。どちらも使えなければ `null` を返して何も描かない。
   - **負荷の設計**: 描画解像度は CSS ピクセル等倍が上限（高精細ディスプレイでも DPR を掛けない。ぼけた光なので見た目は変わらず、塗る画素が DPR² 倍になるだけ）。ブルームはさらに半分の解像度。フレーム時間の移動平均を見て `QUALITY` の段階（解像度の倍率・描く粒の割合）を自動で上げ下げする。操作中・形の移行中は 60fps 上限、何もしていないときは 30fps。見えない粒は頂点シェーダーで画面外へ捨てる。section の位置はリサイズ時と `ResizeObserver` でだけ測り、スクロール中はレイアウトを読まない。
   - **背面のキャンバスは毎フレーム描き変わるので、その上に `backdrop-filter` を置かない**（置いた範囲が毎フレームぼかし直しになる）。半透明の塗りで代用する。同じ理由で、演出のアニメーションは `opacity` / `transform`（と色）だけで作り、`filter: blur` や `text-shadow` は動かさない。
 - **`src/lib/env.ts`** — 3つのモジュールが共有する部品（`reducedMotion()` / `canHover()` / `clamp01()` / `onScrollFrame()`）。**スクロール連動の処理は `onScrollFrame()` に登録する**（scroll/resize を1つのリスナーと rAF にまとめ、1フレーム1回に間引く）。
@@ -79,7 +91,7 @@ Hero の演出は「火の核の点火（0〜2.6秒）」「見出しの点火�
 | 構造化データ（JSON-LD） | `src/pages/index.astro` の `jsonLd`（`Base.astro` が `<head>` に出力） |
 | title / meta description | `src/pages/index.astro` の `<Base>` 呼び出し（`Base.astro` が会社名サフィックスを付与） |
 | OGP / アイコン画像 | `design/*.svg` を編集して `pnpm gen:images`。**sharp は「システムにインストールされた書体」でしか描けない**ため、本体の Zen Old Mincho / Syne は使えずヒラギノの明朝・角ゴで代替している（出力は `public/og.png` / `logo.png` / `apple-touch-icon.png`）（**OGP・ロゴ・アイコン・favicon はまだ旧デザインの骨色のまま**。夜色の新デザインには未対応） |
-| 背面の火の核（形・配置・空の色・粒の数） | `src/lib/ember.ts`（形はシェーダーの `shape()`、配置は `LAYOUT_WIDE` / `LAYOUT_TALL`、空は `SKY`）。セクションと形の対応は各 section の `data-ember`（番号は `src/lib/ember-shapes.ts`） |
+| 背面の火の核（形・配置・空の色・粒の数） | `src/lib/stage/`（形は `webgpu.ts` と `webgl2.ts` の `shape()` を両方、配置は `scene.ts` の `LAYOUT_WIDE` / `LAYOUT_TALL`、空は `SKY`、粒の数は各レンダラーの `COUNT`）。セクションと形の対応は各 section の `data-ember`（番号は `src/lib/ember-shapes.ts`） |
 | フォント | `public/fonts.css`（実体は `public/fonts/`）。手順は `design/reference/README.md` |
 | チームでの活動年数 | **`src/data/site.ts` の `milestones`**（起点の年月だけを持つ。`longestCareerSince`（メンバー最長のエンジニア歴）は現在は非表示で、値だけ残している。表示する「◯年」は SSR で `yearsSince()` が初期値を出し、ブラウザ側で `ui-chrome.ts` の `initElapsedYears()` が `[data-years-since]` を「今日」で計算し直すため、年が明けても再ビルド不要。`public/llms.txt` だけは静的なので「2017年から」のように起点年で書いてある） |
 | グローバルナビ | **`src/data/site.ts` の `siteNav` 配列**（Header / Footer が共有） |

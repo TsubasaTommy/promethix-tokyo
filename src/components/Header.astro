@@ -46,7 +46,7 @@ import { company, siteNav } from '@/data/site';
   }
   .site-header[data-hidden='true'] { transform: translateY(-100%); }
 
-  /* backdrop-filter は使わない。背面の three.js が毎フレーム描き変わるため、
+  /* backdrop-filter は使わない。背面のステージが毎フレーム描き変わるため、
      ヘッダー全幅のぼかしが毎フレーム計算し直しになる */
 
   /* 最初は上から降りてくる（Hero の点火と同時）。
