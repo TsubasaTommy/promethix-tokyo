@@ -119,30 +119,33 @@ function initReveal(cleanup: Cleanup[]): void {
   });
 
   const timers = new Set<number>();
-  const obs = new IntersectionObserver(
-    (entries) => {
-      entries.forEach((entry) => {
-        if (!entry.isIntersecting) return;
-        const el = entry.target as HTMLElement;
-        obs.unobserve(el);
-        const delay = parseInt(el.getAttribute('data-reveal-delay') || '0', 10);
-        const timer = window.setTimeout(() => {
-          timers.delete(timer);
-          el.style.opacity = '1';
-          el.style.transform = 'none';
-          if (el.getAttribute('data-reveal') === 'wipe') {
-            el.style.clipPath = 'inset(0 0 -20% 0)';
-          }
-        }, delay);
-        timers.add(timer);
-      });
-    },
-    { threshold: 0.1, rootMargin: '0px 0px -6% 0px' }
-  );
-  els.forEach((el) => obs.observe(el));
+  const onIntersect: IntersectionObserverCallback = (entries, observer) => {
+    entries.forEach((entry) => {
+      if (!entry.isIntersecting) return;
+      const el = entry.target as HTMLElement;
+      observer.unobserve(el);
+      const delay = parseInt(el.getAttribute('data-reveal-delay') || '0', 10);
+      const timer = window.setTimeout(() => {
+        timers.delete(timer);
+        el.style.opacity = '1';
+        el.style.transform = 'none';
+        if (el.getAttribute('data-reveal') === 'wipe') {
+          el.style.clipPath = 'inset(0 0 -20% 0)';
+        }
+      }, delay);
+      timers.add(timer);
+    });
+  };
+  const rootMargin = '0px 0px -6% 0px';
+  const obs = new IntersectionObserver(onIntersect, { threshold: 0.1, rootMargin });
+  // wipe は clip-path で全面を切った状態から始まる。Chrome は clip-path を交差判定に含めるため
+  // 交差率が常に 0 になり、threshold 0.1 では永遠に出現しない。wipe だけ threshold 0 で見る
+  const obsWipe = new IntersectionObserver(onIntersect, { threshold: 0, rootMargin });
+  els.forEach((el) => (el.getAttribute('data-reveal') === 'wipe' ? obsWipe : obs).observe(el));
 
   cleanup.push(() => {
     obs.disconnect();
+    obsWipe.disconnect();
     timers.forEach((t) => window.clearTimeout(t));
     timers.clear();
   });
