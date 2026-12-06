@@ -3,7 +3,8 @@
  *
  * DOM 契約:
  *   .ignite             … 一字ずつ火がつく見出し。画面に入ると .is-lit を付ける
- *                         （Hero の見出しは [data-ignite-now] を付けて読み込み時に点火）
+ *                         （Hero の見出しは [data-ignite-now] を付けて読み込み時に点火。
+ *                         .hero__title をクリックすると点火し直し、document に ember:reignite を送る）
  *   [data-glow]         … ポインタ位置を --mx / --my（px）として書き込む（CSS の火影用）
  *   [data-flow]         … 工程リスト。スクロール量に応じて --p（0〜1）を書き込み、
  *                         子の [data-flow-step] のうち火が届いたものに .is-reached を付ける
@@ -44,6 +45,23 @@ function initIgnite(cleanup: Cleanup[]): void {
   );
   later.forEach((el) => obs.observe(el));
   cleanup.push(() => obs.disconnect());
+
+  // Hero の見出しをクリックすると、もう一度一字ずつ点火する（背面の火の核にも ember:reignite で知らせる）
+  const hero = document.querySelector<HTMLElement>('.hero__title');
+  if (hero) {
+    const relight = () => {
+      const els = hero.querySelectorAll<HTMLElement>('.ignite');
+      els.forEach((el) => {
+        el.classList.remove('is-lit');
+        el.style.setProperty('--ignite-delay', '0ms');
+      });
+      void hero.offsetWidth; // 1回だけレイアウトを確定させて、アニメーションを最初からやり直させる
+      els.forEach((el) => el.classList.add('is-lit'));
+      document.dispatchEvent(new CustomEvent('ember:reignite'));
+    };
+    hero.addEventListener('click', relight);
+    cleanup.push(() => hero.removeEventListener('click', relight));
+  }
 }
 
 /** 要素の矩形は pointerenter で1回だけ測り、書き込みは rAF で1フレーム1回に間引く */

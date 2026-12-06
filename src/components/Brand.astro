@@ -48,6 +48,36 @@ const Tag = href ? 'a' : 'div';
   }
   a.brand:hover { color: var(--ash); }
 
+  /* しばらくマウスを乗せていると、輪の上に小さな炎が立つ（transform と opacity だけで揺らす） */
+  .brand__mark::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% - 5px);
+    width: 14px;
+    height: 22px;
+    margin-left: -7px;
+    border-radius: 50% 50% 50% 50% / 62% 62% 38% 38%;
+    background: radial-gradient(ellipse at 50% 78%, #fff4d6 0%, #ffd58a 24%, #ff8a3d 55%, rgba(255, 138, 61, 0) 76%);
+    transform-origin: 50% 100%;
+    opacity: 0;
+    transform: scale(0.3);
+    transition: opacity 0.3s ease, transform 0.4s var(--ease-out);
+    pointer-events: none;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    a.brand:hover .brand__mark::after {
+      opacity: 1;
+      transform: none;
+      transition-delay: 0.45s;
+      animation: brand-flicker 0.42s ease-in-out 0.85s infinite alternate;
+    }
+  }
+  @keyframes brand-flicker {
+    from { transform: none; }
+    to   { transform: translateX(1px) scale(0.86, 1.16); }
+  }
+
   .brand__name {
     font-family: var(--font-ui);
     font-size: 0.95rem;

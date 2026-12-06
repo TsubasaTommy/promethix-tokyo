@@ -101,6 +101,9 @@ const ogImageUrl = Astro.site ? new URL(ogImage, Astro.site).href : ogImage;
     </main>
     <Footer />
 
+    <!-- 火の核の仕掛け（火を受け取った・届いた・花火）の短い知らせ。文言は src/lib/stage/scene.ts が入れる -->
+    <p class="stage-toast" data-stage-toast role="status" aria-live="polite"></p>
+
     <script>
       // 非ブロッキングで読み込んだフォントCSSを有効化する（<head> の media="print" を外す）
       document.querySelector('link[data-font-css]')?.setAttribute('media', 'all');
@@ -108,8 +111,12 @@ const ogImageUrl = Astro.site ? new URL(ogImage, Astro.site).href : ogImage;
       // 全ページ共通の挙動（出現アニメ・カーソル・進捗・カウンタ・コピー / 点火・火影・工程の火・ヘッダー）
       import { initUiChrome } from '@/lib/ui-chrome';
       import { initMotion } from '@/lib/motion';
+      import { initSparks } from '@/lib/sparks';
+      import { greetConsole } from '@/lib/console-ember';
       initUiChrome();
       initMotion();
+      initSparks();
+      greetConsole();
 
       // ステージは見出しの描画を待たせないよう、初回描画後に遅延読み込みする。
       // 読み込みや WebGPU / WebGL2 の初期化に失敗しても、CSS の背景だけで読めるので何もしない

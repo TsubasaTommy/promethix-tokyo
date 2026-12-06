@@ -1,13 +1,7 @@
 /**
  * シーンごとに、ときどき起こる見せ場（フレア）。WebGPU 版だけが使う。
  *
- * 流体（fluid.ts）に「動く熱源」を1つ足して表現する。毎フレーム次の値を uniform（ev0〜ev4）に書く:
- *   ev0 = (位置 xyz, 半径)            … 熱と流れを注ぐ場所（ワールド座標）
- *   ev1 = (噴き出す速度 xyz, 熱)       … その場所の流れをこの速度へ寄せ、温度をこの値まで上げる
- *   ev2 = (外向きの速さ, 衝撃波の半径, 浮力の増し, 強さ 0〜1)
- *         … 外向きの速さが負なら内へ吸い込む。衝撃波の半径が 0 より大きいと、中心ではなくその殻に注ぐ
- *   ev3 = (色 rgb（リニア）, 割合)       … 見せ場で生まれた炎の粒・付近の炎の体・夜空の閃光をこの色に染める
- *   ev4 = (渦の速さ, -, -, -)          … 画面に垂直な軸のまわりに渦を巻かせる（負なら逆回り）
+ * 流体（fluid.ts）に「動く熱源」を1つ足して表現する（書式は events.ts。uniform の 0 番を使う）。
  *
  * 各シーンに5種類あり、形が落ち着いている（スクロールで移り変わっていない）ときに 4〜7 秒に1回、
  * 直前と違う種類をランダムに選んで起こす。色はシーンの縁の色（webgpu.ts の MOODS）と同じ系統で、
@@ -16,9 +10,8 @@
  * 「形の番号.種類の番号」を出す。
  */
 
+import { clearSource, writeSource, type Vec3 } from './events';
 import { linear } from './scene';
-
-type Vec3 = [number, number, number];
 
 /** 全種類にかける派手さの倍率（熱・半径・勢い） */
 const DRAMA = { heat: 1.35, radius: 1.25, speed: 1.3 };
@@ -60,13 +53,13 @@ const add = (a: Vec3, b: Vec3, k = 1): Vec3 => [a[0] + b[0] * k, a[1] + b[1] * k
 const mul = (a: Vec3, k: number): Vec3 => [a[0] * k, a[1] * k, a[2] * k];
 const norm = (a: Vec3): Vec3 => mul(a, 1 / (Math.hypot(a[0], a[1], a[2]) || 1));
 /** 形の座標の点をワールドへ */
-const toWorld = (m: Float32Array, v: Vec3): Vec3 => [
+export const toWorld = (m: Float32Array, v: Vec3): Vec3 => [
   m[0] * v[0] + m[4] * v[1] + m[8] * v[2] + m[12],
   m[1] * v[0] + m[5] * v[1] + m[9] * v[2] + m[13],
   m[2] * v[0] + m[6] * v[1] + m[10] * v[2] + m[14],
 ];
 /** GLSL の mat2(c, -s, s, c) * p と同じ回転（形の定義 shape() と揃える） */
-const rot = (x: number, y: number, a: number): [number, number] => {
+export const rot = (x: number, y: number, a: number): [number, number] => {
   const c = Math.cos(a);
   const s = Math.sin(a);
   return [c * x + s * y, -s * x + c * y];
@@ -80,14 +73,21 @@ const ringPoint = (th: number): Vec3 => {
   return [x2, y2, z];
 };
 /** 2 3つの火: k 番目の火の中心 */
-const trioCenter = (k: number): Vec3 => {
+export const trioCenter = (k: number): Vec3 => {
   const ang = k * 2.0944 + 1.5708;
   return [Math.cos(ang) * 1.45, Math.sin(ang) * 1.35 - 0.15, 0];
 };
 /** 3 4つの星団: k 番目の星団の中心 */
-const clusterCenter = (k: number): Vec3 => [Math.cos(k * 1.9 + 0.5) * 1.75, Math.sin(k * 2.4 + 0.3) * 1.5, Math.sin(k * 1.3) * 0.7];
+export const clusterCenter = (k: number): Vec3 => [Math.cos(k * 1.9 + 0.5) * 1.75, Math.sin(k * 2.4 + 0.3) * 1.5, Math.sin(k * 1.3) * 0.7];
+/** 4 4本の軌道: k 番目の軌道の上の点（th は軌道の上の角度） */
+export const orbitPoint = (k: number, th: number): Vec3 => {
+  const rr = 1.0 + k * 0.42;
+  const [y, z] = rot(0, Math.sin(th) * rr, 0.5 + k * 0.33);
+  const [x, z2] = rot(Math.cos(th) * rr, z, k * 0.85);
+  return [x, y, z2];
+};
 /** 5 降りる道: 道の上の点（t = 0 が上端、1 が下端） */
-const pathPoint = (t: number): Vec3 => [Math.sin(t * Math.PI * 1.4) * 0.55, (0.5 - t) * 5.2, 0];
+export const pathPoint = (t: number): Vec3 => [Math.sin(t * Math.PI * 1.4) * 0.55, (0.5 - t) * 5.2, 0];
 
 /* ── 強さの包絡線 ── */
 /** すばやく立ち上がり、ゆっくり消える */
@@ -543,7 +543,7 @@ export function createFlares() {
 
   return {
     /**
-     * 1フレームぶん進めて、out[offset..offset+20) に ev0〜ev4 を書く。
+     * 1フレームぶん進めて、out[offset..offset+EV_STRIDE) に熱源を1つ書く。
      * state は形の番号（小数は移行中）、model は列優先のモデル行列。
      */
     update(dt: number, state: number, model: Float32Array, enabled: boolean, out: Float32Array, offset: number) {
@@ -568,9 +568,7 @@ export function createFlares() {
         }
       }
 
-      // ev3（色）は前回の値を残す。見せ場で生まれた炎の粒が、消えるまでその色を保てるように
-      out.fill(0, offset, offset + 12);
-      out.fill(0, offset + 16, offset + 20);
+      clearSource(out, offset);
       if (shape < 0) return;
 
       const flare = FLARES[shape][variant];
@@ -579,17 +577,21 @@ export function createFlares() {
       const pose: Pose = { center: [model[12], model[13], model[14]], scale: Math.hypot(model[0], model[1], model[2]), model };
       const s = flare.at(p, pose, seed);
       const env = enabled ? (flare.env ?? burst)(p) : 0;
-      const vel = mul(s.vel ?? [0, 0, 0], DRAMA.speed);
-      out.set(
-        [
-          ...s.pos, s.radius * DRAMA.radius,
-          ...vel, s.heat * DRAMA.heat,
-          (s.radial ?? 0) * DRAMA.speed, s.shell ?? 0, s.lift ?? 0, env,
-          ...COLORS[shape][variant], 0.9,
-          (s.spin ?? 0) * DRAMA.speed, 0, 0, 0,
-        ],
-        offset
-      );
+      writeSource(out, offset, {
+        pos: s.pos,
+        vel: s.vel && mul(s.vel, DRAMA.speed),
+        radius: s.radius * DRAMA.radius,
+        heat: s.heat * DRAMA.heat,
+        radial: (s.radial ?? 0) * DRAMA.speed,
+        shell: s.shell,
+        lift: s.lift,
+        env,
+        color: COLORS[shape][variant],
+        tint: 0.9,
+        spin: (s.spin ?? 0) * DRAMA.speed,
+        spawn: 0.8,
+        flash: 1,
+      });
 
       if (p >= 1) {
         shape = -1;

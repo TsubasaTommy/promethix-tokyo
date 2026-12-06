@@ -3,6 +3,8 @@ import Brand from '@/components/Brand.astro';
 import { company, companyFullName, siteNav } from '@/data/site';
 
 const year = new Date().getFullYear();
+// トップ以外（404 など）からはトップへ戻ってから各 section へ移る
+const base = Astro.url.pathname === '/' ? '' : '/';
 ---
 
 <footer class="site-footer">
@@ -10,7 +12,7 @@ const year = new Date().getFullYear();
     <div class="site-footer__top">
       <Brand />
       <nav class="site-footer__nav" aria-label="フッターナビ">
-        {siteNav.map((item) => <a href={item.href}>{item.label}</a>)}
+        {siteNav.map((item) => <a href={base + item.href}>{item.label}</a>)}
       </nav>
     </div>
 

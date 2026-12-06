@@ -143,27 +143,34 @@ fn advect(@builtin(global_invocation_id) id: vec3u) {
   let flicker = 1.0 - F.mood0.w + F.mood0.w * clamp(snoise(pw * 1.8 + vec3f(0.0, -F.skyTop.w * 1.6, F.skyTop.w * 0.4)) * 0.5 + 0.6, 0.0, 1.0);
   T = max(T, min(${PHYS.maxSource}, h * F.grid1.w) * flicker);
 
-  // 見せ場（フレア）: 動く熱源。flares.ts が ev0〜ev3 を書く
-  if (F.ev2.w > 0.0) {
-    let d = pw - F.ev0.xyz;
+  // 動く熱源: 0 番は見せ場（flares.ts）、1 番以降は手で遊ぶ仕掛け（gimmicks.ts）。点または線分
+  var lift = 0.0;
+  for (var k = 0u; k < min(u32(F.world.x), EV_COUNT); k++) {
+    let e = F.ev[k];
+    if (e.shape.w <= 0.0) { continue; }
+    let d = evDelta(e, pw);
     let r = length(d);
-    let rad = F.ev0.w;
+    let rad = e.pos.w;
     var w = exp(-(r * r) / (rad * rad));
-    if (F.ev2.y > 0.0) {
+    if (e.shape.y > 0.0) {
       // 衝撃波: 中心ではなく、広がっていく殻に注ぐ
-      let q = (r - F.ev2.y) / rad;
+      let q = (r - e.shape.y) / rad;
       w = exp(-q * q);
     }
-    w *= F.ev2.w;
+    w *= e.shape.w;
     // 噴き出す流れ + 外向き（負なら吸い込み）+ 画面に垂直な軸のまわりの渦
-    let jet = F.ev1.xyz + normalize(d + 1e-4) * F.ev2.x + cross(vec3f(0.0, 0.0, 1.0), normalize(d + 1e-4)) * F.ev4.x;
+    let dir = normalize(d + 1e-4);
+    let jet = e.vel.xyz + dir * e.shape.x + cross(vec3f(0.0, 0.0, 1.0), dir) * e.spin.x;
     vel += (jet - vel) * min(1.0, w * dt * 12.0);
-    T = max(T, F.ev1.w * w);
+    T = max(T, e.vel.w * w);
+    lift += e.shape.z * e.shape.w * 3.0;
   }
 
   // 冷却（熱いほど速く冷える）と浮力
   T = max(0.0, T - dt * (F.mood0.y * T + ${PHYS.coolQuartic} * T * T * T * T));
-  vel.y += (F.mood0.x + F.ev2.z * F.ev2.w * 3.0) * T * dt;
+  vel.y += (F.mood0.x + lift) * T * dt;
+  // スクロールの速さから来る縦の風（熱いところほどよく流される）
+  vel.y += F.world.z * dt * (0.4 + T);
 
   // シーンごとの流れ: 軸のまわりを巡る渦・中心から外への漂い・横風
   let rel = pw - F.model[3].xyz;

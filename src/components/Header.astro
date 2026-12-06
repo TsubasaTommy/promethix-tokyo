@@ -1,6 +1,9 @@
 ---
 import Brand from '@/components/Brand.astro';
 import { company, siteNav } from '@/data/site';
+
+// ナビはトップページの各 section へのアンカー。トップ以外（404 など）からはトップへ戻ってから移る
+const base = Astro.url.pathname === '/' ? '' : '/';
 ---
 
 <header class="site-header">
@@ -11,7 +14,7 @@ import { company, siteNav } from '@/data/site';
       <ul>
         {siteNav.map((item, i) => (
           <li style={`--i:${i}`}>
-            <a href={item.href} data-nav={item.href.slice(1)}>{item.label}</a>
+            <a href={base + item.href} data-nav={item.href.slice(1)}>{item.label}</a>
           </li>
         ))}
       </ul>

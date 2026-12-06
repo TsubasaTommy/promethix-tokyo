@@ -327,6 +327,8 @@ const jsonLd = {
     </div>
   </section>
 
+  <!-- data-ember-part … 本文の項目と火の部分（3つの火・4つの星団・4本の軌道・5つの灯）の対応。
+       触れると対応する火が燃え、クリックで弾ける（src/lib/stage/gimmicks.ts）。項目の数と形の数は一致させる -->
   <!-- ── Services ── -->
   <section id="services" class="section" aria-labelledby="services-title" data-ember={SHAPES.trio}>
     <div class="container chapter">
@@ -335,7 +337,7 @@ const jsonLd = {
         <p class="lead services__lead" data-reveal="1">プロダクト開発のフェーズや課題に応じて、最適な体制でご支援します。</p>
         <div class="services">
           {services.map((s, i) => (
-            <article class="service" data-glow data-reveal="1" data-reveal-delay={i * 90}>
+            <article class="service" data-glow data-reveal="1" data-reveal-delay={i * 90} data-ember-part={i}>
               <h3 class="service__title">{s.title}</h3>
               <p class="service__body">{s.body}</p>
               <ul class="tags" role="list">
@@ -356,7 +358,7 @@ const jsonLd = {
         <p class="lead" data-reveal="1">自社グループで設計から運用まで手がけた主なシステムです。守秘義務のため、クライアント名・業界は伏せています。</p>
 
         {works.map((w, i) => (
-          <section class="work" aria-labelledby={`works-group-${i}`}>
+          <section class="work" aria-labelledby={`works-group-${i}`} data-ember-part={i}>
             <header class="work__head" data-reveal="1">
               <h3 id={`works-group-${i}`} class="work__title">{w.category}</h3>
               <p class="work__intro">{w.intro}</p>
@@ -386,7 +388,7 @@ const jsonLd = {
         <p class="lead" data-reveal="1">要件に最適な技術を選定します。受託開発で実際に採用している主な技術です。</p>
         <div class="stack">
           {techStack.map((group, i) => (
-            <div class="stack__row" data-reveal="1" data-reveal-delay={i * 70}>
+            <div class="stack__row" data-reveal="1" data-reveal-delay={i * 70} data-ember-part={i}>
               <h3 class="stack__label">{group.category}</h3>
               <ul class="tags" role="list">
                 {group.items.map((t) => <li>{t}</li>)}
@@ -407,8 +409,8 @@ const jsonLd = {
 
         <!-- 工程に沿って火が降りていく（--p と .is-reached は src/lib/motion.ts が更新する） -->
         <ol class="flow" role="list" data-flow>
-          {flowSteps.map((s) => (
-            <li class="flow__step" data-flow-step>
+          {flowSteps.map((s, i) => (
+            <li class="flow__step" data-flow-step data-ember-part={i}>
               <span class="num" aria-hidden="true">{s.no}</span>
               <h3>{s.title}</h3>
               <p>{s.body}</p>
@@ -476,8 +478,10 @@ const jsonLd = {
     </div>
   </section>
 
-  <!-- ── Contact ── 火の核は炎になって立ちのぼる -->
-  <section id="contact" class="section contact" aria-labelledby="contact-title" data-ember={SHAPES.flame}>
+  <!-- ── Contact ── 火の核は炎になって立ちのぼる。
+       data-sunrise … ページの最後まで読むと、背面の空に日の出が来る（src/lib/stage/scene.ts）
+       data-torch-target … 火の核から受け取った火を運んでくると、このボタンに灯る（src/lib/stage/gimmicks.ts） -->
+  <section id="contact" class="section contact" aria-labelledby="contact-title" data-ember={SHAPES.flame} data-sunrise>
     <div class="container">
       <p class="contact__en" lang="en" aria-hidden="true">Contact</p>
       <h2 id="contact-title" class="contact__title">
@@ -490,13 +494,13 @@ const jsonLd = {
       </p>
 
       <div class="contact__actions" data-reveal="1" data-reveal-delay="200">
-        <button class="copy" type="button" data-copy={company.email} data-magnetic>
+        <button class="copy" type="button" data-copy={company.email} data-magnetic data-torch-target>
           <span class="copy__mail">{company.email}</span>
           <span class="copy__badge" data-copy-badge data-state="idle" role="status" aria-live="polite">Click to copy</span>
         </button>
         <!-- コピーボタンは JS と navigator.clipboard に依存する（非セキュアなオリジンや
              一部の WebView では使えない）ため、常に機能する mailto も併置する -->
-        <a href={`mailto:${company.email}`} class="btn btn--ghost" data-magnetic>メールを送る</a>
+        <a href={`mailto:${company.email}`} class="btn btn--ghost" data-magnetic data-torch-target>メールを送る</a>
       </div>
 
       <address class="contact__address" data-reveal="1" data-reveal-delay="260">{addressLine}</address>
