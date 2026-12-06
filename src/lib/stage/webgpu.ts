@@ -14,7 +14,7 @@
  * 共通の状態（スクロール・配置・入力・品質）は scene.ts が持つ。
  */
 
-import { CAMERA_Z, FIRE, FOV, LAST_SHAPE, linear, type FrameState, type StageRenderer } from './scene';
+import { CAMERA_Z, FIRE, FOV, LAST_SHAPE, linear, SUN, type FrameState, type StageRenderer } from './scene';
 import { createFlares } from './flares';
 import { EV_ENV, EV_FLASH, EV_STRIDE, EV_TOTAL } from './events';
 import { createFluid, gridFor, GRID_WGSL, trilinear } from './fluid';
@@ -117,7 +117,7 @@ const U = {
   // 動く熱源 ×EVENTS（1つ EV_STRIDE float。書式は events.ts）。0 番は見せ場（flares.ts）、1 番以降は仕掛け（gimmicks.ts）
   ev: 108,
   world: 108 + EVENTS * EV_STRIDE, //    燃えている熱源の数（番号の最大 + 1）, -, 縦の風, 眠り
-  extra: 112 + EVENTS * EV_STRIDE, //    日の出, 星座線, -, -
+  extra: 112 + EVENTS * EV_STRIDE, //    日の出, 星座線, 地平線の高さ, -
   length: 116 + EVENTS * EV_STRIDE,
 };
 
@@ -486,6 +486,9 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut 
   let b4 = seeds[ii * 2u + 1u];
   let corner = vec2f(f32(vi & 1u) * 2.0 - 1.0, f32((vi >> 1u) & 1u) * 2.0 - 1.0);
   var clip = F.viewProj * vec4f(P.pos.xyz, 1.0);
+  // 日の出の間は、地平線（フッターの上端）より下の粒を大地に隠す
+  let sy = clip.y / clip.w * 0.5 + 0.5;
+  alpha *= mix(1.0, smoothstep(F.extra.z - 0.012, F.extra.z + 0.004, sy), F.extra.x);
   let sizeRand = fract(a.z * 13.37 + b4.y * 7.77 + a.w * 3.11);
   let isFlame = P.look.z;
   // 炎の粒は冷えるほど少し広がる（煙のように）
@@ -522,23 +525,31 @@ fn fs(in: VOut) -> @location(0) vec4f {
 }
 `;
 
-/* 日の出（ページの最後まで読むと、地平が茜に染まり、火の核の背後から太陽が昇る）。webgl2.ts の GLSL と同じ式 */
+/* 日の出（ページの最後まで読むと、空全体が夜明けの色に移り、フッターの罫線を地平線にして太陽が昇る）。webgl2.ts の GLSL と同じ式 */
 const SUNRISE_WGSL = /* wgsl */ `
-fn sunrise(c: vec3f, uv: vec2f, aspect: f32, rise: f32, sunX: f32, sunY: f32) -> vec3f {
+fn sunrise(c: vec3f, uv: vec2f, aspect: f32, rise: f32, h: f32) -> vec3f {
   if (rise <= 0.001) { return c; }
-  var col = c;
-  // 空が藍から暁の青へ明るみ、地平が茜に染まる
-  col += vec3f(0.03, 0.045, 0.1) * rise * smoothstep(0.0, 1.0, uv.y);
-  col += vec3f(1.0, 0.42, 0.16) * pow(1.0 - uv.y, 4.0) * 0.26 * rise;
-  // 太陽は火の核の根元の背後から昇る（地平の下端に置くとフッターの文字に重なるため）
-  let sun = vec2f(clamp(sunX, 0.15, 0.85), sunY - 0.2 + rise * 0.17);
+  // 空全体が夜明けの色へ移る: 地平の金茜 → 中ほどの葡萄色 → 天頂の明け方の藍（文字が読める暗さに留める）
+  let t = clamp((uv.y - h) / max(1.0 - h, 0.01), 0.0, 1.0);
+  var dawn = mix(vec3f(0.5, 0.15, 0.065), vec3f(0.16, 0.05, 0.13), smoothstep(0.0, 0.32, t));
+  dawn = mix(dawn, vec3f(0.035, 0.05, 0.17), smoothstep(0.35, 1.0, t));
+  // 地平より下（フッター）は暗い大地にして、小さな文字を読みやすくする
+  let above = smoothstep(h - 0.004, h + 0.004, uv.y);
+  dawn = mix(vec3f(0.035, 0.022, 0.045), dawn, above);
+  // 元の空（雲など）を少しだけ残す
+  var col = mix(c, dawn + (c - vec3f(0.02, 0.025, 0.07)) * 0.25, rise * 0.92);
+  // 太陽: 本文の列と火の核のあいだで、地平線（フッターの罫線）の向こうから昇る
+  let sun = vec2f(${SUN.x.toFixed(3)}, h - ${SUN.below.toFixed(3)} + rise * ${SUN.climb.toFixed(3)});
   let d = (uv - sun) * vec2f(aspect, 1.0);
   let r = length(d);
-  // 縦長の画面では本文が全幅に広がるので、太陽を控えめにする
-  let k = rise * mix(0.55, 1.0, clamp(aspect - 0.6, 0.0, 1.0));
-  col += vec3f(1.0, 0.55, 0.22) * exp(-r * r * 12.0) * 0.3 * k;
-  // 太陽の円盤は横長の画面だけ（縦長ではフッターの文字の背後に来てしまうため、光だけにする）
-  col += vec3f(1.0, 0.8, 0.5) * smoothstep(0.065, 0.058, r) * 0.8 * k * smoothstep(0.85, 1.1, aspect);
+  // 縦長の画面では本文が全幅に広がるので、光だけにして円盤は出さない
+  let wide = smoothstep(0.85, 1.1, aspect);
+  let k = rise * above;
+  // 地平に沿って横に広がる朝の光の帯
+  let band = exp(-(uv.y - h) * (uv.y - h) * 324.0) * exp(-abs(d.x) * 1.6);
+  col += vec3f(1.0, 0.55, 0.22) * band * 0.55 * k;
+  col += vec3f(1.0, 0.6, 0.28) * exp(-r * r * 22.0) * 0.45 * k * mix(0.5, 1.0, wide);
+  col += vec3f(1.0, 0.86, 0.6) * (1.0 - smoothstep(0.055, 0.062, r)) * 1.1 * k * wide;
   return col;
 }
 `;
@@ -575,7 +586,7 @@ fn fs(in: VOut) -> @location(0) vec4f {
     let ed = (uv - eu) * vec2f(aspect, 1.0);
     col += e.color.rgb * e.shape.w * e.color.w * e.spin.z * (0.07 * exp(-dot(ed, ed) * 1.6) + 0.025);
   }
-  col = sunrise(col, uv, aspect, F.extra.x, F.misc.x, F.misc.y);
+  col = sunrise(col, uv, aspect, F.extra.x, F.extra.z);
   return vec4f(col, 1.0);
 }
 `;
@@ -1037,13 +1048,14 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
       const m1 = MOOD_VEC[Math.min(Math.floor(st) + 1, LAST_SHAPE)];
       const mt = st - Math.floor(st);
       for (let k = 0; k < 20; k++) frame[U.mood0 + k] = m0[k] + (m1[k] - m0[k]) * mt;
-      flares.update(f.dt, f.state, f.model, !f.snap && f.ignite >= 1, frame, U.ev);
+      // 日の出はページの締めくくりなので、その間は見せ場を起こさない
+      flares.update(f.dt, f.state, f.model, !f.snap && f.ignite >= 1 && f.sunrise < 0.05, frame, U.ev);
       frame.set(f.events, U.ev + EV_STRIDE);
       // 熱源ごとのループ（シェーダー）は、燃えている最後の熱源までで打ち切る
       let evN = 0;
       for (let k = 0; k < EVENTS; k++) if (frame[U.ev + k * EV_STRIDE + EV_ENV] > 0) evN = k + 1;
       frame.set([evN, 0, f.wind, f.sleep], U.world);
-      frame.set([f.sunrise, f.constellation, 0, 0], U.extra);
+      frame.set([f.sunrise, f.constellation, f.horizon, 0], U.extra);
       // 熱源が燃えている間はブルームを強める（強さ × 閃光の、いちばん大きいもの）
       let flash = 0;
       for (let k = 0; k < evN; k++) {

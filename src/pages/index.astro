@@ -963,7 +963,9 @@ const jsonLd = {
   .contact__address {
     font-style: normal;
     font-size: 0.84rem;
-    color: var(--smoke-dim);
+    /* 最後まで読むと背面が夜明けの茜色になるので、淡い文字色にせず、夜色の影で縁取って読めるようにする */
+    color: var(--smoke);
+    text-shadow: 0 0 10px rgba(11, 16, 48, 0.75), 0 0 2px rgba(11, 16, 48, 0.6);
     border-top: var(--rule);
     padding-top: 24px;
     max-width: 640px;
