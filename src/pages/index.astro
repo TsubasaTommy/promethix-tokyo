@@ -411,8 +411,7 @@ const jsonLd = {
   </section>
 
   <!-- ── Tech Stack ── -->
-  <section id="tech" class="section section--dark" aria-labelledby="tech-title">
-    <canvas class="line-field" data-line-field aria-hidden="true"></canvas>
+  <section id="tech" class="section section--dark" data-stage-dark aria-labelledby="tech-title">
     <div class="container">
       <div class="section-head" data-reveal="1">
         <div>
@@ -535,8 +534,7 @@ const jsonLd = {
   </section>
 
   <!-- ── Contact ── -->
-  <section id="contact" class="section section--dark contact" aria-labelledby="contact-title">
-    <canvas class="line-field" data-line-field aria-hidden="true"></canvas>
+  <section id="contact" class="section section--dark contact" data-stage-dark aria-labelledby="contact-title">
     <div class="container">
       <p class="eyebrow" lang="en" data-reveal="1">Contact</p>
       <h2 id="contact-title" class="contact__title">
@@ -925,7 +923,6 @@ const jsonLd = {
 <script>
   // UI 全般の挙動（イントロ・出現・カーソル・進捗・カウンタ・コピー）は Base.astro が初期化する
   import { initHeroParticles } from '@/lib/hero-particles';
-  import { initLineField } from '@/lib/line-field';
 
   const canvas = document.querySelector<HTMLCanvasElement>('[data-hero-canvas]');
   const hero = document.getElementById('hero');
@@ -936,14 +933,4 @@ const jsonLd = {
     initHeroParticles(canvas, hero, { accent: ac || '#1f6feb' });
   }
 
-  // 暗い帯（Tech / Contact）の等高線フィールド。色は global.css のトークンから取る
-  const css = getComputedStyle(document.documentElement);
-  document.querySelectorAll<HTMLCanvasElement>('[data-line-field]').forEach((el) => {
-    const section = el.closest<HTMLElement>('section');
-    if (!section) return;
-    initLineField(el, section, {
-      accent: css.getPropertyValue('--ac-bright').trim() || undefined,
-      line: css.getPropertyValue('--bone').trim() || undefined,
-    });
-  });
 </script>

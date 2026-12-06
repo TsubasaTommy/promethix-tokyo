@@ -92,6 +92,9 @@ const ogImageUrl = Astro.site ? new URL(ogImage, Astro.site).href : ogImage;
     <div data-intro aria-hidden="true"><span data-intro-num>000</span></div>
     <div data-cursor aria-hidden="true"></div>
 
+    <!-- ページ全体の背面に敷く WebGL の等高線。装飾なので支援技術からは隠す。制御は src/lib/stage.ts -->
+    <canvas class="stage" data-stage aria-hidden="true"></canvas>
+
     <a href="#main" class="skip-link">本文へスキップ</a>
     <Header />
     <main id="main">
@@ -107,7 +110,11 @@ const ogImageUrl = Astro.site ? new URL(ogImage, Astro.site).href : ogImage;
       // ページ側ではなくレイアウトで呼ぶことで、ページを増やしたときに呼び忘れて
       // オーバーレイが解除されないまま残る事故を防ぐ
       import { initUiChrome } from '@/lib/ui-chrome';
+      import { initStage } from '@/lib/stage';
       initUiChrome();
+
+      const stage = document.querySelector<HTMLCanvasElement>('[data-stage]');
+      if (stage) initStage(stage);
     </script>
 
     <style is:global>

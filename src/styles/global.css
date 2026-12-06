@@ -144,17 +144,20 @@ h2 {
 }
 .section--dark .eyebrow { color: var(--ac-bright); }
 
-/* 暗い帯の背面に敷く WebGL の等高線（src/lib/line-field.ts）。
-   本文はすべて canvas より前面に置く。canvas 自体はポインタを受けない */
-.section--dark:has(> .line-field) { position: relative; overflow: hidden; }
-.line-field {
-  position: absolute;
+/* ページ全体の背面に固定する WebGL の等高線ステージ（src/lib/stage.ts）。
+   暗い帯（[data-stage-dark]）の背景もステージが塗るので、描画に成功して <html> に
+   has-stage が付いたときだけ DOM の背景を透明にする（WebGL2 が無ければ元の背景のまま）。
+   本文・ヘッダー・フッターはステージより前面に置く。ステージ自体はポインタを受けない */
+.stage {
+  position: fixed;
   inset: 0;
   width: 100%;
   height: 100%;
+  z-index: 0;
   pointer-events: none;
 }
-.line-field ~ * { position: relative; z-index: 1; }
+main, .site-footer { position: relative; z-index: 1; }
+html.has-stage .section--dark[data-stage-dark] { background: transparent; }
 
 /* 見出しのワイプ。出現ではなくスクロール位置に結びつけ、戻せば閉じる。
    animation-timeline 非対応のブラウザには何も足さない（見出しは常に見える） */
