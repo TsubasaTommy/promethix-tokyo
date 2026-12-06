@@ -1,7 +1,23 @@
-<!-- iOS ホーム画面アイコン。ブランドマーク（インクの角板＋骨色のPX）と同じ配色 -->
+<!-- iOS ホーム画面アイコン（180×180）。本体のヘッダーの印と同じ「夜の地に火の色の輪＋金の PX」。
+     iOS が角を丸めるので、地は全面に塗り、輪は内側に収める -->
 <svg xmlns="http://www.w3.org/2000/svg" width="180" height="180" viewBox="0 0 180 180">
-  <rect width="180" height="180" fill="#14141a"/>
-  <text x="90" y="118" text-anchor="middle"
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0b1033"/>
+      <stop offset="1" stop-color="#050822"/>
+    </linearGradient>
+    <!-- 輪の内側に灯る火影 -->
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ff8a3d" stop-opacity="0.32"/>
+      <stop offset="0.7" stop-color="#ff8a3d" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#ff8a3d" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="180" height="180" fill="url(#sky)"/>
+  <circle cx="90" cy="90" r="74" fill="url(#glow)"/>
+  <circle cx="90" cy="90" r="58" fill="none" stroke="#ff8a3d" stroke-opacity="0.22" stroke-width="10"/>
+  <circle cx="90" cy="90" r="58" fill="none" stroke="#ff8a3d" stroke-width="3"/>
+  <text x="90" y="105" text-anchor="middle"
         font-family="-apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif"
-        font-size="78" font-weight="800" fill="#eeece7" letter-spacing="-3">PX</text>
+        font-size="44" font-weight="800" fill="#ffd58a" letter-spacing="-1.5">PX</text>
 </svg>

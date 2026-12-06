@@ -91,7 +91,7 @@ Hero の演出は「火の核の点火（0〜2.6秒）」「見出しの点火�
 | 会社概要の行構成 | `src/pages/index.astro` の `overview` 配列（値は `src/data/site.ts` から取る） |
 | 構造化データ（JSON-LD） | `src/pages/index.astro` の `jsonLd`（`Base.astro` が `<head>` に出力） |
 | title / meta description | `src/pages/index.astro` の `<Base>` 呼び出し（`Base.astro` が会社名サフィックスを付与） |
-| OGP / アイコン画像 | `design/*.svg` を編集して `pnpm gen:images`。**sharp は「システムにインストールされた書体」でしか描けない**ため、本体の Zen Old Mincho / Syne は使えずヒラギノの明朝・角ゴで代替している（出力は `public/og.png` / `logo.png` / `apple-touch-icon.png`）（**OGP・ロゴ・アイコン・favicon はまだ旧デザインの骨色のまま**。夜色の新デザインには未対応） |
+| OGP / アイコン画像 | `design/*.svg` を編集して `pnpm gen:images`。**sharp は「システムにインストールされた書体」でしか描けない**ため、本体の Zen Old Mincho / Syne は使えずヒラギノの明朝・角ゴで代替している（出力は `public/og.png` / `logo.png` / `apple-touch-icon.png`）。どれも本体のヘッダーの印（夜の地に火の色の輪＋金の PX）にそろえてあり、OGP は Hero と同じ「左に明朝の見出し・右に燃える太陽」。ブラウザのタブのアイコンは `public/favicon.svg`（手書きの SVG。PNG 生成の対象外） |
 | 背面の火の核（形・配置・空の色・粒の数） | `src/lib/stage/`（形は `webgpu.ts` と `webgl2.ts` の `shape()` を両方、配置は `scene.ts` の `LAYOUT_WIDE` / `LAYOUT_TALL`、空は `SKY`、粒の数は各レンダラーの `COUNT`）。セクションと形の対応は各 section の `data-ember`（番号は `src/lib/ember-shapes.ts`） |
 | フォント | `public/fonts.css`（実体は `public/fonts/`）。手順は `design/reference/README.md` |
 | チームでの活動年数 | **`src/data/site.ts` の `milestones`**（起点の年月だけを持つ。`longestCareerSince`（メンバー最長のエンジニア歴）は現在は非表示で、値だけ残している。表示する「◯年」は SSR で `yearsSince()` が初期値を出し、ブラウザ側で `ui-chrome.ts` の `initElapsedYears()` が `[data-years-since]` を「今日」で計算し直すため、年が明けても再ビルド不要。`public/llms.txt` だけは静的なので「2017年から」のように起点年で書いてある） |
