@@ -15,6 +15,7 @@
  */
 
 import { CAMERA_Z, FIRE, FOV, LAST_SHAPE, linear, type FrameState, type StageRenderer } from './scene';
+import { createFlares } from './flares';
 import { createFluid, gridFor, GRID_WGSL, trilinear } from './fluid';
 import { BLOOM } from './webgl2';
 
@@ -23,7 +24,8 @@ const FLAME = 0.4;
 
 /**
  * シーン（形の番号）ごとの火の性格。スクロールに合わせて隣どうしを補間し、流体と色に渡す。
- * 並びは ember-shapes.ts の番号順。
+ * 並びは ember-shapes.ts の番号順。縁の色（tint）はシーンどうしで色相が被らないように選んである
+ * （橙・金・深紅・菫・青緑・紅紫・黄緑・白熱）。ときどき起こる見せ場は flares.ts。
  */
 interface Mood {
   /** 浮力（負なら炎が下へ流れ落ちる） */
@@ -57,22 +59,22 @@ interface Mood {
   glow?: number;
 }
 const MOODS: Mood[] = [
-  // 0 燃える球体: まっすぐ立ちのぼる炎
-  { buoyancy: 4.2, cool: 0.55, vorticity: 5, flicker: 0.65, swirl: 0, radial: 0, wind: 0, drag: 0.35, tint: '#c2410c', tintAmount: 0, axis: [0, 1, 0], twinkle: 0, life: 1, volume: 1 },
-  // 1 輪と芯: 輪の軸のまわりを渦巻く金の炎
-  { buoyancy: 1.0, cool: 0.32, vorticity: 3, flicker: 0.4, swirl: 1.7, radial: 0, wind: 0, drag: 0.55, tint: '#ffb347', tintAmount: 0.45, axis: [-0.113, 0.392, -0.913], twinkle: 0.25, life: 1.5, volume: 0.85 },
-  // 2 3つの火: ねじれ合いながら昇る3本の炎
-  { buoyancy: 3.6, cool: 0.5, vorticity: 7, flicker: 0.75, swirl: 0.7, radial: 0, wind: 0, drag: 0.4, tint: '#c2410c', tintAmount: 0, axis: [0, 1, 0], twinkle: 0, life: 1, volume: 1 },
+  // 0 燃える球体: 太陽。中心から全方向へもやのように噴き出すコロナ
+  { buoyancy: 0.2, cool: 0.3, vorticity: 9, flicker: 0.8, swirl: 0.15, radial: 2.8, wind: 0, drag: 0.45, tint: '#c2410c', tintAmount: 0, axis: [0, 1, 0], twinkle: 0, life: 2.4, volume: 1.4 },
+  // 1 輪と芯: 輪の軸のまわりを渦巻く金の炎（金）
+  { buoyancy: 1.0, cool: 0.32, vorticity: 3, flicker: 0.4, swirl: 1.7, radial: 0, wind: 0, drag: 0.55, tint: '#ffd23f', tintAmount: 0.5, axis: [-0.113, 0.392, -0.913], twinkle: 0.25, life: 1.5, volume: 0.85 },
+  // 2 3つの火: ねじれ合いながら昇る3本の炎（深紅）
+  { buoyancy: 3.6, cool: 0.5, vorticity: 7, flicker: 0.75, swirl: 0.7, radial: 0, wind: 0, drag: 0.4, tint: '#ff1f3d', tintAmount: 0.55, axis: [0, 1, 0], twinkle: 0, life: 1, volume: 1 },
   // 3 4つの星団: 無重力の星雲。外へ漂い、長く残る菫色の渦
   { buoyancy: 0.25, cool: 0.16, vorticity: 9, flicker: 0.5, swirl: 0.35, radial: 0.55, wind: 0, drag: 0.8, tint: '#7a3cff', tintAmount: 0.6, axis: [0.2, 1, 0.1], twinkle: 0.6, life: 2.2, volume: 0.7 },
-  // 4 4本の軌道: 中心を周回する蒼い縁の炎
-  { buoyancy: 0.4, cool: 0.3, vorticity: 2.5, flicker: 0.3, swirl: 2.6, radial: 0, wind: 0, drag: 0.5, tint: '#59c2ff', tintAmount: 0.8, axis: [0, 1, 0.35], twinkle: 0.3, life: 1.8, volume: 0.6 },
-  // 5 降りる道と5つの灯: 下へ流れ落ちる火の滝
-  { buoyancy: -1.6, cool: 0.35, vorticity: 4, flicker: 0.5, swirl: 0, radial: 0, wind: 0, drag: 0.5, tint: '#ff4d6d', tintAmount: 0.3, axis: [0, 1, 0], twinkle: 0.2, life: 1.6, volume: 0.8 },
-  // 6 漂う火の粉: 風に流れて瞬く蛍火
-  { buoyancy: 0.5, cool: 0.12, vorticity: 2, flicker: 0.8, swirl: 0.2, radial: 0, wind: 0.45, drag: 0.9, tint: '#c8e66a', tintAmount: 0.45, axis: [0, 1, 0], twinkle: 1, life: 2.6, volume: 0.5, glow: 2.6 },
-  // 7 立ちのぼる炎: いちばん強く燃え上がる
-  { buoyancy: 6.0, cool: 0.6, vorticity: 7, flicker: 0.85, swirl: 0, radial: 0, wind: 0, drag: 0.3, tint: '#c2410c', tintAmount: 0, axis: [0, 1, 0], twinkle: 0, life: 1, volume: 1.2 },
+  // 4 4本の軌道: 中心を周回する炎（青緑）
+  { buoyancy: 0.4, cool: 0.3, vorticity: 2.5, flicker: 0.3, swirl: 2.6, radial: 0, wind: 0, drag: 0.5, tint: '#1fd6ff', tintAmount: 0.85, axis: [0, 1, 0.35], twinkle: 0.3, life: 1.8, volume: 0.6 },
+  // 5 降りる道と5つの灯: 下へ流れ落ちる火の滝（紅紫）
+  { buoyancy: -1.6, cool: 0.35, vorticity: 4, flicker: 0.5, swirl: 0, radial: 0, wind: 0, drag: 0.5, tint: '#ff3fb4', tintAmount: 0.45, axis: [0, 1, 0], twinkle: 0.2, life: 1.6, volume: 0.8 },
+  // 6 漂う火の粉: 風に流れて瞬く蛍火（黄緑）
+  { buoyancy: 0.5, cool: 0.12, vorticity: 2, flicker: 0.8, swirl: 0.2, radial: 0, wind: 0.45, drag: 0.9, tint: '#b6ff5c', tintAmount: 0.5, axis: [0, 1, 0], twinkle: 1, life: 2.6, volume: 0.5, glow: 2.6 },
+  // 7 立ちのぼる炎: いちばん強く燃え上がる（白熱）
+  { buoyancy: 6.0, cool: 0.6, vorticity: 7, flicker: 0.85, swirl: 0, radial: 0, wind: 0, drag: 0.3, tint: '#fff3dc', tintAmount: 0.5, axis: [0, 1, 0], twinkle: 0, life: 1, volume: 1.2 },
 ];
 const MOOD_VEC = MOODS.map((m) => {
   const t = linear(m.tint);
@@ -108,7 +110,12 @@ const U = {
   mood2: 96, //     冷えた縁の色 rgb, その割合
   mood3: 100, //    渦巻きの軸 xyz（形の座標）, 瞬き
   mood4: 104, //    炎の粒の寿命の倍率, 炎の体の明るさ, 粒の明るさ, -
-  length: 108,
+  ev0: 108, //      見せ場（flares.ts）: 位置 xyz, 半径
+  ev1: 112, //      噴き出す速度 xyz, 熱
+  ev2: 116, //      外向きの速さ, 衝撃波の半径, 浮力の増し, 強さ
+  ev3: 120, //      色 rgb, 割合
+  ev4: 124, //      渦の速さ, -, -, -
+  length: 128,
 };
 
 const COMMON = /* wgsl */ `
@@ -134,6 +141,11 @@ struct Frame {
   mood2: vec4f,
   mood3: vec4f,
   mood4: vec4f,
+  ev0: vec4f,
+  ev1: vec4f,
+  ev2: vec4f,
+  ev3: vec4f,
+  ev4: vec4f,
 }
 struct Part {
   pos: vec4f,   // xyz = ワールド座標, w = 寿命（炎の粒のみ。1 → 0）
@@ -391,13 +403,25 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       vel = sampleFluid(pos).xyz;
       life = select(0.0, 1.0, ig >= 0.6);
       born = alpha * ig;
+      // 見せ場の最中は、一部の炎の粒をその熱源から生まれさせる。
+      // born を 2 以上にして「見せ場生まれ」の印にする（色が変わる。不透明度は born - 2）
+      if (hash(i * 17u + u32(time * 211.0)) < F.ev2.w * 0.8) {
+        let dir = normalize(r - 0.5 + 1e-4);
+        var at = F.ev0.xyz + dir * F.ev0.w * sqrt(hash(i * 5u + u32(time * 97.0)));
+        if (F.ev2.y > 0.0) { at = F.ev0.xyz + dir * F.ev2.y; }
+        pos = at;
+        vel = F.ev1.xyz * 0.6 + dir * F.ev2.x * 0.5 + cross(vec3f(0.0, 0.0, 1.0), dir) * F.ev4.x * 0.5;
+        born = 3.0;
+      }
     }
     // 流体の速度に乗る（格子より細かい揺らぎを足して）
     vel = mix(vel, fl.xyz + curl * 0.5 + vec3f(push, 0.0) * 0.3, 1.0 - exp(-dt * 9.0));
     // その場所の温度で光る。生まれてすぐ明るくなり、冷えながら消える
     let T = fl.w;
     let fade = smoothstep(0.0, 0.25, life) * smoothstep(1.0, 0.92, life);
-    P.look = vec4f(clamp(T, 0.0, 1.0) * mix(0.55, 1.0, life), born * fade * smoothstep(0.02, 0.3, T), 1.0, 0.0);
+    let fromFlare = born >= 2.0;
+    let bornAlpha = select(born, born - 2.0, fromFlare);
+    P.look = vec4f(clamp(T, 0.0, 1.0) * mix(0.55, 1.0, life), bornAlpha * fade * smoothstep(0.02, 0.3, T), 1.0, select(0.0, 1.0, fromFlare));
     P.pos.w = life;
     P.vel.w = born;
   }
@@ -440,7 +464,8 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut 
   // 炎の粒は冷えるほど少し広がる（煙のように）
   let grow = mix(1.0, 1.0 + (1.0 - P.pos.w) * 0.9, isFlame);
   // 瞬くシーン（蛍火・星雲）では粒を少し大きく、にじむ光にする
-  let size = F.misc.w * F.look.y * (0.35 + pow(sizeRand, 4.0) * 1.9) * grow * (1.0 + F.mood3.w * 0.8) * F.res.z * (10.0 / clip.w);
+  // 瞬くシーン・見せ場で生まれた粒は少し大きく
+  let size = F.misc.w * F.look.y * (0.35 + pow(sizeRand, 4.0) * 1.9) * grow * (1.0 + F.mood3.w * 0.8 + P.look.w * 0.7) * F.res.z * (10.0 / clip.w);
   clip = vec4f(clip.xy + corner * size / F.res.xy * clip.w, clip.zw);
   o.pos = clip;
   o.uv = corner;
@@ -449,6 +474,8 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut 
   col = mix(col, vec3f(0.32, 0.03, 0.006), isFlame * smoothstep(0.35, 0.0, P.look.x));
   // シーンによっては冷えた縁が別の色に染まる（菫・蒼・金緑など）
   col = mix(col, F.mood2.rgb * 1.3, F.mood2.w * smoothstep(0.75, 0.15, P.look.x));
+  // 見せ場で生まれた粒は、その見せ場の色で光る
+  col = mix(col, F.ev3.rgb * 1.5, P.look.w * F.ev3.w);
   // 瞬き（蛍火・星雲）
   let tw = 0.5 + 0.5 * sin(F.skyTop.w * (2.0 + sizeRand * 5.0) + a.x * 40.0);
   alpha *= mix(1.0, tw * tw * 1.6, F.mood3.w);
@@ -487,6 +514,11 @@ fn fs(in: VOut) -> @location(0) vec4f {
   let q = vec3f(uv * vec2f(aspect, 1.0) * 1.6, F.skyTop.w * 0.02) + vec3f(0.0, F.skyBottom.w * 1.2, 0.0);
   let n = snoise(q) * 0.6;
   col += vec3f(0.05, 0.05, 0.11) * smoothstep(0.0, 0.8, n);
+  // 見せ場の閃光: その色の光が夜空に差す
+  let ec = F.viewProj * vec4f(F.ev0.xyz, 1.0);
+  let eu = (ec.xy / ec.w) * 0.5 + 0.5;
+  let ed = (uv - eu) * vec2f(aspect, 1.0);
+  col += F.ev3.rgb * F.ev2.w * F.ev3.w * (0.07 * exp(-dot(ed, ed) * 1.6) + 0.025);
   return vec4f(col, 1.0);
 }
 `;
@@ -560,7 +592,13 @@ fn fs(in: VOut) -> @location(0) vec4f {
   for (var k = 0; k < steps; k++) {
     let p = ro + rd * t;
     let T = textureSampleLevel(temp, smp, (p - bmin) / (bmax - bmin), 0.0).r;
-    acc += emission(T) * len;
+    var e = emission(T);
+    // 見せ場の付近は、その色に染めて明るくする
+    let de = p - F.ev0.xyz;
+    let reach = F.ev0.w * F.ev0.w * 9.0 + F.ev2.y * F.ev2.y * 1.5 + 1.0;
+    let tw = F.ev2.w * F.ev3.w * exp(-dot(de, de) / reach);
+    e = mix(e, F.ev3.rgb * (e.r + e.g + e.b) * 0.6, tw) * (1.0 + tw * 0.8);
+    acc += e * len;
     t += len;
   }
   return vec4f(acc * F.look.z * F.mood4.y * F.skyGlow.w, 0.0);
@@ -770,7 +808,9 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
   const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
   const volGroup = group(volPipe, [{ buffer: frameBuf }, fluid.temperature.createView(), sampler]);
   const strengthBuf = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-  device.queue.writeBuffer(strengthBuf, 0, new Float32Array([small ? BLOOM.strengthSmall : BLOOM.strength, 0, 0, 0]));
+  const baseStrength = small ? BLOOM.strengthSmall : BLOOM.strength;
+  const bloomStrength = new Float32Array([baseStrength, 0, 0, 0]);
+  device.queue.writeBuffer(strengthBuf, 0, bloomStrength);
 
   type Pass = { view: GPUTextureView; group: GPUBindGroup; pipe: GPURenderPipeline; load: GPULoadOp };
   let scene: GPUTexture | null = null;
@@ -782,6 +822,7 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
   let height = 1;
   let ratio = 1;
   let drawCount = COUNT;
+  const flares = createFlares();
   // ポインタの速度（流体をかき混ぜる向き）
   let lastPointer: [number, number] | null = null;
   const pointerVel: [number, number] = [0, 0];
@@ -871,6 +912,10 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
       const m1 = MOOD_VEC[Math.min(Math.floor(st) + 1, LAST_SHAPE)];
       const mt = st - Math.floor(st);
       for (let k = 0; k < 20; k++) frame[U.mood0 + k] = m0[k] + (m1[k] - m0[k]) * mt;
+      flares.update(f.dt, f.state, f.model, !f.snap && f.ignite >= 1, frame, U.ev0);
+      // 見せ場の間はブルームを強める
+      bloomStrength[0] = baseStrength * (1 + frame[U.ev2 + 3] * 0.7);
+      device.queue.writeBuffer(strengthBuf, 0, bloomStrength);
       device.queue.writeBuffer(frameBuf, 0, frame);
 
       const enc = device.createCommandEncoder();
