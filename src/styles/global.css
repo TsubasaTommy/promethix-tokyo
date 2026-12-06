@@ -1,42 +1,45 @@
 /* ── デザイントークン ──
-   Claude で作成したデザイン（design/reference/ の元HTML）から抽出した値。
-   地色は骨色 #eeece7、本文は #14141a、見出しは明朝（Zen Old Mincho）、
-   ラベル・数字は Syne、本文は Zen Kaku Gothic New という3書体構成。
+   コンセプトは「火を渡す」。社名の由来であるプロメテウス（人に火を渡した神）と、
+   コピー「技術力をあなたへ」を重ねている。ページは夜から暁へ向かう1本のスクロール体験で、
+   背面の three.js ステージ（src/lib/ember.ts）が空の色と火の核を描く。
+   DOM 側の背景色はステージが描けなかったとき（WebGL 非対応など）のフォールバック。
+
+   書体は3つで役割を分ける。見出しは明朝（Zen Old Mincho、章題は縦組み）、
+   本文は Zen Kaku Gothic New、ラテン文字・数字は Syne。
    フォントは public/fonts.css で自己ホスト（Base.astro が <link> で読み込む）。 */
 :root {
-  --bone:        #eeece7;
-  --ink:         #14141a;
-  /* アクセント。元デザインの既定値 */
-  --ac:          #1f6feb;
-  /* 小さな文字（eyebrow・連番）用にわずかに暗くしたアクセント。
-     --ac は骨色地で 3.93:1 しかなく本文サイズの AA(4.5:1) に届かないため。
-     この値は 4.71:1 で、見た目はほぼ変わらない */
-  --ac-ink:      #1b61d8;
-  /* ダーク背景の上で使う明るいアクセント */
-  --ac-bright:   #7fa9f5;
+  /* 夜の地。three.js が描けないときの背景 */
+  --night:       #0b1030;
+  --night-deep:  #050822;
+  /* 面を分けるときの一段明るい藍 */
+  --indigo:      #1b2160;
 
-  --muted:       #54545f;  /* リード文・カード本文 */
-  --label:       #5c5c66;  /* ラベル・弱い見出し */
-  /* 元デザインの #7a7a84（3.60:1）と #8a8a92（2.90:1）は骨色地で AA 不合格だったため、
-     同系で合格する #6a6a74（4.60:1）に寄せて統一した */
-  --faint:       #6a6a74;
-  --on-dark:     #a3a3ad;  /* ダーク背景上のリード文 */
-  --on-dark-dim: #8a8a92;  /* ダーク背景上の最弱文字（5.36:1 で合格） */
+  /* 火。大きな面・線・発光に使う */
+  --ember:       #ff8a3d;
+  /* 芯の金。夜の地の上の小さな文字（連番・ラベル）に使う。#0b1030 に対して 12.9:1 */
+  --gold:        #ffd58a;
 
-  --rule-strong:   2px solid var(--ink);
-  --rule-card:     1px solid rgba(20, 20, 26, 0.22);
-  --rule-row:      1px solid rgba(20, 20, 26, 0.14);
-  --rule-hair:     1px solid rgba(20, 20, 26, 0.1);
-  --rule-on-dark:  1px solid rgba(238, 236, 231, 0.18);
-  --zone:          rgba(255, 255, 255, 0.55);
+  /* 文字 */
+  --ash:         #ece6da;  /* 本文・見出し（14.6:1） */
+  --smoke:       #aeb2d4;  /* リード文・補足（8.6:1） */
+  --smoke-dim:   #868cb8;  /* 最弱の文字（5.3:1） */
 
-  --container: 1180px;
-  --pad-x: clamp(20px, 5vw, 48px);
-  --header-h: 70px;
+  --rule:        1px solid rgba(236, 230, 218, 0.16);
+  --rule-soft:   1px solid rgba(236, 230, 218, 0.09);
+  --rule-ember:  1px solid rgba(255, 138, 61, 0.55);
+
+  --container: 1240px;
+  --pad-x: clamp(20px, 5vw, 56px);
+  --header-h: 72px;
+  --rail: clamp(84px, 9vw, 132px);
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 
   --font-display: 'Zen Old Mincho', serif;
   --font-body: 'Zen Kaku Gothic New', sans-serif;
   --font-ui: 'Syne', sans-serif;
+
+  color-scheme: dark;
 }
 
 *,
@@ -45,31 +48,36 @@
 
 html {
   scroll-behavior: smooth;
-  background: var(--bone);
+  background: var(--night-deep);
 }
-/* 元デザインは html に scroll-snap-type: y proximity を掛けていたが、
-   全セクションがビューポートより背が高いためスナップの利点が無く、
-   アンカーリンクのスムーススクロール後に隣のセクションへ吸着し直す不具合の方が大きいので外した */
 
 body {
   margin: 0;
-  background: var(--bone);
-  color: var(--ink);
+  /* WebGL が無いときは CSS のグラデーションで夜→暁を表す */
+  background: linear-gradient(180deg, var(--night-deep) 0%, var(--night) 45%, #22174a 80%, #3d1a44 100%);
+  color: var(--ash);
   font-family: var(--font-body);
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
 }
+html.has-ember body { background: transparent; }
 
 section[id] { scroll-margin-top: calc(var(--header-h) + 10px); }
 
-a { color: inherit; text-decoration: none; transition: color 0.2s ease; }
-a:hover { color: var(--ac); }
-::selection { background: var(--ac); color: #fff; }
+a { color: inherit; text-decoration: none; transition: color 0.25s ease; }
+a:hover { color: var(--gold); }
+::selection { background: var(--ember); color: var(--night-deep); }
 img { max-width: 100%; display: block; }
+
+:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 3px;
+}
 
 h1, h2, h3, h4 {
   font-family: var(--font-display);
   margin: 0;
+  font-weight: 700;
   /* 日本語の禁則処理。長音符や小書き文字が行頭に来るのを防ぐ */
   line-break: strict;
   word-break: auto-phrase;
@@ -77,39 +85,60 @@ h1, h2, h3, h4 {
 
 p { margin: 0; }
 
-h1 {
-  font-size: clamp(2.5rem, 6.6vw, 5.6rem);
-  font-weight: 900;
-  letter-spacing: -0.02em;
-  line-height: 1.1;
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
-h2 {
-  font-size: clamp(1.9rem, 4vw, 3.3rem);
-  font-weight: 900;
-  letter-spacing: -0.015em;
-  line-height: 1.18;
+/* ── 背面の three.js ステージ（src/lib/ember.ts） ── */
+.ember-stage {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+}
+main, .site-footer { position: relative; z-index: 1; }
+
+/* ── 点火（一字ずつ火がつく文字） ──
+   見出しの各文字を <span style="--i:n"> に分け、.is-lit が付いたら順に灯す。
+   Hero は読み込み時に、章題は画面に入ったとき（src/lib/motion.ts）に .is-lit が付く。
+   読み上げ用の全文は .sr-only に別に持ち、分割した側は aria-hidden にしている。
+   動かすのは opacity / transform / color だけ（filter や text-shadow は1文字ごとに
+   毎フレーム描き直しになり重い）。隠した初期状態は JS が動き、動きを減らす設定でないときだけ */
+.ignite > span { display: inline-block; }
+@media (prefers-reduced-motion: no-preference) {
+  html[data-js] .ignite > span {
+    opacity: 0;
+    color: var(--ember);
+    transform: translateY(0.22em) scale(1.15);
+  }
+  html[data-js] .ignite.is-lit > span {
+    animation: ignite 1.5s var(--ease-out) both;
+    animation-delay: calc(var(--i) * 55ms + var(--ignite-delay, 0ms));
+  }
+}
+@keyframes ignite {
+  0%   { opacity: 0; color: var(--ember); transform: translateY(0.22em) scale(1.15); }
+  35%  { opacity: 1; color: var(--gold); transform: none; }
+  100% { opacity: 1; color: var(--ash); transform: none; }
 }
 
-/* ── アニメーション ──
-   元デザインの @keyframes のうち、実際に使われている4つだけを持つ
-   （未使用だった rise / growX は移植していない）。
-   スクロール連動の出現は src/lib/ui-chrome.ts が [data-reveal] に直接適用する */
-@keyframes riseSm {
-  from { opacity: 0; transform: translateY(16px); }
+@keyframes rise {
+  from { opacity: 0; transform: translateY(22px); }
   to   { opacity: 1; transform: none; }
 }
-@keyframes wipeUp {
-  from { clip-path: inset(0 0 110% 0); transform: translateY(0.16em); }
-  to   { clip-path: inset(0 0 -20% 0); transform: none; }
-}
-@keyframes marquee {
-  from { transform: translate3d(0, 0, 0); }
-  to   { transform: translate3d(-50%, 0, 0); }
-}
-@keyframes blink {
-  0%, 100% { opacity: 0.25; }
-  50%      { opacity: 1; }
+@keyframes breathe {
+  0%, 100% { opacity: 0.35; transform: scaleY(0.6); }
+  50%      { opacity: 1; transform: scaleY(1); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -128,255 +157,245 @@ h2 {
 }
 
 .section {
-  padding: clamp(90px, 11vh, 150px) 0;
+  padding: clamp(110px, 16vh, 200px) 0;
 }
 
-/* 地色の上に薄い白を敷いてゾーンを分ける（Services / FAQ） */
-.section--zone {
-  background: var(--zone);
-  border-block: 1px solid rgba(20, 20, 26, 0.1);
-}
-
-/* 全面反転（Tech / Contact） */
-.section--dark {
-  background: var(--ink);
-  color: var(--bone);
-}
-.section--dark .eyebrow { color: var(--ac-bright); }
-
-/* ページ全体の背面に固定する WebGL の等高線ステージ（src/lib/stage.ts）。
-   暗い帯（[data-stage-dark]）の背景もステージが塗るので、描画に成功して <html> に
-   has-stage が付いたときだけ DOM の背景を透明にする（WebGL2 が無ければ元の背景のまま）。
-   本文・ヘッダー・フッターはステージより前面に置く。ステージ自体はポインタを受けない */
-.stage {
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 0;
-  pointer-events: none;
-}
-main, .site-footer { position: relative; z-index: 1; }
-html.has-stage .section--dark[data-stage-dark] { background: transparent; }
-
-/* 見出しのワイプ。出現ではなくスクロール位置に結びつけ、戻せば閉じる。
-   animation-timeline 非対応のブラウザには何も足さない（見出しは常に見える） */
-@keyframes head-wipe {
-  from { clip-path: inset(-0.2em 100% -0.2em 0); }
-  to   { clip-path: inset(-0.2em -0.2em -0.2em 0); }
-}
-@supports (animation-timeline: view()) {
-  @media (prefers-reduced-motion: no-preference) {
-    .section-head h2 {
-      animation: head-wipe linear both;
-      animation-timeline: view();
-      animation-range: entry 8% cover 30%;
-    }
-  }
-}
-.section--dark .section-head { border-top-color: var(--bone); }
-.section--dark .lead { color: var(--on-dark); }
-
-/* セクション見出し行: 左に eyebrow+h2 / 右にリード文 */
-.section-head {
+/* 章: 左に縦組みの章題（sticky）、右に本文の列。
+   本文の列は画面の左寄り 60% ほどに収め、右側を three.js の火の核に空けておく */
+.chapter {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-  gap: 24px clamp(32px, 6vw, 80px);
-  align-items: end;
-  border-top: var(--rule-strong);
-  padding-top: 22px;
-  margin-bottom: clamp(40px, 5vw, 64px);
+  grid-template-columns: var(--rail) minmax(0, 1fr);
+  gap: 0 clamp(20px, 3vw, 48px);
 }
-.section-head--wide { margin-bottom: clamp(48px, 6vw, 84px); gap: 32px clamp(32px, 6vw, 80px); }
+.chapter__body { max-width: 44rem; min-width: 0; }
+.chapter__body--wide { max-width: 50rem; }
 
-.eyebrow {
+.chapter__title {
+  position: sticky;
+  top: calc(var(--header-h) + 36px);
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+.chapter__title h2 {
+  writing-mode: vertical-rl;
+  font-size: clamp(1.9rem, 3.2vw, 3rem);
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  line-height: 1.25;
+}
+/* ナビの英語表記と章を対応づける小さな欧文。縦組みの中で横倒しになる */
+.chapter__en {
+  writing-mode: vertical-rl;
   font-family: var(--font-ui);
-  font-size: 0.68rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--gold);
+}
+.chapter__title::after {
+  content: '';
+  width: 1px;
+  height: clamp(48px, 8vh, 96px);
+  background: linear-gradient(var(--ember), transparent);
+}
+
+@media (max-width: 860px) {
+  .chapter { grid-template-columns: minmax(0, 1fr); }
+  .chapter__title {
+    position: static;
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: flex-start;
+    gap: 14px;
+    margin-bottom: 36px;
+  }
+  .chapter__title h2,
+  .chapter__en { writing-mode: horizontal-tb; }
+  .chapter__title h2 { letter-spacing: 0.04em; font-size: clamp(1.8rem, 7vw, 2.4rem); }
+  .chapter__title::after { display: none; }
+}
+
+/* 章の冒頭の一文（見出しに準じる明朝の大きなリード） */
+.statement {
+  font-family: var(--font-display);
+  font-size: clamp(1.45rem, 2.6vw, 2.2rem);
   font-weight: 700;
-  letter-spacing: 0.24em;
-  text-transform: uppercase;
-  color: var(--ac-ink);
-  margin-bottom: 14px;
+  line-height: 1.6;
+  letter-spacing: 0.02em;
+  margin-bottom: clamp(26px, 3vw, 40px);
 }
 
 .lead {
-  font-size: 0.92rem;
-  line-height: 2.05;
-  color: var(--muted);
-  /* 元デザインは 48ch だが、ch はラテン「0」の字幅基準なので和文では 24 文字程度しか
-     確保されず極端に狭い列になる。和文の適正行長（35文字前後）になる em 指定にする */
+  font-size: 0.95rem;
+  line-height: 2.1;
+  color: var(--smoke);
+  /* 行長は em で指定する（ch はラテン「0」の字幅基準で、和文だと半分程度の幅になる） */
   max-width: 36em;
 }
 
-/* 連番マーカー */
+/* 連番マーカー。中身が順序を持つもの（工程・契約形態の並び）にだけ使う */
 .num {
   display: block;
   font-family: var(--font-ui);
-  font-size: 0.74rem;
+  font-size: 0.8rem;
   font-weight: 700;
-  letter-spacing: 0.18em;
-  color: var(--ac-ink);
+  letter-spacing: 0.06em;
+  color: var(--gold);
   font-variant-numeric: tabular-nums;
 }
 
 /* ── ボタン ── */
 .btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  font-family: var(--font-ui);
-  font-size: 0.82rem;
+  font-family: var(--font-body);
+  font-size: 0.9rem;
   font-weight: 700;
-  letter-spacing: 0.04em;
-  padding: 15px 26px;
+  letter-spacing: 0.06em;
+  padding: 16px 30px;
   border: 1px solid transparent;
+  border-radius: 999px;
   cursor: pointer;
-  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+  overflow: hidden;
+  isolation: isolate;
+  transition: color 0.35s ease, border-color 0.35s ease, box-shadow 0.35s ease;
 }
-.btn--solid { background: var(--ink); color: var(--bone); }
-.btn--solid:hover { background: var(--ac); color: var(--bone); }
-.btn--outline { background: transparent; color: var(--ink); border-color: rgba(20, 20, 26, 0.3); }
-.btn--outline:hover { border-color: var(--ac); color: var(--ac); }
-
-/* ── カード（About の強み / Services / ご依頼の形） ── */
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 0 clamp(28px, 4vw, 56px);
+/* ホバーで下から火が満ちる */
+.btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(120% 140% at 50% 120%, var(--gold) 0%, var(--ember) 45%, #c2410c 100%);
+  transform: translateY(101%);
+  transition: transform 0.55s var(--ease-out);
 }
-.cards--wide { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
-
-.card {
-  border-top: var(--rule-card);
-  padding-top: 18px;
-  margin-bottom: 28px;
+.btn:hover::before { transform: none; }
+.btn--solid {
+  background: var(--ash);
+  color: var(--night-deep);
 }
-.card h3 {
-  font-size: 1.12rem;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  line-height: 1.55;
-  margin: 14px 0 12px;
+.btn--solid:hover { color: var(--night-deep); box-shadow: 0 0 40px rgba(255, 138, 61, 0.45); }
+.btn--ghost {
+  color: var(--ash);
+  border-color: rgba(236, 230, 218, 0.35);
+  /* backdrop-filter は使わない。背面のキャンバスが毎フレーム変わるので、毎フレームぼかし直しになる */
+  background: rgba(11, 16, 48, 0.6);
 }
-.card p {
-  font-size: 0.88rem;
-  line-height: 1.95;
-  color: var(--muted);
-}
-
-/* ── 罫線区切りのリスト（Works / Tech / FAQ / Company） ── */
-.rows { border-top: var(--rule-row); }
-.rows > * { border-bottom: var(--rule-row); }
-
-/* 「左ラベル / 右内容」の仕様行。span は全セクションで 2 に統一している
-   （元デザインは Company だけ span:3 で、中間幅の折り返しが他と揃わなかった） */
-.spec {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 8px clamp(24px, 4vw, 64px);
-  padding: clamp(18px, 2vw, 26px) 0;
-}
-.spec > :last-child { grid-column: span 2; }
-.spec dt, .spec__label {
-  font-size: 0.95rem;
-  font-weight: 700;
-  margin: 0;
-}
-.spec dd { margin: 0; }
+.btn--ghost:hover { color: var(--night-deep); border-color: var(--ember); }
 
 /* ── タグ列（技術名の列挙） ── */
 .tags {
   display: flex;
   flex-wrap: wrap;
+  gap: 6px 8px;
   list-style: none;
   margin: 0;
   padding: 0;
   font-family: var(--font-ui);
-  font-size: 0.74rem;
+  font-size: 0.76rem;
   font-weight: 500;
-  line-height: 1.9;
-  color: var(--faint);
+  line-height: 1.5;
+  color: var(--smoke);
 }
-.tags li { white-space: nowrap; margin-right: 0.7em; }
-.section--dark .tags { color: var(--on-dark); }
+.tags li {
+  white-space: nowrap;
+  padding: 4px 11px;
+  border: var(--rule);
+  border-radius: 999px;
+  transition: color 0.25s ease, border-color 0.25s ease, background 0.25s ease;
+}
+.tags li:hover { color: var(--gold); border-color: rgba(255, 213, 138, 0.5); background: rgba(255, 138, 61, 0.08); }
 
-/* ── ヘッダーのスクロール進捗バー ── */
+/* ── ポインタに追従する火影（[data-glow]。--mx / --my は motion.ts が更新する） ── */
+[data-glow] { position: relative; }
+[data-glow]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), rgba(255, 138, 61, 0.14), transparent 60%);
+  transition: opacity 0.4s ease;
+}
+[data-glow]:hover::after { opacity: 1; }
+
+/* ── ヘッダーのスクロール進捗（ui-chrome.ts が transform: scaleX を更新する） ── */
 [data-progress] {
   position: absolute;
   left: 0;
   bottom: -1px;
-  height: 2px;
-  width: 0;
-  background: var(--ac);
+  height: 1px;
+  width: 100%;
+  transform: scaleX(0);
+  transform-origin: left;
+  background: linear-gradient(90deg, transparent, var(--ember) 60%, var(--gold));
+  box-shadow: 0 0 10px var(--ember);
 }
 
 /* nav の現在地（ui-chrome.ts が aria-current を付け外しする） */
 [data-nav] {
+  position: relative;
   font-family: var(--font-ui);
-  font-size: 0.78rem;
+  font-size: 0.8rem;
   font-weight: 600;
-  letter-spacing: 0.02em;
-  color: var(--label);
+  letter-spacing: 0.03em;
+  color: var(--smoke);
 }
-[data-nav]:hover { color: var(--ink); }
-[data-nav][aria-current='page'] { color: var(--ink); font-weight: 700; }
+[data-nav]:hover { color: var(--ash); }
+[data-nav][aria-current='page'] { color: var(--gold); }
+[data-nav]::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -9px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--ember);
+  box-shadow: 0 0 8px var(--ember);
+  transform: translateX(-50%) scale(0);
+  transition: transform 0.35s var(--ease-out);
+}
+[data-nav][aria-current='page']::after { transform: translateX(-50%) scale(1); }
 
-/* ── カスタムカーソル ── */
+/* ── カスタムカーソル（火の粉） ── */
 [data-cursor] {
   position: fixed;
   top: 0;
   left: 0;
-  width: 34px;
-  height: 34px;
-  border: 1px solid rgba(20, 20, 26, 0.45);
+  width: 26px;
+  height: 26px;
+  border: 1px solid rgba(255, 213, 138, 0.6);
   border-radius: 50%;
   pointer-events: none;
   z-index: 90;
   opacity: 0;
   transition: opacity 0.3s ease, background 0.2s ease;
 }
+[data-cursor].is-hover { background: rgba(255, 138, 61, 0.12); }
+[data-cursor]::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  margin: -2px 0 0 -2px;
+  border-radius: 50%;
+  background: var(--gold);
+  box-shadow: 0 0 10px 2px var(--ember);
+}
 @media (hover: none), (pointer: coarse), (prefers-reduced-motion: reduce) {
   [data-cursor] { display: none; }
 }
 
-/* ── イントロオーバーレイ ──
-   全画面を覆うため、解除できない状況を作らないことが最優先。
-   1) 既定は display:none。JS が動く環境でだけ表示する（<head> のインラインスクリプトが
-      html に data-js を付ける）。JS 無効・CSP で阻止・バンドル読み込み失敗のいずれでも
-      オーバーレイは一切出ない＝白紙事故が起きない。
-   2) それでも「インラインJSは動いたがバンドルが落ちた」場合に備え、4.5秒で自動的に
-      消えるフェイルセーフのアニメーションを併用する。 */
-[data-intro] { display: none; }
-
-html[data-js] [data-intro] {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  background: var(--bone);
-  display: grid;
-  place-items: center;
-  transition: opacity 0.7s ease, visibility 0s linear 0.7s;
-  animation: intro-failsafe 0s linear 4.5s forwards;
-}
-
-@keyframes intro-failsafe {
-  to { opacity: 0; visibility: hidden; pointer-events: none; }
-}
-
-/* 動きを減らす設定ではイントロ自体に意味がないので出さない */
-@media (prefers-reduced-motion: reduce) {
-  html[data-js] [data-intro] { display: none; }
-}
-[data-intro-num] {
-  font-family: var(--font-ui);
-  font-size: clamp(3rem, 12vw, 8rem);
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-
 /* ── コピーボタンのバッジ状態（ui-chrome.ts が data-state を切り替える） ── */
-[data-copy-badge] { color: var(--on-dark-dim); }
-[data-copy-badge][data-state='ok'] { color: var(--ac-bright); }
+[data-copy-badge] { color: var(--smoke-dim); }
+[data-copy-badge][data-state='ok'] { color: var(--gold); }
 [data-copy-badge][data-state='error'] { color: #f0a0a0; }

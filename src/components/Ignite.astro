@@ -1,0 +1,27 @@
+---
+/**
+ * 一字ずつ火がつく文字列（CSS は global.css の .ignite、点火の契機は src/lib/motion.ts）。
+ * 文字を1つずつ <span> に分けると読み上げが1文字ずつ区切られるため、
+ * 読み上げ用の全文を .sr-only で別に出し、分割した側は aria-hidden にする。
+ */
+interface Props {
+  text: string;
+  /** 点火の順番の開始位置（複数行を続けて灯すときに前の行の文字数を渡す） */
+  start?: number;
+  /** true なら画面に入るのを待たずに読み込み時に点火する（Hero 用） */
+  now?: boolean;
+  /** 点火を遅らせるミリ秒 */
+  delay?: number;
+  class?: string;
+}
+
+const { text, start = 0, now = false, delay = 0, class: className } = Astro.props;
+const chars = [...text];
+---
+
+<span class="sr-only">{text}</span><span
+  class:list={['ignite', className]}
+  aria-hidden="true"
+  data-ignite-now={now ? '' : undefined}
+  style={delay ? `--ignite-delay:${delay}ms` : undefined}
+>{chars.map((c, i) => <span style={`--i:${start + i}`}>{c === ' ' ? ' ' : c}</span>)}</span>

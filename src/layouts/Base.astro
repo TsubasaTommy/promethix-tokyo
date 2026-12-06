@@ -35,7 +35,7 @@ const ogImageUrl = Astro.site ? new URL(ogImage, Astro.site).href : ogImage;
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content={description} />
-    <meta name="theme-color" content="#eeece7" />
+    <meta name="theme-color" content="#050822" />
     <meta
       name="robots"
       content={noindex
@@ -87,13 +87,12 @@ const ogImageUrl = Astro.site ? new URL(ogImage, Astro.site).href : ogImage;
     )}
   </head>
   <body>
-    <!-- 起動時のオーバーレイ（000→100 のカウンタ）とカスタムカーソル。
-         どちらも視覚的な演出だけなので支援技術からは隠す。制御は src/lib/ui-chrome.ts -->
-    <div data-intro aria-hidden="true"><span data-intro-num>000</span></div>
+    <!-- カスタムカーソル。視覚的な演出だけなので支援技術からは隠す。制御は src/lib/ui-chrome.ts -->
     <div data-cursor aria-hidden="true"></div>
 
-    <!-- ページ全体の背面に敷く WebGL の等高線。装飾なので支援技術からは隠す。制御は src/lib/stage.ts -->
-    <canvas class="stage" data-stage aria-hidden="true"></canvas>
+    <!-- ページ全体の背面に敷く three.js のステージ（夜空と火の核）。装飾なので支援技術からは隠す。
+         制御は src/lib/ember.ts。形の切り替えは各 section の data-ember で決まる -->
+    <canvas class="ember-stage" data-ember-canvas aria-hidden="true"></canvas>
 
     <a href="#main" class="skip-link">本文へスキップ</a>
     <Header />
@@ -106,15 +105,18 @@ const ogImageUrl = Astro.site ? new URL(ogImage, Astro.site).href : ogImage;
       // 非ブロッキングで読み込んだフォントCSSを有効化する（<head> の media="print" を外す）
       document.querySelector('link[data-font-css]')?.setAttribute('media', 'all');
 
-      // 全ページ共通の挙動（イントロ・出現アニメ・カーソル・進捗・カウンタ・コピー）。
-      // ページ側ではなくレイアウトで呼ぶことで、ページを増やしたときに呼び忘れて
-      // オーバーレイが解除されないまま残る事故を防ぐ
+      // 全ページ共通の挙動（出現アニメ・カーソル・進捗・カウンタ・コピー / 点火・火影・工程の火・ヘッダー）
       import { initUiChrome } from '@/lib/ui-chrome';
-      import { initStage } from '@/lib/stage';
+      import { initMotion } from '@/lib/motion';
       initUiChrome();
+      initMotion();
 
-      const stage = document.querySelector<HTMLCanvasElement>('[data-stage]');
-      if (stage) initStage(stage);
+      // three.js（gzip で約150KB）は見出しの描画を待たせないよう、初回描画後に遅延読み込みする。
+      // 読み込みや WebGL の初期化に失敗しても、CSS の背景だけで読めるので何もしない
+      const emberCanvas = document.querySelector<HTMLCanvasElement>('[data-ember-canvas]');
+      if (emberCanvas) {
+        import('@/lib/ember').then(({ initEmber }) => initEmber(emberCanvas)).catch(() => {});
+      }
     </script>
 
     <style is:global>
@@ -122,8 +124,8 @@ const ogImageUrl = Astro.site ? new URL(ogImage, Astro.site).href : ogImage;
         position: absolute;
         left: -9999px;
         top: 0;
-        background: var(--ink);
-        color: var(--bone);
+        background: var(--ash);
+        color: var(--night-deep);
         padding: 12px 18px;
         z-index: 110;
       }

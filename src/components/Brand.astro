@@ -4,15 +4,13 @@ import { company } from '@/data/site';
 interface Props {
   /** 指定するとリンク（<a>）として描画する。省略時は <div> */
   href?: string;
-  /** ink: 暗い角板＋明るい文字（明背景のヘッダー用） / bone: その反転（暗背景のフッター用） */
-  tone?: 'ink' | 'bone';
 }
 
-const { href, tone = 'ink' } = Astro.props;
+const { href } = Astro.props;
 const Tag = href ? 'a' : 'div';
 ---
 
-<Tag class:list={['brand', `brand--${tone}`]} href={href} aria-label={href ? 'トップへ' : undefined}>
+<Tag class="brand" href={href} aria-label={href ? 'トップへ' : undefined}>
   <span class="brand__mark">PX</span>
   <span class="brand__name">{company.brandName}</span>
 </Tag>
@@ -21,28 +19,39 @@ const Tag = href ? 'a' : 'div';
   .brand {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
     flex-shrink: 0;
+    color: var(--ash);
   }
 
+  /* 「PX」の印。火の色の細い輪で囲み、ホバーで内側に火が灯る */
   .brand__mark {
+    position: relative;
     display: grid;
     place-items: center;
-    width: 30px;
-    height: 30px;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 138, 61, 0.7);
     font-family: var(--font-ui);
-    font-size: 0.72rem;
+    font-size: 0.7rem;
     font-weight: 800;
     letter-spacing: -0.02em;
+    color: var(--gold);
+    box-shadow: 0 0 14px rgba(255, 138, 61, 0.35), inset 0 0 8px rgba(255, 138, 61, 0.25);
+    transition: background 0.4s ease, color 0.4s ease, box-shadow 0.4s ease;
   }
+  a.brand:hover .brand__mark {
+    background: var(--ember);
+    color: var(--night-deep);
+    box-shadow: 0 0 26px rgba(255, 138, 61, 0.8);
+  }
+  a.brand:hover { color: var(--ash); }
 
   .brand__name {
     font-family: var(--font-ui);
-    font-size: 0.92rem;
+    font-size: 0.95rem;
     font-weight: 700;
-    letter-spacing: -0.01em;
+    letter-spacing: 0.01em;
   }
-
-  .brand--ink .brand__mark { background: var(--ink); color: var(--bone); }
-  .brand--bone .brand__mark { background: var(--bone); color: var(--ink); }
 </style>
