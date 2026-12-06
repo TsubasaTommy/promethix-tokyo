@@ -221,6 +221,7 @@ function initElapsedYears(): void {
  *   [data-count]  … 目標値（整数の文字列）を持つ要素。textContent を書き換える。
  *                    値が数値として解釈できない場合はその要素をスキップする（NaN 非表示）。
  * 表示に入ってから 2100ms 待って 1400ms のイージングでカウントアップする。
+ * 数え終わると document に ember:counted（detail = 要素）を送る。
  */
 function initCounters(cleanup: Cleanup[]): void {
   const els = Array.from(document.querySelectorAll<HTMLElement>('[data-count]')).filter((el) => {
@@ -258,6 +259,9 @@ function initCounters(cleanup: Cleanup[]): void {
           if (p < 1) {
             frame = requestAnimationFrame(tick);
             rafs.add(frame);
+          } else {
+            // 数え終わったら知らせる（sparks.ts が火花を出す）
+            document.dispatchEvent(new CustomEvent('ember:counted', { detail: el }));
           }
         };
         const timer = window.setTimeout(() => {
@@ -286,6 +290,7 @@ function initCounters(cleanup: Cleanup[]): void {
  *   [data-copy]          … クリックでコピーするボタン。data-copy 属性の値がコピー対象文字列
  *   [data-copy-badge]    … [data-copy] の子孫（任意）。状態に応じて textContent と
  *                            data-state（'idle' | 'ok' | 'error'）が書き換わる
+ * コピーできると document に ember:copied（detail = ボタン）を送る。
  */
 function initCopy(cleanup: Cleanup[]): void {
   // 1つ目だけでなく全ての [data-copy] を対象にする（フッター等にコピー用ボタンを
@@ -319,6 +324,8 @@ function initCopy(cleanup: Cleanup[]): void {
         badge.textContent = 'コピーしました';
         badge.dataset.state = 'ok';
       }
+      // コピーできたら知らせる（sparks.ts が火花を出す）
+      document.dispatchEvent(new CustomEvent('ember:copied', { detail: btn }));
       timer = window.setTimeout(reset, 2000);
     };
 

@@ -16,6 +16,7 @@
 
 import { CAMERA_Z, FIRE, FOV, LAST_SHAPE, linear, type FrameState, type StageRenderer } from './scene';
 import { createFlares } from './flares';
+import { EV_ENV, EV_FLASH, EV_STRIDE, EV_TOTAL } from './events';
 import { createFluid, gridFor, GRID_WGSL, trilinear } from './fluid';
 import { BLOOM } from './webgl2';
 
@@ -87,6 +88,9 @@ const MOOD_VEC = MOODS.map((m) => {
   ];
 });
 
+/** 動く熱源の数（見せ場 1 + 仕掛け。書式は events.ts） */
+const EVENTS = EV_TOTAL;
+
 /* uniform の並び（WGSL の struct Frame と一致させる。単位は float） */
 const U = {
   viewProj: 0,
@@ -110,15 +114,32 @@ const U = {
   mood2: 96, //     冷えた縁の色 rgb, その割合
   mood3: 100, //    渦巻きの軸 xyz（形の座標）, 瞬き
   mood4: 104, //    炎の粒の寿命の倍率, 炎の体の明るさ, 粒の明るさ, -
-  ev0: 108, //      見せ場（flares.ts）: 位置 xyz, 半径
-  ev1: 112, //      噴き出す速度 xyz, 熱
-  ev2: 116, //      外向きの速さ, 衝撃波の半径, 浮力の増し, 強さ
-  ev3: 120, //      色 rgb, 割合
-  ev4: 124, //      渦の速さ, -, -, -
-  length: 128,
+  // 動く熱源 ×EVENTS（1つ EV_STRIDE float。書式は events.ts）。0 番は見せ場（flares.ts）、1 番以降は仕掛け（gimmicks.ts）
+  ev: 108,
+  world: 108 + EVENTS * EV_STRIDE, //    燃えている熱源の数（番号の最大 + 1）, -, 縦の風, 眠り
+  extra: 112 + EVENTS * EV_STRIDE, //    日の出, 星座線, -, -
+  length: 116 + EVENTS * EV_STRIDE,
 };
 
 const COMMON = /* wgsl */ `
+// 動く熱源（flares.ts / gimmicks.ts の書式）
+const EV_COUNT = ${EVENTS}u;
+struct Ev {
+  pos: vec4f,    // xyz = 位置, w = 半径
+  vel: vec4f,    // xyz = 噴き出す速度, w = 熱
+  shape: vec4f,  // x = 外向きの速さ, y = 衝撃波の半径, z = 浮力の増し, w = 強さ
+  color: vec4f,  // rgb = 色, w = 割合
+  spin: vec4f,   // x = 渦の速さ, y = 粒を生む割合, z = 夜空の閃光, w = 線の長さ
+}
+// 熱源の線分（pos から速度と逆向きへ spin.w の長さ）。線の長さが 0 なら点
+fn evAxis(e: Ev) -> vec3f { return -normalize(e.vel.xyz + vec3f(1e-5, 0.0, 0.0)) * e.spin.w; }
+// 点 p から熱源（点または線分）への差
+fn evDelta(e: Ev, p: vec3f) -> vec3f {
+  let d = p - e.pos.xyz;
+  if (e.spin.w <= 0.0) { return d; }
+  let ax = evAxis(e);
+  return d - ax * clamp(dot(d, ax) / dot(ax, ax), 0.0, 1.0);
+}
 struct Frame {
   viewProj: mat4x4f,
   model: mat4x4f,
@@ -141,11 +162,9 @@ struct Frame {
   mood2: vec4f,
   mood3: vec4f,
   mood4: vec4f,
-  ev0: vec4f,
-  ev1: vec4f,
-  ev2: vec4f,
-  ev3: vec4f,
-  ev4: vec4f,
+  ev: array<Ev, ${EVENTS}>,
+  world: vec4f,
+  extra: vec4f,
 }
 struct Part {
   pos: vec4f,   // xyz = ワールド座標, w = 寿命（炎の粒のみ。1 → 0）
@@ -403,15 +422,22 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       vel = sampleFluid(pos).xyz;
       life = select(0.0, 1.0, ig >= 0.6);
       born = alpha * ig;
-      // 見せ場の最中は、一部の炎の粒をその熱源から生まれさせる。
-      // born を 2 以上にして「見せ場生まれ」の印にする（色が変わる。不透明度は born - 2）
-      if (hash(i * 17u + u32(time * 211.0)) < F.ev2.w * 0.8) {
-        let dir = normalize(r - 0.5 + 1e-4);
-        var at = F.ev0.xyz + dir * F.ev0.w * sqrt(hash(i * 5u + u32(time * 97.0)));
-        if (F.ev2.y > 0.0) { at = F.ev0.xyz + dir * F.ev2.y; }
-        pos = at;
-        vel = F.ev1.xyz * 0.6 + dir * F.ev2.x * 0.5 + cross(vec3f(0.0, 0.0, 1.0), dir) * F.ev4.x * 0.5;
-        born = 3.0;
+      // 動く熱源の最中は、一部の炎の粒をその熱源から生まれさせる。
+      // born を 10 + 熱源の番号にして印にする（その熱源の色で光る）
+      for (var k = 0u; k < min(u32(F.world.x), EV_COUNT); k++) {
+        let e = F.ev[k];
+        if (e.shape.w <= 0.0) { continue; }
+        if (hash(i * 17u + k * 7919u + u32(time * 211.0)) < e.shape.w * e.spin.y) {
+          let dir = normalize(r - 0.5 + 1e-4);
+          // 線の熱源なら線分の上のどこかから
+          let along = evAxis(e) * hash(i * 13u + k * 17u + u32(time * 151.0));
+          var at = e.pos.xyz + along + dir * e.pos.w * sqrt(hash(i * 5u + k * 31u + u32(time * 97.0)));
+          if (e.shape.y > 0.0) { at = e.pos.xyz + dir * e.shape.y; }
+          pos = at;
+          vel = e.vel.xyz * 0.6 + dir * e.shape.x * 0.5 + cross(vec3f(0.0, 0.0, 1.0), dir) * e.spin.x * 0.5;
+          born = 10.0 + f32(k);
+          break;
+        }
       }
     }
     // 流体の速度に乗る（格子より細かい揺らぎを足して）
@@ -419,9 +445,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     // その場所の温度で光る。生まれてすぐ明るくなり、冷えながら消える
     let T = fl.w;
     let fade = smoothstep(0.0, 0.25, life) * smoothstep(1.0, 0.92, life);
-    let fromFlare = born >= 2.0;
-    let bornAlpha = select(born, born - 2.0, fromFlare);
-    P.look = vec4f(clamp(T, 0.0, 1.0) * mix(0.55, 1.0, life), bornAlpha * fade * smoothstep(0.02, 0.3, T), 1.0, select(0.0, 1.0, fromFlare));
+    let fromEv = born >= 9.5;
+    let bornAlpha = select(born, 1.0, fromEv);
+    // look.w = 熱源の番号 + 1（熱源から生まれた粒だけ）
+    P.look = vec4f(clamp(T, 0.0, 1.0) * mix(0.55, 1.0, life), bornAlpha * fade * smoothstep(0.02, 0.3, T), 1.0, select(0.0, born - 9.0, fromEv));
     P.pos.w = life;
     P.vel.w = born;
   }
@@ -465,7 +492,7 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut 
   let grow = mix(1.0, 1.0 + (1.0 - P.pos.w) * 0.9, isFlame);
   // 瞬くシーン（蛍火・星雲）では粒を少し大きく、にじむ光にする
   // 瞬くシーン・見せ場で生まれた粒は少し大きく
-  let size = F.misc.w * F.look.y * (0.35 + pow(sizeRand, 4.0) * 1.9) * grow * (1.0 + F.mood3.w * 0.8 + P.look.w * 0.7) * F.res.z * (10.0 / clip.w);
+  let size = F.misc.w * F.look.y * (0.35 + pow(sizeRand, 4.0) * 1.9) * grow * (1.0 + F.mood3.w * 0.8 + min(P.look.w, 1.0) * 0.7) * F.res.z * (10.0 / clip.w);
   clip = vec4f(clip.xy + corner * size / F.res.xy * clip.w, clip.zw);
   o.pos = clip;
   o.uv = corner;
@@ -474,8 +501,11 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut 
   col = mix(col, vec3f(0.32, 0.03, 0.006), isFlame * smoothstep(0.35, 0.0, P.look.x));
   // シーンによっては冷えた縁が別の色に染まる（菫・蒼・金緑など）
   col = mix(col, F.mood2.rgb * 1.3, F.mood2.w * smoothstep(0.75, 0.15, P.look.x));
-  // 見せ場で生まれた粒は、その見せ場の色で光る
-  col = mix(col, F.ev3.rgb * 1.5, P.look.w * F.ev3.w);
+  // 熱源から生まれた粒は、その熱源の色で光る
+  if (P.look.w > 0.5) {
+    let e = F.ev[min(u32(P.look.w - 0.5), ${EVENTS - 1}u)];
+    col = mix(col, e.color.rgb * 1.5, e.color.w);
+  }
   // 瞬き（蛍火・星雲）
   let tw = 0.5 + 0.5 * sin(F.skyTop.w * (2.0 + sizeRand * 5.0) + a.x * 40.0);
   alpha *= mix(1.0, tw * tw * 1.6, F.mood3.w);
@@ -492,6 +522,27 @@ fn fs(in: VOut) -> @location(0) vec4f {
 }
 `;
 
+/* 日の出（ページの最後まで読むと、地平が茜に染まり、火の核の背後から太陽が昇る）。webgl2.ts の GLSL と同じ式 */
+const SUNRISE_WGSL = /* wgsl */ `
+fn sunrise(c: vec3f, uv: vec2f, aspect: f32, rise: f32, sunX: f32, sunY: f32) -> vec3f {
+  if (rise <= 0.001) { return c; }
+  var col = c;
+  // 空が藍から暁の青へ明るみ、地平が茜に染まる
+  col += vec3f(0.03, 0.045, 0.1) * rise * smoothstep(0.0, 1.0, uv.y);
+  col += vec3f(1.0, 0.42, 0.16) * pow(1.0 - uv.y, 4.0) * 0.26 * rise;
+  // 太陽は火の核の根元の背後から昇る（地平の下端に置くとフッターの文字に重なるため）
+  let sun = vec2f(clamp(sunX, 0.15, 0.85), sunY - 0.2 + rise * 0.17);
+  let d = (uv - sun) * vec2f(aspect, 1.0);
+  let r = length(d);
+  // 縦長の画面では本文が全幅に広がるので、太陽を控えめにする
+  let k = rise * mix(0.55, 1.0, clamp(aspect - 0.6, 0.0, 1.0));
+  col += vec3f(1.0, 0.55, 0.22) * exp(-r * r * 12.0) * 0.3 * k;
+  // 太陽の円盤は横長の画面だけ（縦長ではフッターの文字の背後に来てしまうため、光だけにする）
+  col += vec3f(1.0, 0.8, 0.5) * smoothstep(0.065, 0.058, r) * 0.8 * k * smoothstep(0.85, 1.1, aspect);
+  return col;
+}
+`;
+
 const SKY = /* wgsl */ `
 ${COMMON}
 struct VOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f }
@@ -503,6 +554,7 @@ fn vs(@builtin(vertex_index) vi: u32) -> VOut {
   o.uv = p * 0.5 + 0.5;
   return o;
 }
+${SUNRISE_WGSL}
 @fragment
 fn fs(in: VOut) -> @location(0) vec4f {
   let uv = in.uv;
@@ -514,11 +566,16 @@ fn fs(in: VOut) -> @location(0) vec4f {
   let q = vec3f(uv * vec2f(aspect, 1.0) * 1.6, F.skyTop.w * 0.02) + vec3f(0.0, F.skyBottom.w * 1.2, 0.0);
   let n = snoise(q) * 0.6;
   col += vec3f(0.05, 0.05, 0.11) * smoothstep(0.0, 0.8, n);
-  // 見せ場の閃光: その色の光が夜空に差す
-  let ec = F.viewProj * vec4f(F.ev0.xyz, 1.0);
-  let eu = (ec.xy / ec.w) * 0.5 + 0.5;
-  let ed = (uv - eu) * vec2f(aspect, 1.0);
-  col += F.ev3.rgb * F.ev2.w * F.ev3.w * (0.07 * exp(-dot(ed, ed) * 1.6) + 0.025);
+  // 熱源の閃光: その色の光が夜空に差す
+  for (var k = 0u; k < min(u32(F.world.x), EV_COUNT); k++) {
+    let e = F.ev[k];
+    if (e.shape.w <= 0.0) { continue; }
+    let ec = F.viewProj * vec4f(e.pos.xyz, 1.0);
+    let eu = (ec.xy / ec.w) * 0.5 + 0.5;
+    let ed = (uv - eu) * vec2f(aspect, 1.0);
+    col += e.color.rgb * e.shape.w * e.color.w * e.spin.z * (0.07 * exp(-dot(ed, ed) * 1.6) + 0.025);
+  }
+  col = sunrise(col, uv, aspect, F.extra.x, F.misc.x, F.misc.y);
   return vec4f(col, 1.0);
 }
 `;
@@ -541,13 +598,73 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut 
   var o: VOut;
   o.pos = clip;
   o.uv = corner;
-  o.a = (0.45 + 0.55 * sin(F.skyTop.w * (0.6 + ph * 1.8) + ph * 40.0)) * 0.75;
+  // 日の出とともに星は薄れる
+  o.a = (0.45 + 0.55 * sin(F.skyTop.w * (0.6 + ph * 1.8) + ph * 40.0)) * 0.75 * (1.0 - F.extra.x * 0.75);
   return o;
 }
 @fragment
 fn fs(in: VOut) -> @location(0) vec4f {
   let m = smoothstep(0.5, 0.0, length(in.uv) * 0.5);
   return vec4f(vec3f(0.85, 0.88, 1.0) * m * in.a, 0.0);
+}
+`;
+
+/* Works の星座線: 4つの星団の中心を、形が落ち着いてから1本ずつ結んでいき、着いた星が瞬く（加算） */
+const LINES_WGSL = /* wgsl */ `
+${COMMON}
+struct VOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1) a: f32, @location(2) kind: f32 }
+// 星団の中心（shape() の 3 番、flares.ts の clusterCenter と同じ式）
+fn node(k: u32) -> vec3f {
+  let f = f32(k);
+  return vec3f(cos(f * 1.9 + 0.5) * 1.75, sin(f * 2.4 + 0.3) * 1.5, sin(f * 1.3) * 0.7);
+}
+fn ndc(p: vec3f) -> vec2f {
+  let c = F.viewProj * F.model * vec4f(p, 1.0);
+  return c.xy / c.w;
+}
+@vertex
+fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut {
+  var o: VOut;
+  let corner = vec2f(f32(vi & 1u) * 2.0 - 1.0, f32((vi >> 1u) & 1u) * 2.0 - 1.0);
+  let prog = F.extra.y * 4.0;
+  let px = 2.0 / F.res.y;
+  let asp = vec2f(1.0 / F.res.w, 1.0);
+  let fade = F.skyGlow.w * (1.0 - F.world.w * 0.5);
+  if (ii < 4u) {
+    // ii 番目の線: 星 ii → 星 ii+1。先の線が引き終わってから伸び始める
+    let seg = clamp(prog - f32(ii), 0.0, 1.0);
+    let a = ndc(node(ii));
+    let b = mix(a, ndc(node((ii + 1u) % 4u)), seg);
+    let along = corner.x * 0.5 + 0.5;
+    let dir = normalize((b - a) / asp + vec2f(1e-5, 0.0));
+    let n = vec2f(-dir.y, dir.x) * asp;
+    o.pos = vec4f(mix(a, b, along) + n * corner.y * px * 1.6, 0.0, 1.0);
+    o.uv = vec2f(along, corner.y);
+    o.a = select(0.0, fade, seg > 0.0);
+    o.kind = 0.0;
+  } else {
+    // 星: 線が届いたものから瞬く
+    let k = ii - 4u;
+    let glow = smoothstep(f32(k), f32(k) + 0.3, prog);
+    let size = px * 10.0 * (1.0 + 0.25 * sin(F.skyTop.w * 2.0 + f32(k) * 1.7));
+    o.pos = vec4f(ndc(node(k)) + corner * size * asp, 0.0, 1.0);
+    o.uv = corner;
+    o.a = fade * glow;
+    o.kind = 1.0;
+  }
+  return o;
+}
+@fragment
+fn fs(in: VOut) -> @location(0) vec4f {
+  let col = vec3f(0.78, 0.66, 1.0);
+  if (in.kind < 0.5) {
+    let m = 1.0 - smoothstep(0.0, 1.0, abs(in.uv.y));
+    return vec4f(col * m * in.a * 0.35, 0.0);
+  }
+  let d = in.uv;
+  let core = exp(-dot(d, d) * 18.0);
+  let spikes = exp(-abs(d.x) * 22.0) * exp(-abs(d.y) * 2.5) + exp(-abs(d.y) * 22.0) * exp(-abs(d.x) * 2.5);
+  return vec4f(mix(col, vec3f(1.0), core) * (core * 1.6 + spikes * 0.5) * in.a, 0.0);
 }
 `;
 
@@ -593,11 +710,15 @@ fn fs(in: VOut) -> @location(0) vec4f {
     let p = ro + rd * t;
     let T = textureSampleLevel(temp, smp, (p - bmin) / (bmax - bmin), 0.0).r;
     var e = emission(T);
-    // 見せ場の付近は、その色に染めて明るくする
-    let de = p - F.ev0.xyz;
-    let reach = F.ev0.w * F.ev0.w * 9.0 + F.ev2.y * F.ev2.y * 1.5 + 1.0;
-    let tw = F.ev2.w * F.ev3.w * exp(-dot(de, de) / reach);
-    e = mix(e, F.ev3.rgb * (e.r + e.g + e.b) * 0.6, tw) * (1.0 + tw * 0.8);
+    // 熱源の付近は、その色に染めて明るくする
+    for (var j = 0u; j < min(u32(F.world.x), EV_COUNT); j++) {
+      let v = F.ev[j];
+      if (v.shape.w <= 0.0) { continue; }
+      let de = evDelta(v, p);
+      let reach = v.pos.w * v.pos.w * 9.0 + v.shape.y * v.shape.y * 1.5 + 1.0;
+      let tw = v.shape.w * v.color.w * exp(-dot(de, de) / reach);
+      e = mix(e, v.color.rgb * (e.r + e.g + e.b) * 0.6, tw) * (1.0 + tw * 0.8);
+    }
     acc += e * len;
     t += len;
   }
@@ -706,6 +827,7 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
   const skyMod = module(SKY);
   const starMod = module(STARS_WGSL);
   const volMod = module(VOLUME_WGSL);
+  const linesMod = module(LINES_WGSL);
   const bloomMod = module(BLOOM_WGSL);
   const compMod = module(COMPOSITE_WGSL);
   const format = navigator.gpu.getPreferredCanvasFormat();
@@ -725,6 +847,7 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
     fragment: { module: volMod, entryPoint: 'fs', targets: [{ format: HDR, blend: ADD }] },
   });
   const starPipe = instanced(starMod);
+  const linesPipe = instanced(linesMod);
   const skyPipe = device.createRenderPipeline({
     layout: 'auto',
     vertex: { module: skyMod, entryPoint: 'vs' },
@@ -803,6 +926,7 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
   const partGroup = group(partPipe, [{ buffer: frameBuf }, { buffer: seedBuf }, { buffer: partBuf }]);
   const starGroup = group(starPipe, [{ buffer: frameBuf }, { buffer: starBuf }]);
   const skyGroup = group(skyPipe, [{ buffer: frameBuf }]);
+  const linesGroup = group(linesPipe, [{ buffer: frameBuf }]);
 
   /* 描画先（リサイズのたびに作り直す） */
   const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
@@ -888,7 +1012,8 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
       frame.set([...f.skyGlow, f.opacity], U.skyGlow);
       frame.set([f.state, f.ignite, f.dt, f.snap ? 1 : 0], U.params);
       frame.set([f.glowAt[0], f.glowAt[1], drawCount, small ? 3.4 : 2.9], U.misc);
-      frame.set([alphaScale, sizeScale, VOLUME, 0], U.look);
+      // 眠っている（熾火の）ときは、粒を淡く・炎の体を暗く・熱源を弱くする
+      frame.set([alphaScale * (1 - f.sleep * 0.4), sizeScale, VOLUME * (1 - f.sleep * 0.5), 0], U.look);
       frame.set([...FIRE.cold, 0], U.cold);
       frame.set([...FIRE.warm, 0], U.warm);
       frame.set([...FIRE.hot, 0], U.hot);
@@ -904,7 +1029,7 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
         lastPointer = [px, py];
       }
       frame.set([...grid.min, grid.cell], U.grid0);
-      frame.set([...grid.dims, sourceScale], U.grid1);
+      frame.set([...grid.dims, sourceScale * (1 - f.sleep * 0.75)], U.grid1);
       frame.set([pointerVel[0], pointerVel[1], tanHalf, CAMERA_Z], U.grid2);
       // いまの形の番号に合わせて、隣り合う2つのシーンの性格を補間する
       const st = Math.min(Math.max(f.state, 0), LAST_SHAPE);
@@ -912,9 +1037,20 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
       const m1 = MOOD_VEC[Math.min(Math.floor(st) + 1, LAST_SHAPE)];
       const mt = st - Math.floor(st);
       for (let k = 0; k < 20; k++) frame[U.mood0 + k] = m0[k] + (m1[k] - m0[k]) * mt;
-      flares.update(f.dt, f.state, f.model, !f.snap && f.ignite >= 1, frame, U.ev0);
-      // 見せ場の間はブルームを強める
-      bloomStrength[0] = baseStrength * (1 + frame[U.ev2 + 3] * 0.7);
+      flares.update(f.dt, f.state, f.model, !f.snap && f.ignite >= 1, frame, U.ev);
+      frame.set(f.events, U.ev + EV_STRIDE);
+      // 熱源ごとのループ（シェーダー）は、燃えている最後の熱源までで打ち切る
+      let evN = 0;
+      for (let k = 0; k < EVENTS; k++) if (frame[U.ev + k * EV_STRIDE + EV_ENV] > 0) evN = k + 1;
+      frame.set([evN, 0, f.wind, f.sleep], U.world);
+      frame.set([f.sunrise, f.constellation, 0, 0], U.extra);
+      // 熱源が燃えている間はブルームを強める（強さ × 閃光の、いちばん大きいもの）
+      let flash = 0;
+      for (let k = 0; k < evN; k++) {
+        const o = U.ev + k * EV_STRIDE;
+        flash = Math.max(flash, frame[o + EV_ENV] * frame[o + EV_FLASH]);
+      }
+      bloomStrength[0] = baseStrength * (1 + flash * 0.7);
       device.queue.writeBuffer(strengthBuf, 0, bloomStrength);
       device.queue.writeBuffer(frameBuf, 0, frame);
 
@@ -945,6 +1081,11 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
       rp.setPipeline(partPipe);
       rp.setBindGroup(0, partGroup);
       rp.draw(4, drawCount);
+      if (f.constellation > 0.001) {
+        rp.setPipeline(linesPipe);
+        rp.setBindGroup(0, linesGroup);
+        rp.draw(4, 8);
+      }
       rp.end();
 
       for (const p of passes) {

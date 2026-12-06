@@ -399,3 +399,88 @@ main, .site-footer { position: relative; z-index: 1; }
 [data-copy-badge] { color: var(--smoke-dim); }
 [data-copy-badge][data-state='ok'] { color: var(--gold); }
 [data-copy-badge][data-state='error'] { color: #f0a0a0; }
+
+/* ── 火の核の仕掛け（src/lib/stage/gimmicks.ts） ── */
+/* カーソルの案内: 火の核の上では「長押しで火を受け取る」、火を持っている間は運び先を出す */
+[data-cursor]::before {
+  position: absolute;
+  left: calc(100% + 12px);
+  top: 50%;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  font-family: var(--font-body);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  color: var(--gold);
+  /* 火の上でも読めるよう、夜色の札に載せる */
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(5, 8, 34, 0.85);
+}
+html[data-core-hint] [data-cursor]::before { content: '長押しで火を受け取る・ドラッグで投げる'; }
+html[data-torch] [data-cursor]::before { content: 'お問い合わせのボタンへ運ぶ'; }
+html[data-torch] [data-cursor] { border-color: var(--ember); }
+
+/* 運んできた火が灯ったボタン */
+html [data-torch-target].is-lit {
+  border-color: var(--ember);
+  background: rgba(255, 138, 61, 0.16);
+  box-shadow: 0 0 0 1px rgba(255, 138, 61, 0.45), 0 0 46px rgba(255, 138, 61, 0.42);
+}
+@media (prefers-reduced-motion: no-preference) {
+  html [data-torch-target].is-lit { animation: torch-lit 0.9s var(--ease-out); }
+}
+@keyframes torch-lit {
+  from { transform: scale(1.08); }
+}
+
+/* 短い知らせ（文言は scene.ts が入れて .is-on を付ける）。backdrop-filter は使わず半透明の塗りにする */
+.stage-toast {
+  position: fixed;
+  left: 50%;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  z-index: 80;
+  max-width: min(calc(100vw - 32px), 34em);
+  margin: 0;
+  padding: 10px 20px;
+  border: 1px solid rgba(255, 213, 138, 0.35);
+  border-radius: 999px;
+  background: rgba(5, 8, 34, 0.9);
+  color: var(--ash);
+  font-size: 0.82rem;
+  line-height: 1.6;
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, 12px);
+  transition: opacity 0.4s ease, transform 0.5s var(--ease-out);
+}
+.stage-toast.is-on { opacity: 1; transform: translate(-50%, 0); }
+
+/* 見出しやボタンから立ちのぼる火の粉（src/lib/sparks.ts）。本文より手前の固定レイヤーに置く */
+.sparks {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  overflow: hidden;
+}
+.sparks span {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff6dc 0%, #ffc070 40%, rgba(255, 138, 61, 0) 72%);
+  box-shadow: 0 0 8px 2px rgba(255, 138, 61, 0.55);
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+/* 火で線を描く・火の核をつかんでいる間は文字を選択しない（src/lib/stage/gimmicks.ts が <html data-no-select> を付ける） */
+html[data-no-select] { user-select: none; -webkit-user-select: none; }
+
+/* 文字を選ぶと火の色に */
+::selection { background: rgba(255, 138, 61, 0.42); color: #fff8ec; }

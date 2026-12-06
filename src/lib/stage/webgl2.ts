@@ -269,9 +269,27 @@ uniform vec2 uGlowAt;
 uniform float uAspect;
 uniform float uTime;
 uniform float uScroll;
+uniform float uRise;
 in vec2 vUv;
 out vec4 fragColor;
 ${NOISE}
+// 日の出（webgpu.ts の SUNRISE_WGSL と同じ式）
+vec3 sunrise(vec3 c, vec2 uv, float aspect, float rise, float sunX, float sunY){
+  if (rise <= 0.001) return c;
+  vec3 col = c;
+  col += vec3(0.03, 0.045, 0.1) * rise * smoothstep(0.0, 1.0, uv.y);
+  col += vec3(1.0, 0.42, 0.16) * pow(1.0 - uv.y, 4.0) * 0.26 * rise;
+  // 太陽は火の核の根元の背後から昇る（地平の下端に置くとフッターの文字に重なるため）
+  vec2 sun = vec2(clamp(sunX, 0.15, 0.85), sunY - 0.2 + rise * 0.17);
+  vec2 d = (uv - sun) * vec2(aspect, 1.0);
+  float r = length(d);
+  // 縦長の画面では本文が全幅に広がるので、太陽を控えめにする
+  float k = rise * mix(0.55, 1.0, clamp(aspect - 0.6, 0.0, 1.0));
+  col += vec3(1.0, 0.55, 0.22) * exp(-r * r * 12.0) * 0.3 * k;
+  // 太陽の円盤は横長の画面だけ（縦長ではフッターの文字の背後に来てしまうため、光だけにする）
+  col += vec3(1.0, 0.8, 0.5) * smoothstep(0.065, 0.058, r) * 0.8 * k * smoothstep(0.85, 1.1, aspect);
+  return col;
+}
 void main(){
   vec3 col = mix(uBottom, uTop, smoothstep(0.0, 1.0, vUv.y));
   // 地平（画面下端）からにじむ火の色
@@ -283,6 +301,7 @@ void main(){
   vec3 q = vec3(vUv * vec2(uAspect, 1.0) * 1.6, uTime * 0.02) + vec3(0.0, uScroll * 1.2, 0.0);
   float n = snoise(q) * 0.6;
   col += vec3(0.05, 0.05, 0.11) * smoothstep(0.0, 0.8, n);
+  col = sunrise(col, vUv, uAspect, uRise, uGlowAt.x, uGlowAt.y);
   fragColor = vec4(col, 1.0);
 }
 `;
@@ -291,6 +310,7 @@ const STAR_VERT = /* glsl */ `
 uniform float uTime;
 uniform float uScroll;
 uniform float uPixel;
+uniform float uRise;
 in vec3 position;
 in float aPhase;
 uniform mat4 uViewProj;
@@ -299,7 +319,7 @@ void main(){
   vec3 p = position;
   p.y = mod(p.y + uScroll * (0.6 + aPhase * 1.4) + 6.0, 12.0) - 6.0;
   gl_Position = uViewProj * vec4(p, 1.0);
-  vTw = 0.45 + 0.55 * sin(uTime * (0.6 + aPhase * 1.8) + aPhase * 40.0);
+  vTw = (0.45 + 0.55 * sin(uTime * (0.6 + aPhase * 1.8) + aPhase * 40.0)) * (1.0 - uRise * 0.75);
   gl_PointSize = (0.8 + aPhase * 1.6) * uPixel;
 }
 `;
@@ -437,8 +457,8 @@ export function createWebGL2(canvas: HTMLCanvasElement, small: boolean): StageRe
       'uTime', 'uState', 'uIgnite', 'uBurst', 'uPixel', 'uSize', 'uSnap', 'uOpacity', 'uPointer', 'uPointerOn',
       'uModel', 'uViewProj', 'uCold', 'uWarm', 'uHot',
     ]);
-    sky = compile(SKY_VERT, SKY_FRAG, ['uTop', 'uBottom', 'uGlow', 'uGlowAt', 'uAspect', 'uTime', 'uScroll']);
-    star = compile(STAR_VERT, STAR_FRAG, ['uTime', 'uScroll', 'uPixel', 'uViewProj']);
+    sky = compile(SKY_VERT, SKY_FRAG, ['uTop', 'uBottom', 'uGlow', 'uGlowAt', 'uAspect', 'uTime', 'uScroll', 'uRise']);
+    star = compile(STAR_VERT, STAR_FRAG, ['uTime', 'uScroll', 'uPixel', 'uViewProj', 'uRise']);
     prefilter = compile(FULLSCREEN_VERT, PREFILTER_FRAG, ['uSrc', 'uTexel', 'uThreshold']);
     down = compile(FULLSCREEN_VERT, DOWN_FRAG, ['uSrc', 'uTexel']);
     up = compile(FULLSCREEN_VERT, UP_FRAG, ['uSrc', 'uTexel', 'uRadius']);
@@ -575,6 +595,7 @@ export function createWebGL2(canvas: HTMLCanvasElement, small: boolean): StageRe
       gl.uniform1f(sky.u.uAspect, width / height);
       gl.uniform1f(sky.u.uTime, f.time);
       gl.uniform1f(sky.u.uScroll, f.scroll);
+      gl.uniform1f(sky.u.uRise, f.sunrise);
       gl.bindVertexArray(skyVao);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
@@ -584,6 +605,7 @@ export function createWebGL2(canvas: HTMLCanvasElement, small: boolean): StageRe
       gl.uniform1f(star.u.uTime, f.time);
       gl.uniform1f(star.u.uScroll, f.scroll * 3);
       gl.uniform1f(star.u.uPixel, ratio);
+      gl.uniform1f(star.u.uRise, f.sunrise);
       gl.uniformMatrix4fv(star.u.uViewProj, false, f.viewProj);
       gl.bindVertexArray(starVao);
       gl.drawArrays(gl.POINTS, 0, STARS);

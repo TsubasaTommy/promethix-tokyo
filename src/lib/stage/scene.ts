@@ -13,6 +13,9 @@
  *   - 形ごとの画面上の配置（LAYOUT_WIDE / LAYOUT_TALL）と空の色（SKY）
  *   - ポインタ・クリック・点火・フレーム間隔・描画品質の自動調整
  *   - カメラとモデル行列
+ *   - 遊べる仕掛けの入力（gimmicks.ts。WebGPU 版のみ）と、環境から来る値:
+ *     スクロールの速さ → 風 / ページの最後 → 日の出 / Works → 星座線
+ *   - 404 ページの「火の消えた夜」（[data-ember-out] があると、クリックするまで点火しない）
  * 描画側は FrameState を受け取って1枚描くだけにしてある。
  *
  * 負荷の設計:
@@ -24,7 +27,12 @@
  */
 
 import { SHAPES } from '@/lib/ember-shapes';
-import { clamp01, reducedMotion } from '@/lib/env';
+import { canHover, clamp01, reducedMotion } from '@/lib/env';
+import { EV_STRIDE, USER_SLOTS } from './events';
+import { createGimmicks, type Gimmicks, type GimmickContext } from './gimmicks';
+
+/** リンク・ボタンなど、押しても火の仕掛けを始めない要素 */
+const INTERACTIVE = 'a,button,summary,input,textarea,select,label';
 
 export const LAST_SHAPE = Object.keys(SHAPES).length - 1;
 
@@ -110,6 +118,16 @@ export interface FrameState {
   scroll: number;
   /** 動きを減らす設定。形を補間せずに切り替える */
   snap: boolean;
+  /** 仕掛けの熱源（gimmicks.ts が書く。書式は events.ts、EV_STRIDE float × USER_SLOTS） */
+  events: Float32Array;
+  /** スクロールの速さから来る縦の風（下へスクロールすると上向き） */
+  wind: number;
+  /** 眠りの深さ 0〜1（しばらく操作がないと熾火になる） */
+  sleep: number;
+  /** 日の出 0〜1（ページの最後まで読むと昇る） */
+  sunrise: number;
+  /** Works の星座線を引く進み具合 0〜1 */
+  constellation: number;
 }
 
 export interface StageRenderer {
@@ -241,7 +259,39 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
     glowAt: [0.7, 0.55],
     scroll: 0,
     snap: still,
+    events: new Float32Array(USER_SLOTS * EV_STRIDE),
+    wind: 0,
+    sleep: 0,
+    sunrise: 0,
+    constellation: 0,
   };
+
+  // 404 ページ: 火の消えた夜から始め、クリックかキー入力で灯す
+  let out = !!document.querySelector('[data-ember-out]') && !still;
+  if (out) {
+    f.ignite = 0;
+    document.documentElement.dataset.emberOut = '';
+  }
+  const relight = () => {
+    if (!out) return;
+    out = false;
+    igniteFrom = performance.now();
+    delete document.documentElement.dataset.emberOut;
+  };
+
+  // 画面に短い知らせを出す（Base.astro の [data-stage-toast]。role="status" なので読み上げにも届く）
+  const toast = document.querySelector<HTMLElement>('[data-stage-toast]');
+  let toastTimer = 0;
+  const notify = (message: string) => {
+    if (!toast) return;
+    toast.textContent = message;
+    toast.classList.add('is-on');
+    clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => toast.classList.remove('is-on'), 4200);
+  };
+  const gim: Gimmicks | null = renderer.kind === 'webgpu' && !still ? createGimmicks({ notify }) : null;
+  // 日の出は Contact（[data-sunrise]）があるページで、最後まで読んだときだけ
+  const sunriseEl = document.querySelector('[data-sunrise]');
 
   /* サイズと品質 */
   let width = 0;
@@ -284,46 +334,155 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
   let pointerTarget = 0;
   const onScroll = () => {
     lastInput = performance.now();
+    gim?.touch();
     requestFrame();
+  };
+  const toWorld = (cx: number, cy: number): [number, number] => [
+    ((cx / width) * 2 - 1) * halfH * aspect,
+    (-(cy / height) * 2 + 1) * halfH,
+  ];
+  // 仕掛けに毎フレーム渡す値（作り直さず中身だけ書き換える）
+  const gimCtx: GimmickContext = { state: 0, center: [0, 0], scale: 1, model: f.model, pointer: f.pointer, pointerOn: 0, toWorld };
+  const input = (e: PointerEvent) => {
+    const [x, y] = toWorld(e.clientX, e.clientY);
+    return { x, y, clientX: e.clientX, clientY: e.clientY, pointerType: e.pointerType };
   };
   const onMove = (e: PointerEvent) => {
     // カメラは z=10 から原点を向いているので、z=0 平面上の点は ndc に比例する
-    f.pointer[0] = ((e.clientX / width) * 2 - 1) * halfH * aspect;
-    f.pointer[1] = (-(e.clientY / height) * 2 + 1) * halfH;
+    const p = input(e);
+    f.pointer[0] = p.x;
+    f.pointer[1] = p.y;
     pointerTarget = e.pointerType === 'touch' ? 0.6 : 1;
     lastInput = performance.now();
+    gim?.move(p, e.target instanceof Element ? e.target : null);
     requestFrame();
   };
   const onLeave = () => (pointerTarget = 0);
   let clicked = false;
-  const onDown = (e: PointerEvent) => {
-    const t = e.target instanceof Element ? e.target : null;
-    if (t && t.closest('a,button,summary,input,textarea,select,label')) return;
+  const spark = () => {
     f.burst = 1;
     clicked = true;
+  };
+  const onDown = (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    const t = e.target instanceof Element ? e.target : null;
+    const interactive = !!t?.closest(INTERACTIVE);
     lastInput = performance.now();
     requestFrame();
+    if (out) {
+      if (!interactive) relight();
+      return;
+    }
+    if (gim) {
+      // 本文の項目（[data-ember-part]）をクリック: 対応する火の部分が弾ける
+      const part = t ? partOf(t) : null;
+      if (part && !interactive) {
+        gim.kindle(part.shape, part.part);
+        return;
+      }
+      // 長押し（溜める・火を受け取る）やドラッグ（描く・投げる）を見分けるため、通常の火の粉は離したときに出す
+      gim.down(input(e), t, interactive);
+      return;
+    }
+    if (!interactive) spark();
+  };
+  const onUp = () => {
+    if (gim?.up() === 'click') spark();
+  };
+  const onCancel = () => gim?.cancel();
+  const onDblClick = (e: MouseEvent) => {
+    const t = e.target instanceof Element ? e.target : null;
+    if (!gim || t?.closest(`${INTERACTIVE},[data-ember-part]`)) return;
+    gim.meteorShower(t);
   };
 
+  /* 本文の項目と火の部分をつなぐ（[data-ember-part] = 部分の番号。形の番号は親の section の data-ember） */
+  const partOf = (el: Element): { shape: number; part: number } | null => {
+    const host = el.closest<HTMLElement>('[data-ember-part]');
+    const shape = Number(host?.closest<HTMLElement>('[data-ember]')?.dataset.ember);
+    const part = Number(host?.dataset.emberPart);
+    return host && Number.isFinite(shape) && Number.isFinite(part) ? { shape, part } : null;
+  };
+  const partEls = gim ? Array.from(document.querySelectorAll<HTMLElement>('[data-ember-part]')) : [];
+  const partCleanup: (() => void)[] = [];
+  if (gim && partEls.length) {
+    if (canHover()) {
+      // マウス: 触れている項目
+      const enter = (e: Event) => {
+        const p = partOf(e.currentTarget as Element);
+        if (p) gim.focus(p.shape, p.part);
+      };
+      const leave = () => gim.focus(-1, -1);
+      partEls.forEach((el) => {
+        el.addEventListener('pointerenter', enter);
+        el.addEventListener('pointerleave', leave);
+        partCleanup.push(() => {
+          el.removeEventListener('pointerenter', enter);
+          el.removeEventListener('pointerleave', leave);
+        });
+      });
+    } else {
+      // タッチ: 画面の中央の帯にかかっている項目
+      const io = new IntersectionObserver(
+        (entries) => {
+          for (const en of entries) {
+            const p = partOf(en.target);
+            if (!p) continue;
+            if (en.isIntersecting) gim.focus(p.shape, p.part);
+            else if (!entries.some((o) => o !== en && o.isIntersecting)) gim.focus(-1, -1);
+          }
+        },
+        { rootMargin: '-45% 0px -45% 0px' }
+      );
+      partEls.forEach((el) => io.observe(el));
+      partCleanup.push(() => io.disconnect());
+    }
+  }
+
+  // 見出しの点火し直し（motion.ts が知らせる）で、火の核も燃え直す
+  const onReignite = () => gim?.rekindle();
+  document.addEventListener('ember:reignite', onReignite);
+  const onKey = (e: KeyboardEvent) => {
+    lastInput = performance.now();
+    if (out && !['Tab', 'Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) relight();
+  };
+
+
   /* 1枚ぶんの値を進めて描く */
-  const startedAt = performance.now();
+  let igniteFrom = performance.now();
   let scrollSmooth = 0;
+  let lastScrollY = scrollY;
+  let scrollVel = 0;
   const draw = (now: number, dt: number): boolean => {
     const target = stateAt(scrollY + innerHeight * 0.55, anchors);
     const scrollP = clamp01(scrollY / scrollMax);
 
+    // ページの最後まで読んだら日の出
+    const atEnd = !!sunriseEl && scrollY >= scrollMax - 8 && target > LAST_SHAPE - 0.3;
     if (still) {
       f.state = Math.round(target);
       scrollSmooth = scrollP;
+      f.sunrise = atEnd ? 1 : 0;
     } else {
       f.time += dt;
       // 点火は実時間で進める（フレームが落ちる端末でも 2.6 秒で燃え広がりきるように）
-      f.ignite = Math.min(1, (now - startedAt) / 2600);
+      f.ignite = out ? 0 : Math.min(1, (now - igniteFrom) / 2600);
       f.state = damp(f.state, target, 3.2, dt);
       scrollSmooth = damp(scrollSmooth, scrollP, 4, dt);
       if (now - lastInput > 2400) pointerTarget = 0;
       f.pointerOn = damp(f.pointerOn, pointerTarget, 5, dt);
       f.burst *= Math.exp(-dt * 2.6);
+      if (dt > 0) {
+        // スクロールの速さ（画面の高さ / 秒）を風にする
+        const v = (scrollY - lastScrollY) / Math.max(1, innerHeight) / dt;
+        scrollVel = damp(scrollVel, Math.max(-6, Math.min(6, v)), 6, dt);
+        f.wind = Math.max(-5, Math.min(5, scrollVel * 1.8));
+      }
+      lastScrollY = scrollY;
+      f.sunrise = damp(f.sunrise, atEnd ? 1 : 0, atEnd ? 0.7 : 2.5, dt);
+      // Works（4つの星団）で形が落ち着いたら、星座線を順に引く
+      const onWorks = Math.abs(f.state - SHAPES.clusters) < 0.15;
+      f.constellation = onWorks ? Math.min(1, f.constellation + dt / 2.2) : Math.max(0, f.constellation - dt * 1.5);
     }
     f.dt = dt;
     f.impulse = clicked ? 1 : 0;
@@ -335,8 +494,9 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
     const tt = smooth(f.state - k0);
     const L0 = layout[k0];
     const L1 = layout[k1];
-    const gx = lerp(L0[0], L1[0], tt);
-    const gy = lerp(L0[1], L1[1], tt);
+    // 投げた核のずれ（gimmicks.ts）を足す
+    const gx = lerp(L0[0], L1[0], tt) + (gim?.coreOffset[0] ?? 0);
+    const gy = lerp(L0[1], L1[1], tt) + (gim?.coreOffset[1] ?? 0);
     const ry = still ? 0 : f.time * 0.07 + scrollSmooth * 2.2;
     const rx = Math.sin(f.time * 0.11) * 0.08;
     modelMatrix(gx, gy, rx, ry, lerp(L0[2], L1[2], tt), f.model);
@@ -348,8 +508,24 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
     f.glowAt[0] = (gx / (halfH * aspect)) * 0.5 + 0.5;
     f.glowAt[1] = (gy / halfH) * 0.5 + 0.5;
 
+    if (gim && !still) {
+      gimCtx.state = f.state;
+      gimCtx.center[0] = gx;
+      gimCtx.center[1] = gy;
+      gimCtx.scale = Math.hypot(f.model[0], f.model[1], f.model[2]);
+      gimCtx.pointerOn = f.pointerOn;
+      gim.update(dt, gimCtx, f.events, 0);
+      f.sleep = gim.sleep;
+    }
+
     renderer.render(f);
-    return Math.abs(target - f.state) > 0.002 || Math.abs(scrollP - scrollSmooth) > 0.0005;
+    return (
+      Math.abs(target - f.state) > 0.002 ||
+      Math.abs(scrollP - scrollSmooth) > 0.0005 ||
+      Math.abs(f.wind) > 0.02 ||
+      (f.sunrise > 0.001 && f.sunrise < 0.999) ||
+      (f.constellation > 0 && f.constellation < 1)
+    );
   };
 
   /* ループ
@@ -392,8 +568,9 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
 
   const frame = (now: number) => {
     raf = requestAnimationFrame(frame);
-    const busy = settling || f.ignite < 1 || f.burst > 0.01 || f.pointerOn > 0.01 || now - lastInput < 2000;
-    if (now - lastDraw < (busy ? 15 : 32)) return;
+    const busy = settling || (f.ignite < 1 && !out) || f.burst > 0.01 || f.pointerOn > 0.01 || now - lastInput < 2000 || !!gim?.busy;
+    // 眠っている（熾火の）ときは 20fps まで落とす
+    if (now - lastDraw < (busy ? 15 : f.sleep > 0.9 ? 48 : 32)) return;
     const interval = now - lastDraw;
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
@@ -430,6 +607,10 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
   addEventListener('scroll', onScroll, { passive: true });
   addEventListener('pointermove', onMove, { passive: true });
   addEventListener('pointerdown', onDown, { passive: true });
+  addEventListener('pointerup', onUp, { passive: true });
+  addEventListener('pointercancel', onCancel, { passive: true });
+  addEventListener('dblclick', onDblClick);
+  addEventListener('keydown', onKey);
   document.addEventListener('pointerleave', onLeave);
   ro.observe(document.body);
 
@@ -437,9 +618,20 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
     last = performance.now();
     raf = requestAnimationFrame(frame);
   };
+  // しばらく別のタブにいて戻ってきたら「おかえり」で火の核が燃え直す
+  let hiddenAt = 0;
   const onVisibility = () => {
     cancelAnimationFrame(raf);
-    if (!document.hidden && !still) start();
+    if (document.hidden) {
+      hiddenAt = performance.now();
+      return;
+    }
+    if (still) return;
+    start();
+    if (gim && hiddenAt && performance.now() - hiddenAt > 5000) {
+      gim.rekindle();
+      notify('おかえりなさい');
+    }
   };
   document.addEventListener('visibilitychange', onVisibility);
   if (!still) start();
@@ -453,7 +645,15 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
       removeEventListener('scroll', onScroll);
       removeEventListener('pointermove', onMove);
       removeEventListener('pointerdown', onDown);
+      removeEventListener('pointerup', onUp);
+      removeEventListener('pointercancel', onCancel);
+      removeEventListener('dblclick', onDblClick);
+      document.removeEventListener('ember:reignite', onReignite);
+      partCleanup.forEach((fn) => fn());
+      removeEventListener('keydown', onKey);
       document.removeEventListener('pointerleave', onLeave);
+      gim?.destroy();
+      clearTimeout(toastTimer);
       document.removeEventListener('visibilitychange', onVisibility);
       renderer.destroy();
       document.documentElement.classList.remove('has-ember');
