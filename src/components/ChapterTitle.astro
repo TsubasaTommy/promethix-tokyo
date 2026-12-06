@@ -1,0 +1,18 @@
+---
+import Ignite from '@/components/Ignite.astro';
+
+/** 章題。デスクトップでは縦組みで左の柱に sticky、狭い画面では横組みになる（global.css の .chapter__title） */
+interface Props {
+  id: string;
+  title: string;
+  /** ナビ（英語表記）と対応づける小さな欧文 */
+  en: string;
+}
+
+const { id, title, en } = Astro.props;
+---
+
+<div class="chapter__title">
+  <h2 id={id}><Ignite text={title} /></h2>
+  <span class="chapter__en" lang="en" aria-hidden="true">{en}</span>
+</div>

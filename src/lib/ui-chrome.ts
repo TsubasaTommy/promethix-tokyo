@@ -1,5 +1,5 @@
 /**
- * トップページのインタラクション（イントロ・スクロール出現・カーソル・ヘッダー進捗・
+ * トップページのインタラクション（スクロール出現・カーソル・ヘッダー進捗・
  * カウンタ・経過年数・コピー UI）をまとめた依存ライブラリなしのモジュール。
  *
  * 元実装は React コンポーネントのメソッド群だったが、DOM 操作しかしていないため
@@ -11,111 +11,28 @@
  */
 
 import { yearsSince } from '@/data/site';
+import { canHover, onScrollFrame, reducedMotion } from '@/lib/env';
 
 export interface UiChromeHandle {
   destroy(): void;
 }
 
-export interface UiChromeOptions {
-  /** false を渡すとイントロオーバーレイのアニメーションをスキップし、即座に隠す */
-  introOverlay?: boolean;
-}
-
 type Cleanup = () => void;
 
-const reducedMotion = (): boolean =>
-  typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-/** `--ac`（CSS カスタムプロパティ、6桁hexを想定）を [r,g,b] (0-255) に変換する。
- *  形式が不正なときは既定のアクセント色 #1f6feb にフォールバックする。 */
-function accentRgb(): [number, number, number] {
-  const raw = getComputedStyle(document.documentElement).getPropertyValue('--ac');
-  const m = /^#?([0-9a-f]{6})$/i.exec(raw.trim());
-  const n = m ? parseInt(m[1], 16) : 0x1f6feb;
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
-
-/* ── 1. イントロオーバーレイ ──
+/* ── 1. スクロール出現アニメーション ──
  * DOM 契約:
- *   [data-intro]      … オーバーレイのルート要素（必須）
- *   [data-intro-num]  … [data-intro] の子孫。000→100 のカウンタ表示（無くても動く）
- */
-function runIntro(cleanup: Cleanup[], options: UiChromeOptions): void {
-  const el = document.querySelector<HTMLElement>('[data-intro]');
-  if (!el) return;
-
-  if (options.introOverlay === false) {
-    el.style.display = 'none';
-    return;
-  }
-
-  if (reducedMotion()) {
-    el.style.opacity = '0';
-    el.style.visibility = 'hidden';
-    el.style.display = 'none';
-    return;
-  }
-
-  const num = el.querySelector<HTMLElement>('[data-intro-num]');
-  const t0 = performance.now();
-  let raf = 0;
-  let hideTimer = 0;
-
-  const tick = (now: number) => {
-    const p = Math.min(1, (now - t0) / 700);
-    if (num) num.textContent = String(Math.round(p * 100)).padStart(3, '0');
-    if (p < 1) {
-      raf = requestAnimationFrame(tick);
-    } else {
-      // ここで visibility も切ると即座に消えてフェードが見えないため、opacity だけを変える。
-      // 実際の非表示化はトランジション完了後（800ms）にまとめて行う
-      el.style.opacity = '0';
-      hideTimer = window.setTimeout(() => {
-        el.style.visibility = 'hidden';
-        el.style.display = 'none';
-      }, 800);
-    }
-  };
-  raf = requestAnimationFrame(tick);
-
-  cleanup.push(() => {
-    cancelAnimationFrame(raf);
-    window.clearTimeout(hideTimer);
-  });
-}
-
-/* ── 2. スクロール出現アニメーション ──
- * DOM 契約:
- *   [data-reveal="wipe"|任意]  … 出現させたい要素。値が "wipe" なら clip-path のワイプ、
- *                                それ以外なら translateY のフェードアップになる
- *   [data-reveal-delay]        … 任意。出現を遅らせるミリ秒（数値文字列）
+ *   [data-reveal]        … 出現させたい要素。ぼかしなしのフェードアップで現れる
+ *                          （filter は毎フレーム描き直しになるため使わない。opacity と transform だけ）
+ *   [data-reveal-delay]  … 任意。出現を遅らせるミリ秒（数値文字列）
  */
 function initReveal(cleanup: Cleanup[]): void {
   const els = Array.from(document.querySelectorAll<HTMLElement>('[data-reveal]'));
-  if (!els.length) return;
-
-  if (reducedMotion()) {
-    els.forEach((el) => {
-      el.style.opacity = '1';
-      el.style.transform = 'none';
-      if (el.getAttribute('data-reveal') === 'wipe') {
-        el.style.clipPath = 'inset(0 0 -20% 0)';
-      }
-    });
-    return;
-  }
+  if (!els.length || reducedMotion()) return;
 
   els.forEach((el) => {
-    const kind = el.getAttribute('data-reveal');
     el.style.opacity = '0';
-    if (kind === 'wipe') {
-      el.style.clipPath = 'inset(0 0 112% 0)';
-      el.style.transform = 'translateY(0.16em)';
-    } else {
-      el.style.transform = 'translateY(26px)';
-    }
-    el.style.transition =
-      'opacity .85s cubic-bezier(.16,1,.3,1), transform .85s cubic-bezier(.16,1,.3,1), clip-path 1s cubic-bezier(.16,1,.3,1)';
+    el.style.transform = 'translateY(30px)';
+    el.style.transition = 'opacity 1s cubic-bezier(.16,1,.3,1), transform 1s cubic-bezier(.16,1,.3,1)';
   });
 
   const timers = new Set<number>();
@@ -130,9 +47,6 @@ function initReveal(cleanup: Cleanup[]): void {
           timers.delete(timer);
           el.style.opacity = '1';
           el.style.transform = 'none';
-          if (el.getAttribute('data-reveal') === 'wipe') {
-            el.style.clipPath = 'inset(0 0 -20% 0)';
-          }
         }, delay);
         timers.add(timer);
       });
@@ -148,22 +62,19 @@ function initReveal(cleanup: Cleanup[]): void {
   });
 }
 
-/* ── 3. カーソルリング & マグネットボタン ──
+/* ── 2. カーソルリング & マグネットボタン ──
  * DOM 契約:
  *   [data-cursor]     … ポインタに追従するリング要素（fixed 想定、CSS で見た目を作る）
  *   [data-magnetic]    … ポインタに引き寄せられるボタン等。[data-cursor] が無いと無効
- *   a, button, [data-magnetic] … これらの上にポインタが乗るとリングが拡大 + 背景色が付く
+ *   a, button, [data-magnetic] … これらの上にポインタが乗るとリングに .is-hover が付く（見た目は CSS）
  * `(hover: hover) and (pointer: fine)` を満たさない環境（タッチ端末等）では何もしない。
+ * リングが目標位置に追いついたらループを止め、次にポインタが動いたら再開する。
  */
 function initCursor(cleanup: Cleanup[]): void {
-  if (reducedMotion()) return;
-  if (typeof matchMedia !== 'function' || !matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+  if (reducedMotion() || !canHover()) return;
 
   const ring = document.querySelector<HTMLElement>('[data-cursor]');
   if (!ring) return;
-
-  const [ar, ag, ab] = accentRgb();
-  const hoverBg = `rgba(${ar}, ${ag}, ${ab}, 0.12)`;
 
   let x = innerWidth / 2;
   let y = innerHeight / 2;
@@ -173,28 +84,32 @@ function initCursor(cleanup: Cleanup[]): void {
   let ts = 1;
   let raf = 0;
 
-  const move = (e: PointerEvent) => {
-    tx = e.clientX;
-    ty = e.clientY;
-    ring.style.opacity = '1';
-  };
-  const over = (e: PointerEvent) => {
-    const target = e.target instanceof Element ? e.target : null;
-    const hit = target ? target.closest('a,button,[data-magnetic]') : null;
-    ts = hit ? 1.9 : 1;
-    ring.style.background = hit ? hoverBg : 'transparent';
-  };
   const loop = () => {
     x += (tx - x) * 0.16;
     y += (ty - y) * 0.16;
     s += (ts - s) * 0.14;
     ring.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%) scale(${s.toFixed(3)})`;
-    raf = requestAnimationFrame(loop);
+    raf = Math.abs(tx - x) + Math.abs(ty - y) + Math.abs(ts - s) > 0.1 ? requestAnimationFrame(loop) : 0;
+  };
+  const wake = () => {
+    if (!raf) raf = requestAnimationFrame(loop);
+  };
+  const move = (e: PointerEvent) => {
+    tx = e.clientX;
+    ty = e.clientY;
+    ring.style.opacity = '1';
+    wake();
+  };
+  const over = (e: PointerEvent) => {
+    const target = e.target instanceof Element ? e.target : null;
+    const hit = !!target?.closest('a,button,[data-magnetic]');
+    ts = hit ? 1.9 : 1;
+    ring.classList.toggle('is-hover', hit);
+    wake();
   };
 
   addEventListener('pointermove', move, { passive: true });
   addEventListener('pointerover', over, { passive: true });
-  loop();
 
   cleanup.push(() => {
     cancelAnimationFrame(raf);
@@ -225,9 +140,9 @@ function initCursor(cleanup: Cleanup[]): void {
   });
 }
 
-/* ── 4. ヘッダー進捗バー & ナビのアクティブ表示 ──
+/* ── 3. ヘッダー進捗バー & ナビのアクティブ表示 ──
  * DOM 契約:
- *   [data-progress]        … 幅でスクロール進捗(%)を表す要素（任意、無ければ進捗表示は無効）
+ *   [data-progress]        … transform: scaleX でスクロール進捗を表す要素（任意、無ければ進捗表示は無効）
  *   [data-nav]              … ナビリンク。値は対応する section の id と一致させる
  *   section[id]              … 監視対象のセクション。[data-nav] と section[id] 双方が
  *                              揃っていないとアクティブ切り替えは無効
@@ -239,14 +154,14 @@ function initChrome(cleanup: Cleanup[]): void {
   const sections = Array.from(document.querySelectorAll<HTMLElement>('section[id]'));
 
   if (bar) {
-    const onScroll = () => {
-      const max = document.documentElement.scrollHeight - innerHeight;
-      const p = max > 0 ? scrollY / max : 0;
-      bar.style.width = `${(p * 100).toFixed(2)}%`;
-    };
-    addEventListener('scroll', onScroll, { passive: true });
-    onScroll();
-    cleanup.push(() => removeEventListener('scroll', onScroll));
+    // width ではなく scaleX を書き換える（レイアウトも再描画も起こさず合成だけで済む）
+    cleanup.push(
+      onScrollFrame(() => {
+        const max = document.documentElement.scrollHeight - innerHeight;
+        const p = max > 0 ? scrollY / max : 0;
+        bar.style.transform = `scaleX(${p.toFixed(4)})`;
+      })
+    );
   }
 
   if (links.length && sections.length) {
@@ -282,7 +197,7 @@ function initChrome(cleanup: Cleanup[]): void {
   }
 }
 
-/* ── 5. 経過年数 ──
+/* ── 4. 経過年数 ──
  * DOM 契約:
  *   [data-years-since]  … 'YYYY-MM' 形式の起点。textContent をその起点からの満年数に書き換える。
  *                          [data-count] も持つ要素では目標値（属性）も同じ値に更新する。
@@ -301,7 +216,7 @@ function initElapsedYears(): void {
   });
 }
 
-/* ── 6. 数値カウンタ ──
+/* ── 5. 数値カウンタ ──
  * DOM 契約:
  *   [data-count]  … 目標値（整数の文字列）を持つ要素。textContent を書き換える。
  *                    値が数値として解釈できない場合はその要素をスキップする（NaN 非表示）。
@@ -366,7 +281,7 @@ function initCounters(cleanup: Cleanup[]): void {
   });
 }
 
-/* ── 7. クリップボードコピー ──
+/* ── 6. クリップボードコピー ──
  * DOM 契約:
  *   [data-copy]          … クリックでコピーするボタン。data-copy 属性の値がコピー対象文字列
  *   [data-copy-badge]    … [data-copy] の子孫（任意）。状態に応じて textContent と
@@ -420,10 +335,9 @@ function initCopy(cleanup: Cleanup[]): void {
  * 返り値の `destroy()` で、登録したタイマー・リスナー・IntersectionObserver を
  * まとめて解除できる（SPA 的な再マウントを行う場合に使う）。
  */
-export function initUiChrome(options: UiChromeOptions = {}): UiChromeHandle {
+export function initUiChrome(): UiChromeHandle {
   const cleanup: Cleanup[] = [];
 
-  runIntro(cleanup, options);
   initReveal(cleanup);
   initCursor(cleanup);
   initChrome(cleanup);

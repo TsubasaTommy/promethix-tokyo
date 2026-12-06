@@ -8,7 +8,7 @@ const year = new Date().getFullYear();
 <footer class="site-footer">
   <div class="container site-footer__inner">
     <div class="site-footer__top">
-      <Brand tone="bone" />
+      <Brand />
       <nav class="site-footer__nav" aria-label="フッターナビ">
         {siteNav.map((item) => <a href={item.href}>{item.label}</a>)}
       </nav>
@@ -23,10 +23,10 @@ const year = new Date().getFullYear();
 
 <style>
   .site-footer {
-    background: var(--ink);
-    color: var(--bone);
-    padding: 36px 0;
-    border-top: var(--rule-on-dark);
+    background: linear-gradient(180deg, transparent, rgba(5, 8, 34, 0.6));
+    color: var(--ash);
+    padding: 44px 0 36px;
+    border-top: var(--rule);
   }
 
   .site-footer__top {
@@ -36,7 +36,7 @@ const year = new Date().getFullYear();
     gap: 20px 32px;
     flex-wrap: wrap;
     padding-bottom: 26px;
-    border-bottom: var(--rule-on-dark);
+    border-bottom: var(--rule);
   }
 
   .site-footer__nav {
@@ -48,9 +48,9 @@ const year = new Date().getFullYear();
     font-family: var(--font-ui);
     font-size: 0.78rem;
     font-weight: 600;
-    color: var(--on-dark-dim);
+    color: var(--smoke-dim);
   }
-  .site-footer__nav a:hover { color: var(--ac-bright); }
+  .site-footer__nav a:hover { color: var(--gold); }
 
   .site-footer__bottom {
     display: flex;
@@ -65,14 +65,14 @@ const year = new Date().getFullYear();
     font-family: var(--font-ui);
     font-size: 0.82rem;
     font-weight: 600;
-    color: var(--on-dark);
+    color: var(--smoke);
   }
-  .site-footer__mail:hover { color: var(--ac-bright); }
+  .site-footer__mail:hover { color: var(--gold); }
 
   .site-footer__copy {
     font-family: var(--font-ui);
     font-size: 0.72rem;
-    color: var(--on-dark-dim);
+    color: var(--smoke-dim);
   }
 
   @media (max-width: 600px) {

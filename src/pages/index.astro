@@ -1,5 +1,8 @@
 ---
 import Base from '../layouts/Base.astro';
+import ChapterTitle from '@/components/ChapterTitle.astro';
+import Ignite from '@/components/Ignite.astro';
+import { SHAPES } from '@/lib/ember-shapes';
 import { addressLine, company, companyFullName, milestones, yearsSince } from '@/data/site';
 
 // 「◯年」は起点（src/data/site.ts の milestones）から算出する。ここで出すのは
@@ -10,17 +13,14 @@ const careerYears = yearsSince(milestones.longestCareerSince);
 
 const strengths = [
   {
-    no: '01',
     title: '自社プロダクトで磨かれた設計力',
     body: '私たちは受託だけでなく、自分たちでもサービスを企画・開発・運用している現役チームです。要件に最適な技術スタックで、長く運用に耐えるアーキテクチャを組みます。',
   },
   {
-    no: '02',
     title: '最新AIを開発プロセスに活用',
     body: '設計レビュー・コード生成・テスト・ドキュメント整備など、開発フローのあらゆる工程に生成AIを組み込んでいます。従来と比べて品質と速度を同時に引き上げ、プロダクトをより確実にお届けします。',
   },
   {
-    no: '03',
     title: '長く使える品質を最優先',
     body: '「動くシステム」ではなく「長く安心して使えるシステム」を最重要視しています。テスト自動化・コードレビュー・継続的なリファクタリングを徹底し、リリース後の運用で苦労しない実装を行います。',
   },
@@ -31,19 +31,16 @@ const devStackTags = ['GCP', 'Go', 'PHP', 'Echo', 'Laravel', 'Laravel Octane (Fr
 
 const services = [
   {
-    no: '01',
     title: 'Webアプリ開発, API構築',
     body: 'マイクロサービス・SaaS・社内ツール・LPまで、要件に合わせた最適なスタックで構築します。自社プロダクトで磨いた設計力をそのまま提供します。',
     tags: devStackTags,
   },
   {
-    no: '02',
     title: '業務システム開発',
     body: '請求・記録・スケジューリングなど、複雑な業務プロセスを長期運用に耐える設計でシステム化します。要件整理から実装・運用までワンストップ。',
     tags: devStackTags,
   },
   {
-    no: '03',
     title: '運用・保守',
     body: 'リリース後の改善・保守運用を月額契約で安定して継続できます。システムやDBのパフォーマンス改善もお任せください。',
     tags: ['GCP', 'Go', 'PHP', 'PostgreSQL', 'MySQL'],
@@ -52,7 +49,6 @@ const services = [
 
 const works = [
   {
-    no: '01',
     category: 'Webアプリ・SaaS',
     intro: 'エンドユーザー向けの大規模Webサービスを、設計から継続運用まで。',
     items: [
@@ -79,7 +75,6 @@ const works = [
     ],
   },
   {
-    no: '02',
     category: '業務システム・社内基盤',
     intro: '複雑な業務プロセスを長期運用に耐える設計でシステム化。',
     items: [
@@ -106,7 +101,6 @@ const works = [
     ],
   },
   {
-    no: '03',
     category: 'API・マイクロサービス・共通基盤',
     intro: '再利用可能なAPI・サーバーレス基盤を内製。',
     items: [
@@ -120,7 +114,6 @@ const works = [
     ],
   },
   {
-    no: '04',
     category: '業務自動化・データ基盤',
     intro: 'スプレッドシート連携やバッチで業務を自動化・効率化。',
     items: [
@@ -131,8 +124,6 @@ const works = [
   },
 ];
 
-// Tech セクションを横断するマーキー（装飾。中身は techStack と重複するため aria-hidden で読み上げ対象外にする）
-const marquee = ['Go', 'PHP', 'TypeScript', 'Python', 'C#', 'Laravel', 'React', 'Next.js', 'Svelte', 'Terraform', 'AWS', 'GCP', 'gRPC', 'PostgreSQL'];
 
 // 対応技術スタック（公開技術のみ。守秘義務に無関係）。技術指定KW（Laravel/Go/FastAPI 受託開発 等）の回収用
 const techStack = [
@@ -160,9 +151,9 @@ const flowSteps = [
 ];
 
 const plans = [
-  { no: '01', title: '請負（プロジェクト受託）', body: '要件を固めて一括で開発・納品。新規システム開発やリニューアルに最適です。' },
-  { no: '02', title: '月額保守・運用', body: 'リリース後の改善・保守・パフォーマンス改善を、月額契約で安定して継続します。' },
-  { no: '03', title: 'スポット相談・技術顧問', body: '設計レビューや技術相談など、単発・短期のご支援にも対応します。' },
+  { title: '請負（プロジェクト受託）', body: '要件を固めて一括で開発・納品。新規システム開発やリニューアルに最適です。' },
+  { title: '月額保守・運用', body: 'リリース後の改善・保守・パフォーマンス改善を、月額契約で安定して継続します。' },
+  { title: 'スポット相談・技術顧問', body: '設計レビューや技術相談など、単発・短期のご支援にも対応します。' },
 ];
 
 // Process セクション末尾の補足（料金・体制）。body は set:html で描画するため簡単な HTML 可
@@ -255,8 +246,7 @@ const jsonLd = {
       })),
     },
   ],
-};
----
+};---
 
 <Base
   title="受託開発会社・Webアプリ／業務システム開発"
@@ -264,33 +254,31 @@ const jsonLd = {
   jsonLd={jsonLd}
 >
 
-  <!-- ── Hero ── -->
-  <section id="hero" class="hero">
-    <!-- "PX" の字形をサンプリングした点群が下から集束する WebGL2 演出（src/lib/hero-particles.ts） -->
-    <canvas class="hero__canvas" data-hero-canvas aria-hidden="true"></canvas>
-
+  <!-- ── Hero ──
+       背面の火の核（src/lib/ember.ts）が画面下の一点から燃え広がり、見出しが一字ずつ灯る。
+       data-ember はスクロールに応じて火の核がとる形の番号（src/lib/ember-shapes.ts） -->
+  <section id="hero" class="hero" data-ember={SHAPES.core}>
     <div class="container hero__inner">
-      <p class="eyebrow hero__eyebrow" lang="en">Software Development — Tokyo, Japan</p>
       <h1 class="hero__title">
-        <span class="hero__line">自社開発で磨かれた</span>
-        <span class="hero__line hero__line--2">技術力を<span class="hero__accent">あなたへ</span>。</span>
+        <span class="hero__line"><Ignite text="自社開発で磨かれた" now delay={500} /></span>
+        <span class="hero__line"><Ignite text="技術力をあなたへ。" start={9} now delay={500} /></span>
       </h1>
 
       <div class="hero__foot">
         <div class="hero__pitch">
-          <p class="lead">
+          <p class="lead hero__lead">
             多くの自社プロダクトを支える現役エンジニアチームが、<br class="hero__br" />
             最新AIと要件に合わせた設計で、長く使えるシステムを構築します。
           </p>
           <div class="hero__actions">
-            <a href={`mailto:${company.email}`} class="btn btn--solid" data-magnetic>お問い合わせはこちら →</a>
-            <a href="#services" class="btn btn--outline" data-magnetic>サービスを見る</a>
+            <a href={`mailto:${company.email}`} class="btn btn--solid" data-magnetic>お問い合わせはこちら</a>
+            <a href="#services" class="btn btn--ghost" data-magnetic>サービスを見る</a>
           </div>
         </div>
 
-        <dl class="stats">
-          <!-- HTML には実数を入れる（JS が動かない環境やレンダリングしないクローラに
-               「0+」と読まれないため）。カウントアップ時は JS が 0 から描き直す -->
+        <dl class="stats hero__stats">
+          <!-- HTML には実数を入れる（JS が動かない環境やクローラに「0+」と読まれないため）。
+               カウントアップ時は JS が 0 から描き直す -->
           <div class="stats__item">
             <dt>開発プロジェクト</dt>
             <dd><span data-count="30">30</span><small>+</small></dd>
@@ -303,99 +291,85 @@ const jsonLd = {
       </div>
     </div>
 
-    <div class="hero__scroll" aria-hidden="true"><span>Scroll</span></div>
+    <a href="#about" class="hero__scroll" aria-label="次の章へ"><span lang="en">Scroll</span><i aria-hidden="true"></i></a>
   </section>
 
   <!-- ── About ── -->
-  <section id="about" class="section" aria-labelledby="about-title">
-    <div class="container">
-      <div class="section-head section-head--wide" data-reveal="1">
-        <div>
-          <p class="eyebrow" lang="en">About</p>
-          <h2 id="about-title">プロダクトを動かすチームが、<br />システムをつくる。</h2>
-        </div>
-        <p class="lead">
+  <section id="about" class="section" aria-labelledby="about-title" data-ember={SHAPES.halo}>
+    <div class="container chapter">
+      <ChapterTitle id="about-title" title="私たちについて" en="About" />
+      <div class="chapter__body">
+        <p class="statement" data-reveal="1">プロダクトを動かすチームが、<br />システムをつくる。</p>
+        <p class="lead" data-reveal="1">
           私たちは、自社プロダクトを企画・開発・運用しているエンジニアチームです。
           日々ユーザーに使われるサービスを改善し続けてきた経験をベースに、
           受託案件でも「長期運用を見据えた設計と品質」を徹底します。
         </p>
-      </div>
 
-      <dl class="stats about__stats" data-reveal="1">
-        <div class="stats__item">
-          <dt>チームでの活動年数</dt>
-          <dd><span data-count={teamYears} data-years-since={milestones.teamSince}>{teamYears}</span><small>年</small></dd>
-        </div>
-        <div class="stats__item">
-          <dt>メンバー最長のエンジニア歴</dt>
-          <dd><span data-count={careerYears} data-years-since={milestones.longestCareerSince}>{careerYears}</span><small>年</small></dd>
-        </div>
-      </dl>
-      <p class="about__note" data-reveal="1">
-        Promethix を立ち上げる以前から、同じチームで<span data-years-since={milestones.teamSince}>{teamYears}</span>年間ひとつの会社のプロダクトを開発・運用してきました。
-        エンジニア歴<span data-years-since={milestones.longestCareerSince}>{careerYears}</span>年のベテランを含む多様なメンバーが在籍しています。
-      </p>
+        <dl class="stats about__stats" data-reveal="1">
+          <div class="stats__item">
+            <dt>チームでの活動年数</dt>
+            <dd><span data-count={teamYears} data-years-since={milestones.teamSince}>{teamYears}</span><small>年</small></dd>
+          </div>
+          <div class="stats__item">
+            <dt>メンバー最長のエンジニア歴</dt>
+            <dd><span data-count={careerYears} data-years-since={milestones.longestCareerSince}>{careerYears}</span><small>年</small></dd>
+          </div>
+        </dl>
+        <p class="about__note" data-reveal="1">
+          Promethix を立ち上げる以前から、同じチームで<span data-years-since={milestones.teamSince}>{teamYears}</span>年間ひとつの会社のプロダクトを開発・運用してきました。
+          エンジニア歴<span data-years-since={milestones.longestCareerSince}>{careerYears}</span>年のベテランを含む多様なメンバーが在籍しています。
+        </p>
 
-      <div class="cards">
-        {strengths.map((s, i) => (
-          <article class="card" data-reveal="1" data-reveal-delay={i * 90}>
-            <span class="num" aria-hidden="true">{s.no}</span>
-            <h3>{s.title}</h3>
-            <p>{s.body}</p>
-          </article>
-        ))}
+        <ul class="pillars" role="list">
+          {strengths.map((s, i) => (
+            <li class="pillar" data-glow data-reveal="1" data-reveal-delay={i * 90}>
+              <h3>{s.title}</h3>
+              <p>{s.body}</p>
+            </li>
+          ))}
+        </ul>
       </div>
     </div>
   </section>
 
   <!-- ── Services ── -->
-  <section id="services" class="section section--zone" aria-labelledby="services-title">
-    <div class="container">
-      <div class="section-head section-head--wide" data-reveal="1">
-        <div>
-          <p class="eyebrow" lang="en">Services</p>
-          <h2 id="services-title">提供するサービス</h2>
+  <section id="services" class="section" aria-labelledby="services-title" data-ember={SHAPES.trio}>
+    <div class="container chapter">
+      <ChapterTitle id="services-title" title="提供するサービス" en="Services" />
+      <div class="chapter__body">
+        <p class="lead services__lead" data-reveal="1">プロダクト開発のフェーズや課題に応じて、最適な体制でご支援します。</p>
+        <div class="services">
+          {services.map((s, i) => (
+            <article class="service" data-glow data-reveal="1" data-reveal-delay={i * 90}>
+              <h3 class="service__title">{s.title}</h3>
+              <p class="service__body">{s.body}</p>
+              <ul class="tags" role="list">
+                {s.tags.map((t) => <li>{t}</li>)}
+              </ul>
+            </article>
+          ))}
         </div>
-        <p class="lead">プロダクト開発のフェーズや課題に応じて、最適な体制でご支援します。</p>
-      </div>
-
-      <div class="cards cards--wide">
-        {services.map((s, i) => (
-          <article class="card" data-reveal="1" data-reveal-delay={i * 90}>
-            <span class="num" aria-hidden="true">{s.no}</span>
-            <h3>{s.title}</h3>
-            <p>{s.body}</p>
-            <ul class="tags card__tags" role="list">
-              {s.tags.map((t) => <li>{t}</li>)}
-            </ul>
-          </article>
-        ))}
       </div>
     </div>
   </section>
 
   <!-- ── Works ── -->
-  <section id="works" class="section" aria-labelledby="works-title">
-    <div class="container">
-      <div class="section-head" data-reveal="1">
-        <div>
-          <p class="eyebrow" lang="en">Works</p>
-          <h2 id="works-title">開発実績</h2>
-        </div>
-        <p class="lead">自社グループで設計から運用まで手がけた主なシステムです。守秘義務のため、クライアント名・業界は伏せています。</p>
-      </div>
+  <section id="works" class="section" aria-labelledby="works-title" data-ember={SHAPES.clusters}>
+    <div class="container chapter">
+      <ChapterTitle id="works-title" title="開発実績" en="Works" />
+      <div class="chapter__body chapter__body--wide">
+        <p class="lead" data-reveal="1">自社グループで設計から運用まで手がけた主なシステムです。守秘義務のため、クライアント名・業界は伏せています。</p>
 
-      <div class="rows">
         {works.map((w, i) => (
           <section class="work" aria-labelledby={`works-group-${i}`}>
-            <div class="work__head">
-              <span class="num num--sm" aria-hidden="true">{w.no}</span>
+            <header class="work__head" data-reveal="1">
               <h3 id={`works-group-${i}`} class="work__title">{w.category}</h3>
               <p class="work__intro">{w.intro}</p>
-            </div>
+            </header>
             <ul class="work__list" role="list">
-              {w.items.map((item) => (
-                <li class="work__item" data-reveal="1">
+              {w.items.map((item, j) => (
+                <li class="work__item" data-glow data-reveal="1" data-reveal-delay={(j % 2) * 80}>
                   <h4 class="work__name">{item.name}</h4>
                   <p class="work__desc">{item.desc}</p>
                   <ul class="tags" role="list">
@@ -411,136 +385,111 @@ const jsonLd = {
   </section>
 
   <!-- ── Tech Stack ── -->
-  <section id="tech" class="section section--dark" aria-labelledby="tech-title">
-    <div class="container">
-      <div class="section-head" data-reveal="1">
-        <div>
-          <p class="eyebrow" lang="en">Tech Stack</p>
-          <h2 id="tech-title">対応技術スタック</h2>
+  <section id="tech" class="section" aria-labelledby="tech-title" data-ember={SHAPES.orbits}>
+    <div class="container chapter">
+      <ChapterTitle id="tech-title" title="対応技術スタック" en="Tech" />
+      <div class="chapter__body">
+        <p class="lead" data-reveal="1">要件に最適な技術を選定します。受託開発で実際に採用している主な技術です。</p>
+        <div class="stack">
+          {techStack.map((group, i) => (
+            <div class="stack__row" data-reveal="1" data-reveal-delay={i * 70}>
+              <h3 class="stack__label">{group.category}</h3>
+              <ul class="tags" role="list">
+                {group.items.map((t) => <li>{t}</li>)}
+              </ul>
+            </div>
+          ))}
         </div>
-        <p class="lead">要件に最適な技術を選定します。受託開発で実際に採用している主な技術です。</p>
-      </div>
-    </div>
-
-    <!-- 装飾のアウトライン文字。中身は下の技術スタック一覧と重複するため読み上げ対象から外す -->
-    <div class="marquee" aria-hidden="true">
-      <div class="marquee__track">
-        <div class="marquee__set">{marquee.map((m) => <span>{m}</span>)}</div>
-        <div class="marquee__set">{marquee.map((m) => <span>{m}</span>)}</div>
-      </div>
-    </div>
-
-    <div class="container">
-      <div class="rows rows--dark">
-        {techStack.map((group) => (
-          <div class="spec" data-reveal="1">
-            <h3 class="spec__label">{group.category}</h3>
-            <ul class="tags" role="list">
-              {group.items.map((t) => <li>{t}</li>)}
-            </ul>
-          </div>
-        ))}
       </div>
     </div>
   </section>
 
   <!-- ── Process ── -->
-  <section id="process" class="section" aria-labelledby="process-title">
-    <div class="container">
-      <div class="section-head" data-reveal="1">
-        <div>
-          <p class="eyebrow" lang="en">Process</p>
-          <h2 id="process-title">進め方とご依頼</h2>
+  <section id="process" class="section" aria-labelledby="process-title" data-ember={SHAPES.path}>
+    <div class="container chapter">
+      <ChapterTitle id="process-title" title="進め方とご依頼" en="Process" />
+      <div class="chapter__body">
+        <p class="lead" data-reveal="1">要件整理から運用まで、無理のない進め方でご一緒します。</p>
+
+        <!-- 工程に沿って火が降りていく（--p と .is-reached は src/lib/motion.ts が更新する） -->
+        <ol class="flow" role="list" data-flow>
+          {flowSteps.map((s) => (
+            <li class="flow__step" data-flow-step>
+              <span class="num" aria-hidden="true">{s.no}</span>
+              <h3>{s.title}</h3>
+              <p>{s.body}</p>
+            </li>
+          ))}
+        </ol>
+        <p class="lead flow__note" data-reveal="1">
+          アジャイル開発を基本に、案件の規模やフェーズに応じて、最適な進め方を選びます。
+        </p>
+
+        <h3 class="process__subtitle" data-reveal="1">ご依頼の形</h3>
+        <ul class="plans" role="list">
+          {plans.map((p, i) => (
+            <li class="plan" data-glow data-reveal="1" data-reveal-delay={i * 90}>
+              <h4>{p.title}</h4>
+              <p>{p.body}</p>
+            </li>
+          ))}
+        </ul>
+
+        <div class="notes">
+          {processNotes.map((n, i) => (
+            <article class="note" data-reveal="1" data-reveal-delay={i * 90}>
+              <h4>{n.title}</h4>
+              <p set:html={n.body} />
+            </article>
+          ))}
         </div>
-        <p class="lead">要件整理から運用まで、無理のない進め方でご一緒します。</p>
-      </div>
-
-      <ol class="flow">
-        {flowSteps.map((s, i) => (
-          <li class="flow__step" data-reveal="1" data-reveal-delay={i * 70}>
-            <span class="num" aria-hidden="true">{s.no}</span>
-            <h3>{s.title}</h3>
-            <p>{s.body}</p>
-          </li>
-        ))}
-      </ol>
-      <p class="lead flow__note" data-reveal="1">
-        アジャイル開発を基本に、案件の規模やフェーズに応じて、最適な進め方を選びます。
-      </p>
-
-      <h3 class="process__subtitle" data-reveal="1">ご依頼の形</h3>
-      <div class="cards">
-        {plans.map((p, i) => (
-          <article class="card" data-reveal="1" data-reveal-delay={i * 90}>
-            <span class="num" aria-hidden="true">{p.no}</span>
-            <h3>{p.title}</h3>
-            <p>{p.body}</p>
-          </article>
-        ))}
-      </div>
-
-      <div class="cards cards--wide process__notes">
-        {processNotes.map((n, i) => (
-          <article class="card" data-reveal="1" data-reveal-delay={i * 90}>
-            <h3>{n.title}</h3>
-            <p set:html={n.body} />
-          </article>
-        ))}
       </div>
     </div>
   </section>
 
   <!-- ── FAQ ── -->
-  <section id="faq" class="section section--zone" aria-labelledby="faq-title">
-    <div class="container">
-      <div class="section-head" data-reveal="1">
-        <div>
-          <p class="eyebrow" lang="en">FAQ</p>
-          <h2 id="faq-title">よくあるご質問</h2>
+  <section id="faq" class="section" aria-labelledby="faq-title" data-ember={SHAPES.dust}>
+    <div class="container chapter">
+      <ChapterTitle id="faq-title" title="よくあるご質問" en="FAQ" />
+      <div class="chapter__body">
+        <p class="lead" data-reveal="1">受託開発のご依頼・費用・契約形態について、よくいただく質問をまとめました。</p>
+        <div class="faq">
+          {faqs.map((f) => (
+            <details class="faq__item" data-reveal="1">
+              <summary class="faq__q"><span>{f.q}</span><i aria-hidden="true"></i></summary>
+              <p class="faq__a">{f.a}</p>
+            </details>
+          ))}
         </div>
-        <p class="lead">受託開発のご依頼・費用・契約形態について、よくいただく質問をまとめました。</p>
       </div>
-
-      <dl class="rows faq">
-        {faqs.map((f) => (
-          <div class="spec faq__item" data-reveal="1">
-            <dt class="faq__q">{f.q}</dt>
-            <dd class="faq__a">{f.a}</dd>
-          </div>
-        ))}
-      </dl>
     </div>
   </section>
 
   <!-- ── Company ── -->
-  <section id="company" class="section" aria-labelledby="company-title">
-    <div class="container">
-      <div class="section-head" data-reveal="1">
-        <div>
-          <p class="eyebrow" lang="en">Company</p>
-          <h2 id="company-title">会社概要</h2>
-        </div>
+  <section id="company" class="section" aria-labelledby="company-title" data-ember={SHAPES.dust}>
+    <div class="container chapter">
+      <ChapterTitle id="company-title" title="会社概要" en="Company" />
+      <div class="chapter__body">
+        <dl class="overview">
+          {overview.map((row) => (
+            <div class="overview__row" data-reveal="1">
+              <dt>{row.label}</dt>
+              <dd>{row.datetime ? <time datetime={row.datetime}>{row.value}</time> : row.value}</dd>
+            </div>
+          ))}
+        </dl>
       </div>
-
-      <dl class="rows overview">
-        {overview.map((row) => (
-          <div class="spec" data-reveal="1">
-            <dt>{row.label}</dt>
-            <dd>{row.datetime ? <time datetime={row.datetime}>{row.value}</time> : row.value}</dd>
-          </div>
-        ))}
-      </dl>
     </div>
   </section>
 
-  <!-- ── Contact ── -->
-  <section id="contact" class="section section--dark contact" aria-labelledby="contact-title">
+  <!-- ── Contact ── 火の核は炎になって立ちのぼる -->
+  <section id="contact" class="section contact" aria-labelledby="contact-title" data-ember={SHAPES.flame}>
     <div class="container">
-      <p class="eyebrow" lang="en" data-reveal="1">Contact</p>
+      <p class="contact__en" lang="en" aria-hidden="true">Contact</p>
       <h2 id="contact-title" class="contact__title">
-        <span data-reveal="wipe">一緒に、</span>
-        <span class="contact__accent" data-reveal="wipe" data-reveal-delay="130">いいものを</span>
-        <span class="contact__accent" data-reveal="wipe" data-reveal-delay="260">つくりましょう</span>
+        <span class="contact__line"><Ignite text="一緒に、" /></span>
+        <span class="contact__line"><Ignite text="いいものを" start={4} /></span>
+        <span class="contact__line"><Ignite text="つくりましょう" start={9} /></span>
       </h2>
       <p class="lead contact__lead" data-reveal="1" data-reveal-delay="120">
         お気軽にご相談ください。最短当日中にご返信します。
@@ -553,7 +502,7 @@ const jsonLd = {
         </button>
         <!-- コピーボタンは JS と navigator.clipboard に依存する（非セキュアなオリジンや
              一部の WebView では使えない）ため、常に機能する mailto も併置する -->
-        <a href={`mailto:${company.email}`} class="btn btn--outline contact__mail" data-magnetic>メールを送る →</a>
+        <a href={`mailto:${company.email}`} class="btn btn--ghost" data-magnetic>メールを送る</a>
       </div>
 
       <address class="contact__address" data-reveal="1" data-reveal-delay="260">{addressLine}</address>
@@ -566,72 +515,37 @@ const jsonLd = {
   /* ── Hero ── */
   .hero {
     position: relative;
-    /* 1画面ぴったりに収めるための2点:
-       - sticky ヘッダー（var(--header-h)）が Hero の上に積まれるので、その分を差し引く。
-         100svh のままだとヘッダー高だけ下端（Scroll 表示）が必ず画面外へ押し出される
-       - svh を使う。100vh はモバイルで URL バーを除いた高さにならない */
-    min-height: calc(100vh - var(--header-h));
-    min-height: calc(100svh - var(--header-h));
+    min-height: 100vh;
+    min-height: 100svh;
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
-    overflow: hidden;
-    /* 元は 110px / 44px の固定値。背の低い画面で溢れるため vh 連動にした */
-    padding: clamp(48px, 7vh, 110px) 0 clamp(24px, 3.5vh, 44px);
+    padding: calc(var(--header-h) + 40px) 0 clamp(28px, 5vh, 56px);
   }
 
-  /* 横に広く縦が短い画面（ノートPCの全画面など）では、見出しが vw だけで決まると
-     2行で画面を食い尽くすため、高さにも応じて縮める */
-  @media (max-height: 800px) {
-    .hero__title { font-size: clamp(2rem, 4.6vw, 3.6rem); }
-    .hero__title { margin-bottom: 24px; }
+  .hero__title {
+    /* 1行9文字が狭い画面でも途中で折れない大きさ（8.4vw × 9字 ≒ 画面幅の 76%） */
+    font-size: clamp(1.9rem, 8.4vw, 5.4rem);
+    font-weight: 900;
+    line-height: 1.22;
+    letter-spacing: 0.02em;
+    margin-bottom: clamp(28px, 4vh, 48px);
   }
-  @media (max-height: 640px) {
-    .hero__title { font-size: clamp(1.75rem, 3.8vw, 2.6rem); }
+  .hero__line { display: block; }
+  @media (max-height: 760px) and (min-width: 761px) {
+    .hero__title { font-size: clamp(2.2rem, 5vw, 4rem); }
   }
-
-  .hero__canvas {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-  }
-
-  /* キャンバスへのポインタ操作（反発・クリックで爆発）を通すため、
-     文字側は基本 pointer-events を切り、操作が必要な要素だけ戻す */
-  .hero__inner {
-    position: relative;
-    pointer-events: none;
-  }
-  .hero__pitch,
-  .stats { pointer-events: auto; }
-
-  /* リード文が 20 文字程度で折り返さないよう、左の列に十分な幅を確保する */
-  .hero__pitch { flex: 1 1 440px; max-width: 620px; }
-
-  /* 演出の順番は元デザインのまま（eyebrow → 見出し1行目 → 2行目 → 下段）だが、
-     遅延は約半分に詰めている。元の値（1.5s / 1.6s / 1.76s / 2.0s）だと
-     ファーストビューの文字が 2.7 秒まで塗られず LCP が明確に悪化するため。
-     元の間合いに戻したい場合はこの4つの遅延と ui-chrome.ts のイントロ 700ms・
-     カウンタ 1250ms を元の値（1100ms / 2100ms）に戻す */
-  .hero__eyebrow { animation: riseSm 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.62s both; }
-
-  .hero__title { margin-bottom: 34px; }
-  .hero__line {
-    display: block;
-    animation: wipeUp 1.1s cubic-bezier(0.16, 1, 0.3, 1) 0.7s both;
-  }
-  .hero__line--2 { animation-delay: 0.82s; }
-  .hero__accent { color: var(--ac); }
 
   .hero__foot {
     display: flex;
     flex-wrap: wrap;
+    align-items: flex-end;
     justify-content: space-between;
-    gap: 36px;
-    animation: riseSm 0.9s cubic-bezier(0.16, 1, 0.3, 1) 1s both;
+    gap: 36px 48px;
+    animation: rise 1.2s var(--ease-out) 1.5s both;
   }
-
+  .hero__pitch { flex: 1 1 440px; max-width: 640px; }
+  .hero__lead { color: var(--ash); opacity: 0.86; }
   .hero__br { display: none; }
   @media (min-width: 700px) { .hero__br { display: inline; } }
 
@@ -639,297 +553,422 @@ const jsonLd = {
     display: flex;
     flex-wrap: wrap;
     gap: 12px;
-    margin-top: 28px;
+    margin-top: 30px;
   }
 
   .stats {
     display: flex;
-    gap: clamp(28px, 5vw, 64px);
+    flex-wrap: wrap;
+    gap: 20px clamp(32px, 5vw, 64px);
     margin: 0;
   }
   .stats dt {
-    font-family: var(--font-ui);
-    font-size: 0.72rem;
+    font-size: 0.78rem;
     font-weight: 700;
-    letter-spacing: 0.1em;
-    color: var(--label);
+    letter-spacing: 0.06em;
+    color: var(--smoke);
+    margin-bottom: 8px;
   }
   .stats dd {
     margin: 0;
     font-family: var(--font-ui);
-    font-size: clamp(2.4rem, 5vw, 3.8rem);
+    font-size: clamp(2.6rem, 5vw, 4rem);
     font-weight: 800;
     letter-spacing: -0.04em;
     line-height: 1;
     font-variant-numeric: tabular-nums;
+    background: linear-gradient(180deg, var(--ash) 30%, var(--gold) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
   }
   .stats dd small {
-    font-size: 0.38em;
-    color: var(--ac);
-    margin-left: 2px;
+    font-size: 0.42em;
+    margin-left: 3px;
     vertical-align: 0.5em;
   }
 
   .hero__scroll {
     position: relative;
-    margin: clamp(18px, 2.5vh, 44px) auto 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    margin: clamp(24px, 4vh, 52px) auto 0;
     font-family: var(--font-ui);
-    font-size: 0.6rem;
-    font-weight: 700;
-    letter-spacing: 0.3em;
-    text-transform: uppercase;
-    color: var(--faint);
-    animation: blink 2.6s ease-in-out infinite;
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.18em;
+    color: var(--smoke);
+    animation: rise 1s var(--ease-out) 2.1s both;
+  }
+  @media (max-width: 760px) {
+    .hero { padding-bottom: 32px; }
+    .hero__title { margin-bottom: 22px; }
+    .hero__lead { font-size: 0.88rem; line-height: 1.95; }
+    .hero__actions { gap: 10px; margin-top: 22px; }
+    .hero__actions .btn { padding: 13px 20px; font-size: 0.84rem; }
+    .hero__foot { gap: 28px; }
+    .hero__scroll { display: none; }
+  }
+
+  .hero__scroll i {
+    display: block;
+    width: 1px;
+    height: 44px;
+    background: linear-gradient(var(--gold), transparent);
+    transform-origin: top;
+    animation: breathe 2.4s ease-in-out infinite;
   }
 
   /* ── About ── */
-  /* 数値の体裁は Hero の .stats を流用し、本文セクション向けにサイズと余白だけ落とす */
-  .about__stats { margin: clamp(30px, 4vw, 46px) 0 0; }
-  .about__stats dd { font-size: clamp(2.2rem, 4.4vw, 3.2rem); }
-  /* 「年」は「+」と違って読ませる文字なので、本文サイズでも AA を満たす --ac-ink を使う */
-  .about__stats dd small { color: var(--ac-ink); margin-left: 4px; }
-
+  .about__stats { margin: clamp(40px, 5vw, 60px) 0 0; }
   .about__note {
-    margin: 16px 0 0;
-    max-width: 46em;
-    font-size: 0.9rem;
-    line-height: 1.95;
-    color: var(--faint);
+    margin: 18px 0 0;
+    max-width: 40em;
+    font-size: 0.88rem;
+    line-height: 2;
+    color: var(--smoke-dim);
+  }
+
+  .pillars {
+    list-style: none;
+    margin: clamp(56px, 7vw, 96px) 0 0;
+    padding: 0;
+    border-top: var(--rule);
+  }
+  .pillar {
+    display: grid;
+    grid-template-columns: minmax(0, 15em) minmax(0, 1fr);
+    gap: 10px clamp(24px, 4vw, 56px);
+    padding: clamp(26px, 3vw, 38px) 0;
+    border-bottom: var(--rule);
+  }
+  .pillar h3 { font-size: 1.15rem; line-height: 1.6; }
+  .pillar p { font-size: 0.9rem; line-height: 2; color: var(--smoke); }
+  @media (max-width: 640px) { .pillar { grid-template-columns: minmax(0, 1fr); } }
+
+  /* ── Services ── */
+  .services__lead { margin-bottom: clamp(36px, 4vw, 56px); }
+  .services { display: grid; gap: 14px; }
+  .service {
+    padding: clamp(26px, 3vw, 40px);
+    border: var(--rule);
+    border-radius: 20px;
+    background: linear-gradient(160deg, rgba(27, 33, 96, 0.6), rgba(11, 16, 48, 0.45));
+    overflow: hidden;
+    transition: border-color 0.4s ease, transform 0.6s var(--ease-out);
+  }
+  .service:hover { border-color: rgba(255, 138, 61, 0.45); }
+  .service__title {
+    font-size: clamp(1.3rem, 2.2vw, 1.75rem);
+    line-height: 1.45;
+    margin-bottom: 14px;
+  }
+  .service__body {
+    font-size: 0.92rem;
+    line-height: 2;
+    color: var(--smoke);
+    margin-bottom: 22px;
+    max-width: 36em;
   }
 
   /* ── Works ── */
-  .work {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-    gap: 18px clamp(28px, 5vw, 72px);
-    padding: clamp(26px, 3vw, 40px) 0;
+  .work { margin-top: clamp(56px, 7vw, 92px); }
+  .work__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 22px;
+    padding-bottom: 18px;
+    border-bottom: var(--rule-ember);
+    margin-bottom: 8px;
   }
-
-  /* 案件一覧をスクロールしている間もカテゴリ名を見えたままにする */
-  @media (min-width: 860px) {
-    .work__head {
-      position: sticky;
-      top: calc(var(--header-h) + 30px);
-      align-self: start;
-    }
-  }
-
-  .num--sm { font-size: 0.72rem; }
-
-  .work__title {
-    font-size: 1.16rem;
-    font-weight: 700;
-    letter-spacing: -0.012em;
-    line-height: 1.55;
-    margin: 10px 0;
-  }
-  .work__intro {
-    font-size: 0.88rem;
-    line-height: 1.9;
-    color: var(--faint);
-  }
+  .work__title { font-size: clamp(1.2rem, 2vw, 1.55rem); line-height: 1.5; }
+  .work__intro { font-size: 0.88rem; line-height: 1.9; color: var(--smoke); }
 
   .work__list {
-    grid-column: span 2;
     list-style: none;
     margin: 0;
     padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+    gap: 0 clamp(24px, 3vw, 40px);
   }
   .work__item {
-    border-top: var(--rule-hair);
-    padding: 16px 0;
+    padding: 22px 0;
+    border-bottom: var(--rule-soft);
   }
-  .work__item:first-child { border-top: 0; padding-top: 0; }
+  .work__name { font-size: 1.02rem; line-height: 1.6; margin-bottom: 6px; }
+  .work__desc { font-size: 0.86rem; line-height: 1.85; color: var(--smoke); margin-bottom: 12px; }
 
-  .work__name {
-    font-size: 0.98rem;
-    font-weight: 700;
-    letter-spacing: -0.01em;
-    margin: 0 0 5px;
-  }
-  .work__desc {
-    font-size: 0.85rem;
-    line-height: 1.8;
-    color: var(--muted);
-    margin-bottom: 6px;
-  }
-
-  .card__tags { margin-top: 14px; }
-
-  /* ── Tech: マーキー ── */
-  .marquee {
-    overflow: hidden;
-    padding: clamp(28px, 4vw, 52px) 0;
-    margin-bottom: clamp(20px, 3vw, 40px);
-  }
-  .marquee__track {
-    display: flex;
-    width: max-content;
-    animation: marquee 42s linear infinite;
-  }
-  .marquee__set {
-    display: flex;
-    gap: 0.7em;
-    padding-right: 0.7em;
-    font-family: var(--font-display);
-    font-size: clamp(2.4rem, 7vw, 5.5rem);
-    font-weight: 900;
-    letter-spacing: -0.02em;
-    white-space: nowrap;
-    color: transparent;
-    -webkit-text-stroke: 1px rgba(238, 236, 231, 0.42);
-  }
-
-  .rows--dark { border-top: var(--rule-on-dark); }
-  .rows--dark > * { border-bottom: var(--rule-on-dark); }
-
-  /* ── Process ── */
-  .flow {
+  /* ── Tech ── */
+  .stack { margin-top: clamp(36px, 4vw, 56px); border-top: var(--rule); }
+  .stack__row {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-    gap: 0 clamp(24px, 3vw, 44px);
+    grid-template-columns: minmax(0, 11em) minmax(0, 1fr);
+    gap: 12px clamp(20px, 3vw, 44px);
+    align-items: baseline;
+    padding: clamp(22px, 2.6vw, 32px) 0;
+    border-bottom: var(--rule);
+  }
+  .stack__label { font-size: 1.05rem; }
+  @media (max-width: 640px) { .stack__row { grid-template-columns: minmax(0, 1fr); } }
+
+  /* ── Process ──
+     縦の罫線を「導火線」に見立て、スクロールに合わせて火が上から降りる。
+     --p（0〜1）と .is-reached は src/lib/motion.ts が更新する */
+  .flow {
+    --p: 0;
+    position: relative;
     list-style: none;
-    margin: 0 0 28px;
-    padding: 0;
+    margin: clamp(40px, 5vw, 64px) 0 36px;
+    padding: 0 0 0 42px;
+  }
+  .flow::before,
+  .flow::after {
+    content: '';
+    position: absolute;
+    left: 6px;
+    top: 6px;
+    bottom: 6px;
+    width: 1px;
+  }
+  .flow::before { background: rgba(236, 230, 218, 0.16); }
+  .flow::after {
+    background: linear-gradient(var(--gold), var(--ember));
+    box-shadow: 0 0 12px var(--ember);
+    transform-origin: top;
+    transform: scaleY(var(--p));
   }
   .flow__step {
-    border-top: var(--rule-card);
-    padding-top: 18px;
-    margin-bottom: 28px;
+    position: relative;
+    padding: 0 0 clamp(30px, 4vw, 44px);
+    opacity: 0.38;
+    transition: opacity 0.6s ease;
   }
-  .flow__step h3 {
-    font-size: 1rem;
-    font-weight: 700;
-    line-height: 1.5;
-    margin: 12px 0 8px;
+  .flow__step::before {
+    content: '';
+    position: absolute;
+    left: -41px;
+    top: 4px;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    border: 1px solid rgba(236, 230, 218, 0.4);
+    background: var(--night);
+    transition: background 0.5s ease, border-color 0.5s ease, box-shadow 0.5s ease, transform 0.5s var(--ease-out);
   }
-  .flow__step p {
-    font-size: 0.82rem;
-    line-height: 1.8;
-    color: var(--label);
+  .flow__step.is-reached { opacity: 1; }
+  .flow__step.is-reached::before {
+    background: var(--gold);
+    border-color: var(--gold);
+    box-shadow: 0 0 0 5px rgba(255, 138, 61, 0.18), 0 0 18px 2px var(--ember);
+    transform: scale(1.1);
   }
+  .flow__step h3 { font-size: 1.2rem; line-height: 1.5; margin: 6px 0 8px; }
+  .flow__step p { font-size: 0.9rem; line-height: 1.9; color: var(--smoke); }
+  html:not([data-js]) .flow__step { opacity: 1; }
 
-  .flow__note { margin-bottom: clamp(56px, 7vw, 88px); max-width: 62ch; }
+  .flow__note { margin-bottom: clamp(64px, 8vw, 104px); }
 
   .process__subtitle {
-    font-size: clamp(1.3rem, 2.4vw, 1.8rem);
+    font-size: clamp(1.4rem, 2.4vw, 1.9rem);
     font-weight: 900;
-    letter-spacing: -0.02em;
-    margin-bottom: clamp(24px, 3vw, 36px);
+    margin-bottom: clamp(22px, 3vw, 32px);
   }
+  .plans {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+    gap: 14px;
+  }
+  .plan {
+    padding: 26px 24px 28px;
+    border: var(--rule);
+    border-radius: 18px;
+    background: rgba(11, 16, 48, 0.35);
+    overflow: hidden;
+    transition: border-color 0.4s ease;
+  }
+  .plan:hover { border-color: rgba(255, 138, 61, 0.45); }
+  .plan h4 { font-size: 1.05rem; line-height: 1.55; margin-bottom: 10px; }
+  .plan p { font-size: 0.86rem; line-height: 1.9; color: var(--smoke); }
 
-  .process__notes { margin-top: clamp(40px, 5vw, 68px); }
+  .notes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+    gap: 28px clamp(28px, 4vw, 48px);
+    margin-top: clamp(48px, 6vw, 72px);
+  }
+  .note { border-top: var(--rule-ember); padding-top: 18px; }
+  .note h4 { font-size: 1.05rem; margin-bottom: 10px; }
+  .note p { font-size: 0.88rem; line-height: 2; color: var(--smoke); }
+  /* body は set:html で描画するためスコープ属性が付かない。:global で当てる */
+  .note :global(strong) { color: var(--gold); font-weight: 700; }
 
-  /* ── FAQ ── */
-  .faq { margin: 0; }
+  /* ── FAQ ── 開閉は <details>。対応ブラウザでは高さをなめらかに補間する */
+  .faq { margin-top: clamp(32px, 4vw, 48px); border-top: var(--rule); interpolate-size: allow-keywords; }
+  .faq__item { border-bottom: var(--rule); }
+  .faq__item::details-content {
+    block-size: 0;
+    overflow: hidden;
+    transition: block-size 0.5s var(--ease-out), content-visibility 0.5s allow-discrete;
+  }
+  .faq__item[open]::details-content { block-size: auto; }
   .faq__q {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    padding: 24px 0;
+    cursor: pointer;
+    list-style: none;
     font-family: var(--font-display);
-    font-size: 1rem;
+    font-size: 1.04rem;
     font-weight: 700;
-    letter-spacing: -0.012em;
     line-height: 1.65;
+    transition: color 0.25s ease;
+  }
+  .faq__q::-webkit-details-marker { display: none; }
+  .faq__q:hover { color: var(--gold); }
+  /* 開閉の印。＋が回って×になる */
+  .faq__q i {
+    position: relative;
+    flex: none;
+    width: 30px;
+    height: 30px;
+    border: var(--rule);
+    border-radius: 50%;
+    transition: transform 0.5s var(--ease-out), border-color 0.3s ease, background 0.3s ease;
+  }
+  .faq__q i::before,
+  .faq__q i::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 10px;
+    height: 1px;
+    margin-left: -5px;
+    background: currentColor;
+  }
+  .faq__q i::after { transform: rotate(90deg); }
+  .faq__item[open] .faq__q i {
+    transform: rotate(135deg);
+    border-color: var(--ember);
+    background: rgba(255, 138, 61, 0.12);
   }
   .faq__a {
-    font-size: 0.88rem;
-    line-height: 2;
-    color: var(--muted);
+    padding: 0 56px 26px 0;
+    font-size: 0.92rem;
+    line-height: 2.05;
+    color: var(--smoke);
   }
 
   /* ── Company ── */
-  .overview { margin: 0; }
-  .overview dd {
-    font-size: 0.92rem;
-    color: var(--muted);
+  .overview { margin: 0; border-top: var(--rule); }
+  .overview__row {
+    display: grid;
+    grid-template-columns: minmax(0, 9em) minmax(0, 1fr);
+    gap: 6px 24px;
+    padding: 22px 0;
+    border-bottom: var(--rule);
   }
+  .overview dt { font-size: 0.86rem; font-weight: 700; color: var(--smoke); }
+  .overview dd { margin: 0; font-size: 0.96rem; line-height: 1.8; }
+  @media (max-width: 520px) { .overview__row { grid-template-columns: minmax(0, 1fr); } }
 
   /* ── Contact ── */
-  .contact { padding: clamp(100px, 13vh, 170px) 0; }
-
-  .contact__title {
-    font-size: clamp(2.2rem, 6vw, 5rem);
-    font-weight: 900;
-    letter-spacing: -0.025em;
-    line-height: 1.12;
-    max-width: 16ch;
-    margin: 8px 0 20px;
+  .contact {
+    min-height: 100vh;
+    min-height: 100svh;
+    display: flex;
+    align-items: center;
+    padding: clamp(120px, 18vh, 220px) 0;
   }
-  .contact__title span { display: block; }
-  .contact__accent { color: var(--ac-bright); }
+  .contact__en {
+    font-family: var(--font-ui);
+    font-size: 0.8rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--gold);
+    margin-bottom: 18px;
+  }
+  .contact__title {
+    font-size: clamp(2.6rem, 7.4vw, 6.6rem);
+    font-weight: 900;
+    line-height: 1.16;
+    letter-spacing: 0.01em;
+    margin-bottom: clamp(28px, 4vw, 44px);
+  }
+  .contact__line { display: block; }
 
-  .contact__lead { color: var(--on-dark); margin-bottom: 36px; }
+  .contact__lead { color: var(--ash); opacity: 0.86; margin-bottom: 40px; }
 
   .contact__actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 14px;
-    margin-bottom: 34px;
-  }
-
-  /* ダーク背景側の淡い枠線に合わせる（.btn--outline は明背景前提の色） */
-  .contact__mail {
-    color: var(--bone);
-    border-color: rgba(238, 236, 231, 0.4);
-    background: transparent;
-  }
-  .contact__mail:hover {
-    color: var(--ac-bright);
-    border-color: var(--ac-bright);
-    background: rgba(127, 169, 245, 0.08);
+    margin-bottom: 40px;
   }
 
   .copy {
     display: inline-flex;
     align-items: center;
-    gap: 18px;
-    background: transparent;
-    border: 1px solid rgba(238, 236, 231, 0.4);
-    padding: 16px 22px;
+    flex-wrap: wrap;
+    gap: 12px 20px;
+    background: rgba(11, 16, 48, 0.65);
+    border: 1px solid rgba(255, 213, 138, 0.4);
+    border-radius: 999px;
+    padding: 16px 28px;
     cursor: pointer;
     font-family: inherit;
     color: inherit;
-    transition: border-color 0.2s ease, background 0.2s ease;
+    transition: border-color 0.3s ease, background 0.3s ease, box-shadow 0.3s ease;
   }
   .copy:hover {
-    border-color: var(--ac-bright);
-    background: rgba(127, 169, 245, 0.08);
+    border-color: var(--gold);
+    background: rgba(255, 138, 61, 0.12);
+    box-shadow: 0 0 40px rgba(255, 138, 61, 0.3);
   }
   .copy__mail {
     font-family: var(--font-ui);
-    font-size: clamp(1rem, 2.2vw, 1.5rem);
+    font-size: clamp(1rem, 2.2vw, 1.45rem);
     font-weight: 700;
     letter-spacing: -0.01em;
   }
   .copy__badge {
     font-family: var(--font-ui);
-    font-size: 0.66rem;
-    font-weight: 700;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    border-left: 1px solid rgba(238, 236, 231, 0.24);
-    padding-left: 18px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    border-left: var(--rule);
+    padding-left: 20px;
+  }
+
+  @media (max-width: 560px) {
+    .copy {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
+      border-radius: 24px;
+      padding: 16px 22px;
+    }
+    .copy__mail { font-size: 1rem; }
+    .copy__badge { border-left: 0; padding-left: 0; }
   }
 
   .contact__address {
     font-style: normal;
-    font-size: 0.82rem;
-    color: var(--on-dark-dim);
-    border-top: var(--rule-on-dark);
+    font-size: 0.84rem;
+    color: var(--smoke-dim);
+    border-top: var(--rule);
     padding-top: 24px;
     max-width: 640px;
   }
 </style>
 
-<script>
-  // UI 全般の挙動（イントロ・出現・カーソル・進捗・カウンタ・コピー）は Base.astro が初期化する
-  import { initHeroParticles } from '@/lib/hero-particles';
-
-  const canvas = document.querySelector<HTMLCanvasElement>('[data-hero-canvas]');
-  const hero = document.getElementById('hero');
-  if (canvas && hero) {
-    // アクセント色は global.css の --ac を単一ソースにする（色の定義を CSS 側に寄せる）
-    const ac = getComputedStyle(document.documentElement).getPropertyValue('--ac').trim();
-    // 失敗しても null が返るだけで例外は投げない（その場合キャンバスは透明のまま）
-    initHeroParticles(canvas, hero, { accent: ac || '#1f6feb' });
-  }
-</script>

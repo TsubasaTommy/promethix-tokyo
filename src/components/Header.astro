@@ -5,12 +5,12 @@ import { company, siteNav } from '@/data/site';
 
 <header class="site-header">
   <div class="site-header__inner">
-    <Brand href="/" tone="ink" />
+    <Brand href="/" />
 
     <nav class="site-nav" aria-label="グローバルナビ">
       <ul>
-        {siteNav.map((item) => (
-          <li>
+        {siteNav.map((item, i) => (
+          <li style={`--i:${i}`}>
             <a href={item.href} data-nav={item.href.slice(1)}>{item.label}</a>
           </li>
         ))}
@@ -29,30 +29,42 @@ import { company, siteNav } from '@/data/site';
 </header>
 
 <style>
+  /* Hero の夜空の上に重ねるため fixed にする（sticky だと Hero がヘッダー高だけ押し下がる）。
+     最上部では透明、スクロールすると夜色の面が敷かれる。下へスクロール中は隠れ、
+     上へ戻すと現れる（data-scrolled / data-hidden は src/lib/motion.ts が付け外しする） */
   .site-header {
-    position: sticky;
+    position: fixed;
     top: 0;
+    inset-inline: 0;
     z-index: 50;
-    /* blur が効かない環境でも読めるよう不透明寄りにしておく */
-    background: rgba(238, 236, 231, 0.92);
-    border-bottom: 1px solid rgba(20, 20, 26, 0.1);
+    border-bottom: 1px solid transparent;
+    transition: transform 0.6s var(--ease-out), background 0.4s ease, border-color 0.4s ease;
   }
+  .site-header[data-scrolled='true'] {
+    background: rgba(5, 8, 34, 0.86);
+    border-bottom-color: rgba(236, 230, 218, 0.1);
+  }
+  .site-header[data-hidden='true'] { transform: translateY(-100%); }
 
-  /* backdrop-filter はスクロール中の合成コストが高くモバイルGPUでジャンク要因になるため、
-     デスクトップ幅に限定して有効化する */
-  @media (min-width: 861px) {
-    .site-header {
-      background: rgba(238, 236, 231, 0.72);
-      -webkit-backdrop-filter: saturate(150%) blur(14px);
-      backdrop-filter: saturate(150%) blur(14px);
-    }
+  /* backdrop-filter は使わない。背面の three.js が毎フレーム描き変わるため、
+     ヘッダー全幅のぼかしが毎フレーム計算し直しになる */
+
+  /* 最初は上から降りてくる（Hero の点火と同時）。
+     fill-mode は backwards にして、終わったあとに transform を残さない。
+     transform が残ると、中のモバイル用ドロワー（position: fixed）の基準がこの要素になり、
+     ドロワーがヘッダーの高さに切り取られる */
+  @media (prefers-reduced-motion: no-preference) {
+    .site-header__inner { animation: header-in 1.1s var(--ease-out) 0.9s backwards; }
+  }
+  @keyframes header-in {
+    from { opacity: 0; transform: translateY(-14px); }
+    to   { opacity: 1; transform: none; }
   }
 
   .site-header__inner {
     width: 100%;
     max-width: var(--container);
     margin: 0 auto;
-    /* .container と同じ左右余白にする（元デザインはヘッダーだけ下限16pxで揃っていなかった） */
     padding: 0 var(--pad-x);
     height: var(--header-h);
     display: flex;
@@ -63,55 +75,67 @@ import { company, siteNav } from '@/data/site';
 
   .site-nav ul {
     display: flex;
-    gap: clamp(10px, 1.6vw, 22px);
+    gap: clamp(12px, 1.8vw, 26px);
     list-style: none;
     margin: 0;
     padding: 0;
   }
 
-  .site-header__cta { padding: 11px 20px; font-size: 0.76rem; }
+  .site-header__cta { padding: 11px 22px; font-size: 0.8rem; }
 
   .site-header__toggle {
     display: none;
     flex-direction: column;
-    gap: 5px;
+    gap: 6px;
     background: transparent;
     border: 0;
     cursor: pointer;
-    padding: 8px;
+    padding: 10px;
   }
   .site-header__toggle span {
     display: block;
-    width: 22px;
-    height: 2px;
-    background: var(--ink);
+    width: 24px;
+    height: 1px;
+    background: var(--ash);
+    transition: transform 0.4s var(--ease-out), opacity 0.3s ease;
   }
+  .site-header[data-open='true'] .site-header__toggle span:nth-child(1) { transform: translateY(7px) rotate(45deg); }
+  .site-header[data-open='true'] .site-header__toggle span:nth-child(2) { opacity: 0; }
+  .site-header[data-open='true'] .site-header__toggle span:nth-child(3) { transform: translateY(-7px) rotate(-45deg); }
 
-  /* 元デザインの nav は折り返しもメニュー化もせず、狭い画面では単に見切れる作りだった。
-     8項目あるためモバイルではドロワーに切り替える */
+  /* 8項目あるためモバイルでは全画面のドロワーに切り替える */
   @media (max-width: 860px) {
     .site-nav,
     .site-header__cta { display: none; }
     .site-header__toggle { display: inline-flex; }
 
+    .site-header[data-open='true'] { background: rgba(5, 8, 34, 0.97); }
     .site-header[data-open='true'] .site-nav {
       display: block;
       position: fixed;
       top: var(--header-h);
       inset-inline: 0;
-      background: var(--bone);
-      padding: 12px 0 20px;
-      border-bottom: 1px solid rgba(20, 20, 26, 0.1);
+      bottom: 0;
+      background: rgba(5, 8, 34, 0.97);
+      padding: 24px 0 32px;
+      overflow-y: auto;
     }
     .site-header[data-open='true'] .site-nav ul {
       flex-direction: column;
-      gap: 2px;
-      padding-inline: 20px;
+      gap: 0;
+      padding-inline: var(--pad-x);
+    }
+    .site-header[data-open='true'] .site-nav li {
+      border-bottom: var(--rule-soft);
+      animation: rise 0.6s var(--ease-out) both;
+      animation-delay: calc(var(--i) * 40ms);
     }
     .site-header[data-open='true'] .site-nav a {
       display: block;
-      padding-block: 12px;
+      padding-block: 16px;
+      font-size: 1.3rem;
     }
+    .site-header[data-open='true'] .site-nav a::after { display: none; }
   }
 </style>
 
