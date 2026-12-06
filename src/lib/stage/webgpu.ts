@@ -1,0 +1,931 @@
+/// <reference types="@webgpu/types" />
+/**
+ * 火の核の WebGPU 版。依存ライブラリなし。
+ *
+ * 3D 格子の流体（fluid.ts）と約24万粒を組み合わせた炎:
+ *   - 形の粒（6割） … 形の番号から求めた目標点へばねで引かれ、流体の流れに少し揺らされる。
+ *                     熱い粒は自分のいるセルに熱を積み、流体の熱源になる
+ *   - 炎の粒（4割） … 形の表面から生まれ、流体の速度に乗って流れ、その場所の温度で光って消える
+ *   - 温度の場そのものもレイマーチで描き、炎の連続した体を出す
+ * 形の定義（shape()）は WebGL2 版の GLSL と同じ数式。
+ *
+ * 1フレームの流れ: 粒のシミュレーション → 流体（compute）→ 空・星・炎の体・粒をリニアの半精度バッファへ →
+ * ブルーム（webgl2.ts と同じ手順と係数）→ sRGB に戻して画面へ。
+ * 共通の状態（スクロール・配置・入力・品質）は scene.ts が持つ。
+ */
+
+import { CAMERA_Z, FIRE, FOV, LAST_SHAPE, linear, type FrameState, type StageRenderer } from './scene';
+import { createFluid, gridFor, GRID_WGSL, trilinear } from './fluid';
+import { BLOOM } from './webgl2';
+
+/** 炎の粒の割合（シードの b.w がこれ未満の粒が炎になる） */
+const FLAME = 0.4;
+
+/**
+ * シーン（形の番号）ごとの火の性格。スクロールに合わせて隣どうしを補間し、流体と色に渡す。
+ * 並びは ember-shapes.ts の番号順。
+ */
+interface Mood {
+  /** 浮力（負なら炎が下へ流れ落ちる） */
+  buoyancy: number;
+  /** 冷却の速さ（小さいほど炎が長く残る） */
+  cool: number;
+  /** 渦の閉じ込め（大きいほど細かい渦を巻く） */
+  vorticity: number;
+  /** 熱源のちらつき 0〜1 */
+  flicker: number;
+  /** 軸のまわりを巡る流れ */
+  swirl: number;
+  /** 中心から外へ漂う流れ */
+  radial: number;
+  /** 横風 */
+  wind: number;
+  /** 速度の減衰（毎秒） */
+  drag: number;
+  /** 冷えた縁の色（sRGB の 16 進）とその割合 */
+  tint: string;
+  tintAmount: number;
+  /** 渦巻きの軸（形の座標。モデル行列で回る） */
+  axis: [number, number, number];
+  /** 粒の瞬き 0〜1 */
+  twinkle: number;
+  /** 炎の粒の寿命の倍率 */
+  life: number;
+  /** 炎の体（レイマーチ）の明るさの倍率 */
+  volume: number;
+  /** 粒の明るさの倍率（省略時 1） */
+  glow?: number;
+}
+const MOODS: Mood[] = [
+  // 0 燃える球体: まっすぐ立ちのぼる炎
+  { buoyancy: 4.2, cool: 0.55, vorticity: 5, flicker: 0.65, swirl: 0, radial: 0, wind: 0, drag: 0.35, tint: '#c2410c', tintAmount: 0, axis: [0, 1, 0], twinkle: 0, life: 1, volume: 1 },
+  // 1 輪と芯: 輪の軸のまわりを渦巻く金の炎
+  { buoyancy: 1.0, cool: 0.32, vorticity: 3, flicker: 0.4, swirl: 1.7, radial: 0, wind: 0, drag: 0.55, tint: '#ffb347', tintAmount: 0.45, axis: [-0.113, 0.392, -0.913], twinkle: 0.25, life: 1.5, volume: 0.85 },
+  // 2 3つの火: ねじれ合いながら昇る3本の炎
+  { buoyancy: 3.6, cool: 0.5, vorticity: 7, flicker: 0.75, swirl: 0.7, radial: 0, wind: 0, drag: 0.4, tint: '#c2410c', tintAmount: 0, axis: [0, 1, 0], twinkle: 0, life: 1, volume: 1 },
+  // 3 4つの星団: 無重力の星雲。外へ漂い、長く残る菫色の渦
+  { buoyancy: 0.25, cool: 0.16, vorticity: 9, flicker: 0.5, swirl: 0.35, radial: 0.55, wind: 0, drag: 0.8, tint: '#7a3cff', tintAmount: 0.6, axis: [0.2, 1, 0.1], twinkle: 0.6, life: 2.2, volume: 0.7 },
+  // 4 4本の軌道: 中心を周回する蒼い縁の炎
+  { buoyancy: 0.4, cool: 0.3, vorticity: 2.5, flicker: 0.3, swirl: 2.6, radial: 0, wind: 0, drag: 0.5, tint: '#59c2ff', tintAmount: 0.8, axis: [0, 1, 0.35], twinkle: 0.3, life: 1.8, volume: 0.6 },
+  // 5 降りる道と5つの灯: 下へ流れ落ちる火の滝
+  { buoyancy: -1.6, cool: 0.35, vorticity: 4, flicker: 0.5, swirl: 0, radial: 0, wind: 0, drag: 0.5, tint: '#ff4d6d', tintAmount: 0.3, axis: [0, 1, 0], twinkle: 0.2, life: 1.6, volume: 0.8 },
+  // 6 漂う火の粉: 風に流れて瞬く蛍火
+  { buoyancy: 0.5, cool: 0.12, vorticity: 2, flicker: 0.8, swirl: 0.2, radial: 0, wind: 0.45, drag: 0.9, tint: '#c8e66a', tintAmount: 0.45, axis: [0, 1, 0], twinkle: 1, life: 2.6, volume: 0.5, glow: 2.6 },
+  // 7 立ちのぼる炎: いちばん強く燃え上がる
+  { buoyancy: 6.0, cool: 0.6, vorticity: 7, flicker: 0.85, swirl: 0, radial: 0, wind: 0, drag: 0.3, tint: '#c2410c', tintAmount: 0, axis: [0, 1, 0], twinkle: 0, life: 1, volume: 1.2 },
+];
+const MOOD_VEC = MOODS.map((m) => {
+  const t = linear(m.tint);
+  return [
+    m.buoyancy, m.cool, m.vorticity, m.flicker,
+    m.swirl, m.radial, m.wind, m.drag,
+    t[0], t[1], t[2], m.tintAmount,
+    ...m.axis, m.twinkle,
+    m.life, m.volume, m.glow ?? 1, 0,
+  ];
+});
+
+/* uniform の並び（WGSL の struct Frame と一致させる。単位は float） */
+const U = {
+  viewProj: 0,
+  model: 16,
+  pointer: 32, //   x, y, on, impulse
+  res: 36, //       w, h, pixel, aspect
+  skyTop: 40, //    rgb, time
+  skyBottom: 44, // rgb, scroll
+  skyGlow: 48, //   rgb, opacity
+  params: 52, //    state, ignite, dt, snap
+  misc: 56, //      glowAt.x, glowAt.y, count, size
+  look: 60, //      alphaScale, sizeScale, volume, -
+  cold: 64,
+  warm: 68,
+  hot: 72,
+  grid0: 76, //     min.xyz, cell
+  grid1: 80, //     nx, ny, nz, 熱源の係数
+  grid2: 84, //     ポインタの速度 x, y, tan(fov/2), カメラの z
+  mood0: 88, //     浮力, 冷却, 渦の閉じ込め, ちらつき
+  mood1: 92, //     渦巻き, 外への流れ, 風, 減衰
+  mood2: 96, //     冷えた縁の色 rgb, その割合
+  mood3: 100, //    渦巻きの軸 xyz（形の座標）, 瞬き
+  mood4: 104, //    炎の粒の寿命の倍率, 炎の体の明るさ, 粒の明るさ, -
+  length: 108,
+};
+
+const COMMON = /* wgsl */ `
+struct Frame {
+  viewProj: mat4x4f,
+  model: mat4x4f,
+  pointer: vec4f,
+  res: vec4f,
+  skyTop: vec4f,
+  skyBottom: vec4f,
+  skyGlow: vec4f,
+  params: vec4f,
+  misc: vec4f,
+  look: vec4f,
+  cold: vec4f,
+  warm: vec4f,
+  hot: vec4f,
+  grid0: vec4f,
+  grid1: vec4f,
+  grid2: vec4f,
+  mood0: vec4f,
+  mood1: vec4f,
+  mood2: vec4f,
+  mood3: vec4f,
+  mood4: vec4f,
+}
+struct Part {
+  pos: vec4f,   // xyz = ワールド座標, w = 寿命（炎の粒のみ。1 → 0）
+  vel: vec4f,   // xyz = 速度, w = 生まれたときの不透明度（炎の粒）
+  look: vec4f,  // x = 熱さ 0〜1, y = 不透明度, z = 炎なら 1
+}
+@group(0) @binding(0) var<uniform> F: Frame;
+
+const PI = 3.14159265359;
+
+// Ashima Arts / Stefan Gustavson の 3D simplex noise（勾配つき、MIT）
+fn mod289v3(x: vec3f) -> vec3f { return x - floor(x * (1.0 / 289.0)) * 289.0; }
+fn mod289v4(x: vec4f) -> vec4f { return x - floor(x * (1.0 / 289.0)) * 289.0; }
+fn permute(x: vec4f) -> vec4f { return mod289v4(((x * 34.0) + 10.0) * x); }
+fn taylorInvSqrt(r: vec4f) -> vec4f { return 1.79284291400159 - 0.85373472095314 * r; }
+fn snoiseGrad(v: vec3f, grad: ptr<function, vec3f>) -> f32 {
+  let C = vec2f(1.0 / 6.0, 1.0 / 3.0);
+  let D = vec4f(0.0, 0.5, 1.0, 2.0);
+  var i = floor(v + dot(v, C.yyy));
+  let x0 = v - i + dot(i, C.xxx);
+  let g = step(x0.yzx, x0.xyz);
+  let l = 1.0 - g;
+  let i1 = min(g.xyz, l.zxy);
+  let i2 = max(g.xyz, l.zxy);
+  let x1 = x0 - i1 + C.xxx;
+  let x2 = x0 - i2 + C.yyy;
+  let x3 = x0 - D.yyy;
+  i = mod289v3(i);
+  let p = permute(permute(permute(i.z + vec4f(0.0, i1.z, i2.z, 1.0)) + i.y + vec4f(0.0, i1.y, i2.y, 1.0)) + i.x + vec4f(0.0, i1.x, i2.x, 1.0));
+  let n_ = 0.142857142857;
+  let ns = n_ * D.wyz - D.xzx;
+  let j = p - 49.0 * floor(p * ns.z * ns.z);
+  let x_ = floor(j * ns.z);
+  let y_ = floor(j - 7.0 * x_);
+  let x = x_ * ns.x + ns.yyyy;
+  let y = y_ * ns.x + ns.yyyy;
+  let h = 1.0 - abs(x) - abs(y);
+  let b0 = vec4f(x.xy, y.xy);
+  let b1 = vec4f(x.zw, y.zw);
+  let s0 = floor(b0) * 2.0 + 1.0;
+  let s1 = floor(b1) * 2.0 + 1.0;
+  let sh = -step(h, vec4f(0.0));
+  let a0 = b0.xzyw + s0.xzyw * sh.xxyy;
+  let a1 = b1.xzyw + s1.xzyw * sh.zzww;
+  var p0 = vec3f(a0.xy, h.x);
+  var p1 = vec3f(a0.zw, h.y);
+  var p2 = vec3f(a1.xy, h.z);
+  var p3 = vec3f(a1.zw, h.w);
+  let norm = taylorInvSqrt(vec4f(dot(p0, p0), dot(p1, p1), dot(p2, p2), dot(p3, p3)));
+  p0 *= norm.x; p1 *= norm.y; p2 *= norm.z; p3 *= norm.w;
+  let m = max(0.5 - vec4f(dot(x0, x0), dot(x1, x1), dot(x2, x2), dot(x3, x3)), vec4f(0.0));
+  let m2 = m * m;
+  let m4 = m2 * m2;
+  let pdotx = vec4f(dot(p0, x0), dot(p1, x1), dot(p2, x2), dot(p3, x3));
+  let temp = m2 * m * pdotx;
+  var gr = -8.0 * (temp.x * x0 + temp.y * x1 + temp.z * x2 + temp.w * x3);
+  gr += m4.x * p0 + m4.y * p1 + m4.z * p2 + m4.w * p3;
+  *grad = gr * 105.0;
+  return 105.0 * dot(m4, pdotx);
+}
+fn snoise(v: vec3f) -> f32 { var g: vec3f; return snoiseGrad(v, &g); }
+
+fn heatColor(h: f32) -> vec3f {
+  var c = mix(F.cold.rgb, F.warm.rgb, smoothstep(0.0, 0.55, h));
+  return mix(c, F.hot.rgb, smoothstep(0.6, 1.0, h));
+}
+`;
+
+const SIM = /* wgsl */ `
+${COMMON}
+@group(0) @binding(1) var<storage, read> seeds: array<vec4f>;
+@group(0) @binding(2) var<storage, read_write> parts: array<Part>;
+@group(0) @binding(3) var<storage, read> fluid: array<vec4f>;
+@group(0) @binding(4) var<storage, read_write> heatAcc: array<atomic<i32>>;
+${GRID_WGSL}
+${trilinear('sampleFluid', 'fluid')}
+
+fn sphereDir(u: f32, v: f32) -> vec3f {
+  let th = u * 2.0 * PI;
+  let z = v * 2.0 - 1.0;
+  let r = sqrt(max(0.0, 1.0 - z * z));
+  return vec3f(r * cos(th), z, r * sin(th));
+}
+// GLSL の mat2(c, -s, s, c) * p と同じ回転（WebGL2 版と形を一致させる）
+fn rot(p: vec2f, a: f32) -> vec2f {
+  let c = cos(a);
+  let s = sin(a);
+  return vec2f(c * p.x + s * p.y, -s * p.x + c * p.y);
+}
+
+// 形の定義。webgl2.ts の GLSL shape() と同じ数式。w は不透明度
+fn shape(i: i32, a: vec4f, b: vec3f, time: f32) -> vec4f {
+  if (i == 0) {
+    let d = sphereDir(a.x, a.y);
+    if (a.w > 0.82) {
+      let life = fract(b.x + time * (0.05 + b.y * 0.07));
+      return vec4f(d * (1.5 + life * 1.6), (1.0 - life) * 0.9);
+    }
+    return vec4f(d * 1.5 * pow(a.z, 0.55), 1.0);
+  }
+  if (i == 1) {
+    var p: vec3f;
+    if (a.w < 0.16) {
+      p = sphereDir(a.x, a.y) * 0.42 * pow(a.z, 0.33);
+    } else {
+      let th = a.x * 2.0 * PI + time * 0.05;
+      let rr = 2.05 + (b.x - 0.5) * 0.28 * (0.6 + a.z);
+      p = vec3f(cos(th) * rr, (b.y - 0.5) * 0.12, sin(th) * rr);
+    }
+    let yz = rot(p.yz, 1.15);
+    p = vec3f(p.x, yz);
+    let xy = rot(p.xy, -0.28);
+    p = vec3f(xy, p.z);
+    return vec4f(p, 1.0);
+  }
+  if (i == 2) {
+    let k = floor(a.w * 3.0);
+    let ang = k * 2.0944 + 1.5708;
+    let c = vec3f(cos(ang) * 1.45, sin(ang) * 1.35 - 0.15, 0.0);
+    return vec4f(c + sphereDir(a.x, a.y) * 0.68 * pow(a.z, 0.42), 1.0);
+  }
+  if (i == 3) {
+    let k = floor(a.w * 4.0);
+    let k2 = (k + 1.0) % 4.0;
+    let c = vec3f(cos(k * 1.9 + 0.5) * 1.75, sin(k * 2.4 + 0.3) * 1.5, sin(k * 1.3) * 0.7);
+    let c2 = vec3f(cos(k2 * 1.9 + 0.5) * 1.75, sin(k2 * 2.4 + 0.3) * 1.5, sin(k2 * 1.3) * 0.7);
+    if (b.z < 0.07) {
+      return vec4f(mix(c, c2, b.x) + (a.xyz - 0.5) * 0.04, 0.55);
+    }
+    return vec4f(c + sphereDir(a.x, a.y) * pow(a.z, 1.8) * 0.85, 1.0);
+  }
+  if (i == 4) {
+    let k = floor(a.w * 4.0);
+    let th = a.x * 2.0 * PI + time * (0.06 + k * 0.025) * ((k % 2.0) * 2.0 - 1.0);
+    let rr = 1.0 + k * 0.42 + (b.x - 0.5) * 0.05;
+    var p = vec3f(cos(th) * rr, (b.y - 0.5) * 0.04, sin(th) * rr);
+    let yz = rot(p.yz, 0.5 + k * 0.33);
+    p = vec3f(p.x, yz);
+    let xz = rot(p.xz, k * 0.85);
+    p = vec3f(xz.x, p.y, xz.y);
+    return vec4f(p, 1.0);
+  }
+  if (i == 5) {
+    if (a.w < 0.5) {
+      let k = floor(a.y * 5.0);
+      let tk = (k + 0.5) / 5.0;
+      let c = vec3f(sin(tk * PI * 1.4) * 0.55, (0.5 - tk) * 5.2, 0.0);
+      return vec4f(c + sphereDir(a.z, b.x) * 0.3 * pow(b.y, 0.5), 1.0);
+    }
+    let t = a.x;
+    return vec4f(vec3f(sin(t * PI * 1.4) * 0.55, (0.5 - t) * 5.2, 0.0) + (b - 0.5) * 0.07, 0.6);
+  }
+  if (i == 6) {
+    let y = fract(a.y + time * (0.006 + a.z * 0.01));
+    return vec4f((a.x - 0.5) * 13.0, (y - 0.5) * 8.0, (b.x - 0.5) * 4.0, sin(y * PI) * step(0.6, b.y));
+  }
+  let life = fract(a.x + time * (0.16 + a.w * 0.22));
+  let h = pow(life, 0.85);
+  let rad = (1.0 - h) * 0.9 * pow(a.y, 0.55) + 0.03;
+  let th = a.z * 2.0 * PI;
+  var p = vec3f(cos(th) * rad, h * 3.5 - 1.7, sin(th) * rad);
+  p.x += sin(h * 5.0 - time * 2.2 + b.x * 2.0) * 0.16 * h;
+  return vec4f(p, (1.0 - life) * 1.15);
+}
+
+fn hash(n: u32) -> f32 {
+  var x = n * 747796405u + 2891336453u;
+  x = ((x >> ((x >> 28u) + 4u)) ^ x) * 277803737u;
+  x = (x >> 22u) ^ x;
+  return f32(x) / 4294967295.0;
+}
+
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let i = id.x;
+  if (i >= u32(F.misc.z)) { return; }
+  let a = seeds[i * 2u];
+  let b4 = seeds[i * 2u + 1u];
+  let b = b4.xyz;
+  let time = F.skyTop.w;
+  let dt = F.params.z;
+  let snap = F.params.w;
+  let isFlame = b4.w < ${FLAME};
+
+  // 形の番号から目標点を求める（WebGL2 版の頂点シェーダーと同じ補間）
+  let s = clamp(F.params.x, 0.0, ${LAST_SHAPE}.0);
+  let i0 = i32(floor(s));
+  let i1 = min(i0 + 1, ${LAST_SHAPE});
+  let f = s - floor(s);
+  let st = clamp((f - a.w * 0.3) / 0.7, 0.0, 1.0);
+  var t = st * st * (3.0 - 2.0 * st);
+  if (snap > 0.5) { t = step(0.5, f); }
+  var A = vec4f(0.0);
+  if (t < 1.0) { A = shape(i0, a, b, time); }
+  var B = A;
+  if (t > 0.0) { B = shape(i1, a, b, time); }
+  if (t >= 1.0) { A = B; }
+  var p = mix(A.xyz, B.xyz, t);
+  let alpha = mix(A.w, B.w, t);
+  let transit = sin(t * PI) * (1.0 - snap);
+  p += normalize(p + 1e-3) * transit * (0.35 + b.z * 0.9);
+
+  // 点火: 画面下の一点から燃え広がる
+  var ig = clamp(F.params.y * 1.5 - a.w * 0.5, 0.0, 1.0);
+  ig = ig * ig * (3.0 - 2.0 * ig);
+  p = mix(vec3f(0.0, -2.6, 0.0) + (b - 0.5) * 0.04, p, ig);
+
+  let goal = (F.model * vec4f(p, 1.0)).xyz;
+  let center = F.model[3].xyz;
+  let heat = clamp(1.0 - length(p) / 1.9 + (b.y - 0.5) * 0.5, 0.0, 1.0);
+
+  var P = parts[i];
+  if (snap > 0.5) {
+    // 動きを減らす設定: 形の粒だけを目標点に置く（炎は出さない）
+    P.pos = vec4f(goal, 0.0);
+    P.vel = vec4f(0.0);
+    P.look = vec4f(heat, select(alpha * ig, 0.0, isFlame), select(0.0, 1.0, isFlame), 0.0);
+    parts[i] = P;
+    return;
+  }
+
+  var pos = P.pos.xyz;
+  var vel = P.vel.xyz;
+  let fl = sampleFluid(pos);
+
+  // 格子より細かい揺らぎ（勾配つきノイズ2つの外積で、発散のない流れを作る）
+  let q = pos * 0.9 + vec3f(0.0, -time * 0.6, time * 0.13);
+  var g1: vec3f;
+  var g2: vec3f;
+  _ = snoiseGrad(q, &g1);
+  _ = snoiseGrad(q * 1.7 + vec3f(31.4, 17.3, 7.1), &g2);
+  let curl = cross(g1, g2) * 0.12;
+
+  // ポインタの近くは押しのける
+  let dl = pos.xy - F.pointer.xy;
+  let push = normalize(dl + 1e-4) * F.pointer.z * 10.0 * exp(-dot(dl, dl) * 1.8);
+
+  if (!isFlame) {
+    // 形を保ちつつ、流れに少し引きずられる
+    let acc = (goal - pos) * 22.0 - vel * 7.5 + (fl.xyz - vel) * 1.5 + curl * 0.6 + vec3f(push, 0.0);
+    vel += acc * dt;
+    P.look = vec4f(heat, alpha * ig, 0.0, 0.0);
+    // 熱い粒はいるセルに熱を積む（流体の熱源）
+    let give = heat * alpha * ig;
+    if (give > 0.02 && gInside(pos)) {
+      atomicAdd(&heatAcc[gIdx(vec3i(floor(gCoord(pos) + 0.5)))], i32(give * 256.0));
+    }
+  } else {
+    var life = P.pos.w - dt * (0.4 + (b4.w / ${FLAME}) * 0.8) / F.mood4.x;
+    var born = P.vel.w;
+    if (life <= 0.0 || ig < 0.6 || !gInside(pos)) {
+      // 形の表面で生まれ直す
+      let r = vec3f(hash(i * 3u + u32(time * 977.0)), hash(i * 7u + 13u + u32(time * 613.0)), hash(i * 11u + 5u + u32(time * 331.0)));
+      pos = goal + (r - 0.5) * 0.06;
+      vel = sampleFluid(pos).xyz;
+      life = select(0.0, 1.0, ig >= 0.6);
+      born = alpha * ig;
+    }
+    // 流体の速度に乗る（格子より細かい揺らぎを足して）
+    vel = mix(vel, fl.xyz + curl * 0.5 + vec3f(push, 0.0) * 0.3, 1.0 - exp(-dt * 9.0));
+    // その場所の温度で光る。生まれてすぐ明るくなり、冷えながら消える
+    let T = fl.w;
+    let fade = smoothstep(0.0, 0.25, life) * smoothstep(1.0, 0.92, life);
+    P.look = vec4f(clamp(T, 0.0, 1.0) * mix(0.55, 1.0, life), born * fade * smoothstep(0.02, 0.3, T), 1.0, 0.0);
+    P.pos.w = life;
+    P.vel.w = born;
+  }
+
+  // クリックの火の粉（そのフレームだけ外向きの衝撃）
+  vel += normalize(pos - center + 1e-3) * F.pointer.w * (0.4 + b.x * 2.2) * 6.0;
+  pos += vel * dt;
+  P.pos = vec4f(pos, P.pos.w);
+  P.vel = vec4f(vel, P.vel.w);
+  parts[i] = P;
+}
+`;
+
+const PARTICLE = /* wgsl */ `
+${COMMON}
+@group(0) @binding(1) var<storage, read> seeds: array<vec4f>;
+@group(0) @binding(2) var<storage, read> parts: array<Part>;
+
+struct VOut {
+  @builtin(position) pos: vec4f,
+  @location(0) uv: vec2f,
+  @location(1) col: vec4f,
+}
+
+@vertex
+fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut {
+  var o: VOut;
+  let P = parts[ii];
+  var alpha = P.look.y * F.skyGlow.w * F.look.x * F.mood4.z;
+  if (alpha < 0.0015) {
+    o.pos = vec4f(2.0, 2.0, 2.0, 1.0);
+    return o;
+  }
+  let a = seeds[ii * 2u];
+  let b4 = seeds[ii * 2u + 1u];
+  let corner = vec2f(f32(vi & 1u) * 2.0 - 1.0, f32((vi >> 1u) & 1u) * 2.0 - 1.0);
+  var clip = F.viewProj * vec4f(P.pos.xyz, 1.0);
+  let sizeRand = fract(a.z * 13.37 + b4.y * 7.77 + a.w * 3.11);
+  let isFlame = P.look.z;
+  // 炎の粒は冷えるほど少し広がる（煙のように）
+  let grow = mix(1.0, 1.0 + (1.0 - P.pos.w) * 0.9, isFlame);
+  // 瞬くシーン（蛍火・星雲）では粒を少し大きく、にじむ光にする
+  let size = F.misc.w * F.look.y * (0.35 + pow(sizeRand, 4.0) * 1.9) * grow * (1.0 + F.mood3.w * 0.8) * F.res.z * (10.0 / clip.w);
+  clip = vec4f(clip.xy + corner * size / F.res.xy * clip.w, clip.zw);
+  o.pos = clip;
+  o.uv = corner;
+  var col = heatColor(P.look.x);
+  // 炎の粒は冷え際に暗い赤へ沈む
+  col = mix(col, vec3f(0.32, 0.03, 0.006), isFlame * smoothstep(0.35, 0.0, P.look.x));
+  // シーンによっては冷えた縁が別の色に染まる（菫・蒼・金緑など）
+  col = mix(col, F.mood2.rgb * 1.3, F.mood2.w * smoothstep(0.75, 0.15, P.look.x));
+  // 瞬き（蛍火・星雲）
+  let tw = 0.5 + 0.5 * sin(F.skyTop.w * (2.0 + sizeRand * 5.0) + a.x * 40.0);
+  alpha *= mix(1.0, tw * tw * 1.6, F.mood3.w);
+  o.col = vec4f(col, alpha);
+  return o;
+}
+
+@fragment
+fn fs(in: VOut) -> @location(0) vec4f {
+  let d = length(in.uv) * 0.5;
+  var m = smoothstep(0.5, 0.0, d);
+  m *= m;
+  return vec4f(in.col.rgb * in.col.a * m, 0.0);
+}
+`;
+
+const SKY = /* wgsl */ `
+${COMMON}
+struct VOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f }
+@vertex
+fn vs(@builtin(vertex_index) vi: u32) -> VOut {
+  let p = vec2f(f32((vi << 1u) & 2u) * 2.0 - 1.0, f32(vi & 2u) * 2.0 - 1.0);
+  var o: VOut;
+  o.pos = vec4f(p, 0.0, 1.0);
+  o.uv = p * 0.5 + 0.5;
+  return o;
+}
+@fragment
+fn fs(in: VOut) -> @location(0) vec4f {
+  let uv = in.uv;
+  let aspect = F.res.w;
+  var col = mix(F.skyBottom.rgb, F.skyTop.rgb, smoothstep(0.0, 1.0, uv.y));
+  col += F.skyGlow.rgb * pow(1.0 - uv.y, 3.0) * 0.55;
+  let g = (uv - F.misc.xy) * vec2f(aspect, 1.0);
+  col += F.skyGlow.rgb * 0.32 * exp(-dot(g, g) * 3.2);
+  let q = vec3f(uv * vec2f(aspect, 1.0) * 1.6, F.skyTop.w * 0.02) + vec3f(0.0, F.skyBottom.w * 1.2, 0.0);
+  let n = snoise(q) * 0.6;
+  col += vec3f(0.05, 0.05, 0.11) * smoothstep(0.0, 0.8, n);
+  return vec4f(col, 1.0);
+}
+`;
+
+const STARS_WGSL = /* wgsl */ `
+${COMMON}
+@group(0) @binding(1) var<storage, read> stars: array<vec4f>;
+struct VOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1) a: f32 }
+@vertex
+fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut {
+  let s = stars[ii];
+  var p = s.xyz;
+  let ph = s.w;
+  let y = p.y + F.skyBottom.w * 3.0 * (0.6 + ph * 1.4) + 6.0;
+  p.y = y - 12.0 * floor(y / 12.0) - 6.0;
+  let corner = vec2f(f32(vi & 1u) * 2.0 - 1.0, f32((vi >> 1u) & 1u) * 2.0 - 1.0);
+  var clip = F.viewProj * vec4f(p, 1.0);
+  let size = (0.8 + ph * 1.6) * F.res.z;
+  clip = vec4f(clip.xy + corner * size / F.res.xy * clip.w, clip.zw);
+  var o: VOut;
+  o.pos = clip;
+  o.uv = corner;
+  o.a = (0.45 + 0.55 * sin(F.skyTop.w * (0.6 + ph * 1.8) + ph * 40.0)) * 0.75;
+  return o;
+}
+@fragment
+fn fs(in: VOut) -> @location(0) vec4f {
+  let m = smoothstep(0.5, 0.0, length(in.uv) * 0.5);
+  return vec4f(vec3f(0.85, 0.88, 1.0) * m * in.a, 0.0);
+}
+`;
+
+/* 炎の体: 温度の 3D テクスチャをレイマーチして、黒体のように光らせる（加算） */
+const VOLUME_WGSL = /* wgsl */ `
+${COMMON}
+@group(0) @binding(1) var temp: texture_3d<f32>;
+@group(0) @binding(2) var smp: sampler;
+struct VOut { @builtin(position) pos: vec4f, @location(0) ndc: vec2f }
+@vertex
+fn vs(@builtin(vertex_index) vi: u32) -> VOut {
+  let p = vec2f(f32((vi << 1u) & 2u) * 2.0 - 1.0, f32(vi & 2u) * 2.0 - 1.0);
+  var o: VOut;
+  o.pos = vec4f(p, 0.0, 1.0);
+  o.ndc = p;
+  return o;
+}
+fn emission(T: f32) -> vec3f {
+  // 冷えた縁は暗い赤、熱い芯は白金（明るさは温度の2乗くらいで増える）
+  var col = mix(vec3f(0.32, 0.03, 0.006), heatColor(clamp(T, 0.0, 1.0)), smoothstep(0.05, 0.6, T));
+  col = mix(col, F.mood2.rgb, F.mood2.w * smoothstep(0.7, 0.1, T));
+  return col * T * T;
+}
+@fragment
+fn fs(in: VOut) -> @location(0) vec4f {
+  let tanH = F.grid2.z;
+  let ro = vec3f(0.0, 0.0, F.grid2.w);
+  let rd = normalize(vec3f(in.ndc.x * tanH * F.res.w, in.ndc.y * tanH, -1.0));
+  let bmin = F.grid0.xyz;
+  let bmax = bmin + F.grid1.xyz * F.grid0.w;
+  let t0 = (bmin - ro) / rd;
+  let t1 = (bmax - ro) / rd;
+  let tn = max(max(min(t0.x, t1.x), min(t0.y, t1.y)), min(t0.z, t1.z));
+  let tf = min(min(max(t0.x, t1.x), max(t0.y, t1.y)), max(t0.z, t1.z));
+  if (tf <= max(tn, 0.0)) { return vec4f(0.0); }
+  let steps = 40;
+  let len = (tf - max(tn, 0.0)) / f32(steps);
+  // 画素ごとに出発点をずらして、段の縞を目立たなくする
+  let jitter = fract(sin(dot(in.pos.xy, vec2f(12.9898, 78.233))) * 43758.5453);
+  var t = max(tn, 0.0) + len * jitter;
+  var acc = vec3f(0.0);
+  for (var k = 0; k < steps; k++) {
+    let p = ro + rd * t;
+    let T = textureSampleLevel(temp, smp, (p - bmin) / (bmax - bmin), 0.0).r;
+    acc += emission(T) * len;
+    t += len;
+  }
+  return vec4f(acc * F.look.z * F.mood4.y * F.skyGlow.w, 0.0);
+}
+`;
+
+/* ブルーム（webgl2.ts の GLSL と同じ手順） */
+const POST_VS = /* wgsl */ `
+struct VOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f }
+@vertex
+fn vs(@builtin(vertex_index) vi: u32) -> VOut {
+  let p = vec2f(f32((vi << 1u) & 2u) * 2.0 - 1.0, f32(vi & 2u) * 2.0 - 1.0);
+  var o: VOut;
+  o.pos = vec4f(p, 0.0, 1.0);
+  o.uv = vec2f(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+  return o;
+}
+`;
+
+const BLOOM_WGSL = /* wgsl */ `
+${POST_VS}
+struct Post { texel: vec2f, threshold: f32, radius: f32 }
+@group(0) @binding(0) var src: texture_2d<f32>;
+@group(0) @binding(1) var smp: sampler;
+@group(0) @binding(2) var<uniform> P: Post;
+fn box(uv: vec2f) -> vec3f {
+  let o = P.texel.xyxy * vec4f(-1.0, -1.0, 1.0, 1.0);
+  return 0.25 * (textureSample(src, smp, uv + o.xy).rgb + textureSample(src, smp, uv + o.zy).rgb
+               + textureSample(src, smp, uv + o.xw).rgb + textureSample(src, smp, uv + o.zw).rgb);
+}
+@fragment
+fn prefilter(in: VOut) -> @location(0) vec4f {
+  var c = box(in.uv);
+  let br = max(c.r, max(c.g, c.b));
+  let knee = P.threshold * 0.5;
+  var soft = clamp(br - P.threshold + knee, 0.0, 2.0 * knee);
+  soft = soft * soft / (4.0 * knee + 1e-4);
+  c *= max(soft, br - P.threshold) / max(br, 1e-4);
+  return vec4f(c, 1.0);
+}
+@fragment
+fn down(in: VOut) -> @location(0) vec4f { return vec4f(box(in.uv), 1.0); }
+@fragment
+fn up(in: VOut) -> @location(0) vec4f {
+  let d = P.texel.xyxy * vec4f(1.0, 1.0, -1.0, 0.0) * P.radius;
+  let uv = in.uv;
+  var s = textureSample(src, smp, uv - d.xy).rgb
+        + textureSample(src, smp, uv - d.wy).rgb * 2.0
+        + textureSample(src, smp, uv - d.zy).rgb
+        + textureSample(src, smp, uv + d.zw).rgb * 2.0
+        + textureSample(src, smp, uv).rgb * 4.0
+        + textureSample(src, smp, uv + d.xw).rgb * 2.0
+        + textureSample(src, smp, uv + d.zy).rgb
+        + textureSample(src, smp, uv + d.wy).rgb * 2.0
+        + textureSample(src, smp, uv + d.xy).rgb;
+  return vec4f(s / 16.0, 1.0);
+}
+`;
+
+const COMPOSITE_WGSL = /* wgsl */ `
+${POST_VS}
+@group(0) @binding(0) var scene: texture_2d<f32>;
+@group(0) @binding(1) var bloom: texture_2d<f32>;
+@group(0) @binding(2) var smp: sampler;
+@group(0) @binding(3) var<uniform> strength: vec4f;
+fn toSrgb(x: vec3f) -> vec3f {
+  let c = clamp(x, vec3f(0.0), vec3f(1.0));
+  return select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c < vec3f(0.0031308));
+}
+@fragment
+fn fs(in: VOut) -> @location(0) vec4f {
+  let c = textureSample(scene, smp, in.uv).rgb + textureSample(bloom, smp, in.uv).rgb * strength.x;
+  return vec4f(toSrgb(c), 1.0);
+}
+`;
+
+const HDR: GPUTextureFormat = 'rgba16float';
+const ADD: GPUBlendState = {
+  color: { srcFactor: 'one', dstFactor: 'one', operation: 'add' },
+  alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' },
+};
+
+export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): Promise<StageRenderer | null> {
+  const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
+  if (!adapter) return null;
+  const device = await adapter.requestDevice();
+
+  // シェーダーとパイプラインを先にすべて作り、失敗したら canvas に触れる前に諦める
+  // （一度 webgpu のコンテキストを取った canvas からは webgl2 を取れないため）
+  device.pushErrorScope('validation');
+  const COUNT = small ? 90000 : 240000;
+  const STARS = small ? 500 : 1100;
+  // 粒を増やしたぶん、1粒を小さく・淡くして全体の明るさを WebGL2 版（2万粒）に揃える
+  const density = 22000 / COUNT;
+  const alphaScale = Math.pow(density, 0.5);
+  const sizeScale = Math.pow(density, 0.18);
+  // 熱源の強さを粒の数とセルの大きさで正規化する（スマホ幅でも同じくらい燃えるように）
+  const sourceScale = 0.08 * (240000 / COUNT) * Math.pow(0.14 / gridFor(small).cell, 3);
+  const VOLUME = 0.09;
+  const tanHalf = Math.tan(FOV / 2);
+
+  const module = (code: string) => device.createShaderModule({ code });
+  const simMod = module(SIM);
+  const partMod = module(PARTICLE);
+  const skyMod = module(SKY);
+  const starMod = module(STARS_WGSL);
+  const volMod = module(VOLUME_WGSL);
+  const bloomMod = module(BLOOM_WGSL);
+  const compMod = module(COMPOSITE_WGSL);
+  const format = navigator.gpu.getPreferredCanvasFormat();
+
+  const simPipe = device.createComputePipeline({ layout: 'auto', compute: { module: simMod, entryPoint: 'main' } });
+  const instanced = (mod: GPUShaderModule): GPURenderPipeline =>
+    device.createRenderPipeline({
+      layout: 'auto',
+      vertex: { module: mod, entryPoint: 'vs' },
+      fragment: { module: mod, entryPoint: 'fs', targets: [{ format: HDR, blend: ADD }] },
+      primitive: { topology: 'triangle-strip' },
+    });
+  const partPipe = instanced(partMod);
+  const volPipe = device.createRenderPipeline({
+    layout: 'auto',
+    vertex: { module: volMod, entryPoint: 'vs' },
+    fragment: { module: volMod, entryPoint: 'fs', targets: [{ format: HDR, blend: ADD }] },
+  });
+  const starPipe = instanced(starMod);
+  const skyPipe = device.createRenderPipeline({
+    layout: 'auto',
+    vertex: { module: skyMod, entryPoint: 'vs' },
+    fragment: { module: skyMod, entryPoint: 'fs', targets: [{ format: HDR }] },
+  });
+  const post = (entry: string, blend?: GPUBlendState) =>
+    device.createRenderPipeline({
+      layout: 'auto',
+      vertex: { module: bloomMod, entryPoint: 'vs' },
+      fragment: { module: bloomMod, entryPoint: entry, targets: [{ format: HDR, blend }] },
+    });
+  const prefilterPipe = post('prefilter');
+  const downPipe = post('down');
+  const upPipe = post('up', ADD);
+  const frameBuf = device.createBuffer({ size: U.length * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const grid = gridFor(small);
+  const fluid = createFluid(device, COMMON, frameBuf, grid);
+  const compPipe = device.createRenderPipeline({
+    layout: 'auto',
+    vertex: { module: compMod, entryPoint: 'vs' },
+    fragment: { module: compMod, entryPoint: 'fs', targets: [{ format }] },
+  });
+  const err = await device.popErrorScope();
+  if (err) {
+    console.warn('[stage] WebGPU のパイプライン作成に失敗', err.message);
+    device.destroy();
+    return null;
+  }
+
+  const ctx = canvas.getContext('webgpu');
+  if (!ctx) {
+    device.destroy();
+    return null;
+  }
+  ctx.configure({ device, format, alphaMode: 'opaque' });
+
+  /* バッファ */
+  const frame = new Float32Array(U.length);
+
+  const seeds = new Float32Array(COUNT * 8);
+  for (let i = 0; i < seeds.length; i++) seeds[i] = Math.random();
+  const seedBuf = device.createBuffer({ size: seeds.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+  device.queue.writeBuffer(seedBuf, 0, seeds);
+
+  // 初期状態: 全粒を点火の起点に置き、炎の寿命はばらばらにしておく
+  const parts = new Float32Array(COUNT * 12);
+  for (let i = 0; i < COUNT; i++) {
+    parts[i * 12 + 1] = -2.6;
+    parts[i * 12 + 3] = Math.random();
+  }
+  const partBuf = device.createBuffer({ size: parts.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+  device.queue.writeBuffer(partBuf, 0, parts);
+
+  const starData = new Float32Array(STARS * 4);
+  for (let i = 0; i < STARS; i++) {
+    starData[i * 4] = (Math.random() - 0.5) * 22;
+    starData[i * 4 + 1] = (Math.random() - 0.5) * 12;
+    starData[i * 4 + 2] = -4 - Math.random() * 6;
+    starData[i * 4 + 3] = Math.random();
+  }
+  const starBuf = device.createBuffer({ size: starData.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+  device.queue.writeBuffer(starBuf, 0, starData);
+
+  const group = (pipe: GPUComputePipeline | GPURenderPipeline, entries: GPUBindingResource[]) =>
+    device.createBindGroup({
+      layout: pipe.getBindGroupLayout(0),
+      entries: entries.map((resource, binding) => ({ binding, resource })),
+    });
+  const simGroup = group(simPipe, [
+    { buffer: frameBuf },
+    { buffer: seedBuf },
+    { buffer: partBuf },
+    { buffer: fluid.field },
+    { buffer: fluid.heat },
+  ]);
+  const partGroup = group(partPipe, [{ buffer: frameBuf }, { buffer: seedBuf }, { buffer: partBuf }]);
+  const starGroup = group(starPipe, [{ buffer: frameBuf }, { buffer: starBuf }]);
+  const skyGroup = group(skyPipe, [{ buffer: frameBuf }]);
+
+  /* 描画先（リサイズのたびに作り直す） */
+  const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
+  const volGroup = group(volPipe, [{ buffer: frameBuf }, fluid.temperature.createView(), sampler]);
+  const strengthBuf = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  device.queue.writeBuffer(strengthBuf, 0, new Float32Array([small ? BLOOM.strengthSmall : BLOOM.strength, 0, 0, 0]));
+
+  type Pass = { view: GPUTextureView; group: GPUBindGroup; pipe: GPURenderPipeline; load: GPULoadOp };
+  let scene: GPUTexture | null = null;
+  let mips: GPUTexture[] = [];
+  let postBufs: GPUBuffer[] = [];
+  let passes: Pass[] = [];
+  let compGroup: GPUBindGroup | null = null;
+  let width = 1;
+  let height = 1;
+  let ratio = 1;
+  let drawCount = COUNT;
+  // ポインタの速度（流体をかき混ぜる向き）
+  let lastPointer: [number, number] | null = null;
+  const pointerVel: [number, number] = [0, 0];
+
+  const freeTargets = () => {
+    scene?.destroy();
+    mips.forEach((t) => t.destroy());
+    postBufs.forEach((b) => b.destroy());
+    mips = [];
+    postBufs = [];
+    passes = [];
+  };
+
+  const hdr = (w: number, h: number) =>
+    device.createTexture({
+      size: [w, h],
+      format: HDR,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+    });
+
+  const postPass = (pipe: GPURenderPipeline, src: GPUTexture, dst: GPUTexture, load: GPULoadOp, radius = 0): Pass => {
+    const buf = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    device.queue.writeBuffer(buf, 0, new Float32Array([1 / src.width, 1 / src.height, BLOOM.threshold, radius]));
+    postBufs.push(buf);
+    return { view: dst.createView(), group: group(pipe, [src.createView(), sampler, { buffer: buf }]), pipe, load };
+  };
+
+  const clearBlack: GPUColor = { r: 0, g: 0, b: 0, a: 1 };
+
+  return {
+    kind: 'webgpu',
+    resize(w, h, r) {
+      width = w;
+      height = h;
+      ratio = r;
+      canvas.width = Math.max(1, Math.round(w * r));
+      canvas.height = Math.max(1, Math.round(h * r));
+      freeTargets();
+      scene = hdr(canvas.width, canvas.height);
+      let mw = canvas.width;
+      let mh = canvas.height;
+      for (let i = 0; i < BLOOM.levels; i++) {
+        mw = Math.max(1, mw >> 1);
+        mh = Math.max(1, mh >> 1);
+        mips.push(hdr(mw, mh));
+      }
+      passes.push(postPass(prefilterPipe, scene, mips[0], 'clear'));
+      for (let i = 1; i < mips.length; i++) passes.push(postPass(downPipe, mips[i - 1], mips[i], 'clear'));
+      for (let i = mips.length - 2; i >= 0; i--) passes.push(postPass(upPipe, mips[i + 1], mips[i], 'load', BLOOM.radius));
+      compGroup = group(compPipe, [scene.createView(), mips[0].createView(), sampler, { buffer: strengthBuf }]);
+    },
+    setCount(fraction) {
+      drawCount = Math.max(256, Math.round(COUNT * fraction));
+    },
+    render(f: FrameState) {
+      if (!scene || !compGroup) return;
+      frame.set(f.viewProj, U.viewProj);
+      frame.set(f.model, U.model);
+      frame.set([f.pointer[0], f.pointer[1], f.pointerOn, f.impulse], U.pointer);
+      frame.set([canvas.width, canvas.height, ratio * (height / 900), width / height], U.res);
+      frame.set([...f.skyTop, f.time], U.skyTop);
+      frame.set([...f.skyBottom, f.scroll], U.skyBottom);
+      frame.set([...f.skyGlow, f.opacity], U.skyGlow);
+      frame.set([f.state, f.ignite, f.dt, f.snap ? 1 : 0], U.params);
+      frame.set([f.glowAt[0], f.glowAt[1], drawCount, small ? 3.4 : 2.9], U.misc);
+      frame.set([alphaScale, sizeScale, VOLUME, 0], U.look);
+      frame.set([...FIRE.cold, 0], U.cold);
+      frame.set([...FIRE.warm, 0], U.warm);
+      frame.set([...FIRE.hot, 0], U.hot);
+      if (f.dt > 0) {
+        const [px, py] = f.pointer;
+        if (lastPointer && Math.hypot(px - lastPointer[0], py - lastPointer[1]) < 3) {
+          const k = 1 - Math.exp(-f.dt * 20);
+          for (let c = 0; c < 2; c++) {
+            const v = Math.max(-12, Math.min(12, (f.pointer[c] - lastPointer[c]) / f.dt));
+            pointerVel[c] += (v - pointerVel[c]) * k;
+          }
+        }
+        lastPointer = [px, py];
+      }
+      frame.set([...grid.min, grid.cell], U.grid0);
+      frame.set([...grid.dims, sourceScale], U.grid1);
+      frame.set([pointerVel[0], pointerVel[1], tanHalf, CAMERA_Z], U.grid2);
+      // いまの形の番号に合わせて、隣り合う2つのシーンの性格を補間する
+      const st = Math.min(Math.max(f.state, 0), LAST_SHAPE);
+      const m0 = MOOD_VEC[Math.floor(st)];
+      const m1 = MOOD_VEC[Math.min(Math.floor(st) + 1, LAST_SHAPE)];
+      const mt = st - Math.floor(st);
+      for (let k = 0; k < 20; k++) frame[U.mood0 + k] = m0[k] + (m1[k] - m0[k]) * mt;
+      device.queue.writeBuffer(frameBuf, 0, frame);
+
+      const enc = device.createCommandEncoder();
+
+      const cp = enc.beginComputePass();
+      cp.setPipeline(simPipe);
+      cp.setBindGroup(0, simGroup);
+      cp.dispatchWorkgroups(Math.ceil(drawCount / 256));
+      // 動きを減らす設定では流体を進めない（炎は出さない）
+      if (!f.snap) fluid.encode(cp);
+      cp.end();
+
+      const rp = enc.beginRenderPass({
+        colorAttachments: [{ view: scene.createView(), loadOp: 'clear', storeOp: 'store', clearValue: clearBlack }],
+      });
+      rp.setPipeline(skyPipe);
+      rp.setBindGroup(0, skyGroup);
+      rp.draw(3);
+      rp.setPipeline(starPipe);
+      rp.setBindGroup(0, starGroup);
+      rp.draw(4, STARS);
+      if (!f.snap) {
+        rp.setPipeline(volPipe);
+        rp.setBindGroup(0, volGroup);
+        rp.draw(3);
+      }
+      rp.setPipeline(partPipe);
+      rp.setBindGroup(0, partGroup);
+      rp.draw(4, drawCount);
+      rp.end();
+
+      for (const p of passes) {
+        const pp = enc.beginRenderPass({
+          colorAttachments: [{ view: p.view, loadOp: p.load, storeOp: 'store', clearValue: clearBlack }],
+        });
+        pp.setPipeline(p.pipe);
+        pp.setBindGroup(0, p.group);
+        pp.draw(3);
+        pp.end();
+      }
+
+      const out = enc.beginRenderPass({
+        colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: clearBlack }],
+      });
+      out.setPipeline(compPipe);
+      out.setBindGroup(0, compGroup);
+      out.draw(3);
+      out.end();
+
+      device.queue.submit([enc.finish()]);
+    },
+    destroy() {
+      freeTargets();
+      fluid.destroy();
+      device.destroy();
+    },
+  };
+}
