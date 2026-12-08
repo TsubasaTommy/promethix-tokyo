@@ -495,7 +495,7 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
       lastScrollY = scrollY;
       f.sunrise = damp(f.sunrise, atEnd ? 1 : 0, atEnd ? 0.7 : 2.5, dt);
       // Works（4つの星団）で形が落ち着いたら、星座線を順に引く
-      const onWorks = Math.abs(f.state - SHAPES.clusters) < 0.15;
+      const onWorks = Math.abs(f.state - SHAPES.earth) < 0.15;
       f.constellation = onWorks ? Math.min(1, f.constellation + dt / 2.2) : Math.max(0, f.constellation - dt * 1.5);
     }
     // 空が明るくなったら <html data-dawn>（地平線のすぐ上の小さな文字を濃い色に切り替える。index.astro の .contact__address）

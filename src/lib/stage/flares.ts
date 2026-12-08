@@ -12,6 +12,7 @@
 
 import { clearSource, writeSource, type Vec3 } from './events';
 import { linear } from './scene';
+import { ARC_TIPS, cityPoint } from './geo';
 
 /** 全種類にかける派手さの倍率（熱・半径・勢い） */
 const DRAMA = { heat: 1.35, radius: 1.25, speed: 1.3 };
@@ -77,8 +78,8 @@ export const trioCenter = (k: number): Vec3 => {
   const ang = k * 2.0944 + 1.5708;
   return [Math.cos(ang) * 1.45, Math.sin(ang) * 1.35 - 0.15, 0];
 };
-/** 3 4つの星団: k 番目の星団の中心 */
-export const clusterCenter = (k: number): Vec3 => [Math.cos(k * 1.9 + 0.5) * 1.75, Math.sin(k * 2.4 + 0.3) * 1.5, Math.sin(k * 1.3) * 0.7];
+/** 3 夜の地球: k 番目の「渡す火の弧」の先端（geo.ts） */
+export const clusterCenter = (k: number): Vec3 => ARC_TIPS[k];
 /** 4 4本の軌道: k 番目の軌道の上の点（th は軌道の上の角度） */
 export const orbitPoint = (k: number, th: number): Vec3 => {
   const rr = 1.0 + k * 0.42;
@@ -86,8 +87,8 @@ export const orbitPoint = (k: number, th: number): Vec3 => {
   const [x, z2] = rot(Math.cos(th) * rr, z, k * 0.85);
   return [x, y, z2];
 };
-/** 5 降りる道: 道の上の点（t = 0 が上端、1 が下端） */
-export const pathPoint = (t: number): Vec3 => [Math.sin(t * Math.PI * 1.4) * 0.55, (0.5 - t) * 5.2, 0];
+/** 5 夜の街: 大通りの上の点（t = 0 が奥＝画面の上、1 が手前＝画面の下。geo.ts） */
+export const pathPoint = (t: number): Vec3 => cityPoint(t);
 
 /* ── 強さの包絡線 ── */
 /** すばやく立ち上がり、ゆっくり消える */
