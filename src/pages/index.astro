@@ -2,7 +2,7 @@
 import Base from '../layouts/Base.astro';
 import ChapterTitle from '@/components/ChapterTitle.astro';
 import Ignite from '@/components/Ignite.astro';
-import { SHAPES } from '@/lib/ember-shapes';
+import { SHAPES, WORKS_ARC_COLORS } from '@/lib/ember-shapes';
 import { addressLine, company, companyFullName, milestones, yearsSince } from '@/data/site';
 
 // 「◯年」は起点（src/data/site.ts の milestones）から算出する。ここで出すのは
@@ -354,11 +354,12 @@ const jsonLd = {
   <section id="works" class="section" aria-labelledby="works-title" data-ember={SHAPES.earth}>
     <div class="container chapter">
       <ChapterTitle id="works-title" title="開発実績" en="Works" />
-      <div class="chapter__body chapter__body--wide">
+      <div class="chapter__body">
         <p class="lead" data-reveal="1">自社グループで設計から運用まで手がけた主なシステムです。守秘義務のため、クライアント名・業界は伏せています。</p>
 
         {works.map((w, i) => (
-          <section class="work" aria-labelledby={`works-group-${i}`} data-ember-part={i}>
+          <!-- 見出しの印は、背面の地球の「渡す火の弧」と同じ色（分類ごと） -->
+          <section class="work" aria-labelledby={`works-group-${i}`} data-ember-part={i} style={`--mark: ${WORKS_ARC_COLORS[i]}`}>
             <header class="work__head" data-reveal="1">
               <h3 id={`works-group-${i}`} class="work__title">{w.category}</h3>
               <p class="work__intro">{w.intro}</p>
@@ -682,7 +683,23 @@ const jsonLd = {
     border-bottom: var(--rule-ember);
     margin-bottom: 8px;
   }
-  .work__title { font-size: clamp(1.2rem, 2vw, 1.55rem); line-height: 1.5; }
+  .work__title { position: relative; padding-left: 20px; font-size: clamp(1.2rem, 2vw, 1.55rem); line-height: 1.5; }
+  /* 背面の地球から伸びる、その分類の弧の灯。触れると少し明るくなる */
+  .work__title::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0.62em;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--mark, var(--gold));
+    box-shadow: 0 0 10px var(--mark, var(--gold));
+    opacity: 0.75;
+    transition: opacity 0.4s ease, transform 0.4s var(--ease-out);
+  }
+  .work:hover .work__title::before,
+  .work:focus-within .work__title::before { opacity: 1; transform: scale(1.35); }
   .work__intro { font-size: 0.88rem; line-height: 1.9; color: var(--smoke); }
 
   .work__list {
@@ -690,7 +707,7 @@ const jsonLd = {
     margin: 0;
     padding: 0;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
     gap: 0 clamp(24px, 3vw, 40px);
   }
   .work__item {
@@ -733,8 +750,9 @@ const jsonLd = {
     width: 1px;
   }
   .flow::before { background: rgba(236, 230, 218, 0.16); }
+  /* 導火線は背面の街の大通りの光に見立てる: 奥（上）は白いヘッドライト、手前（下）ほど火の色 */
   .flow::after {
-    background: linear-gradient(var(--gold), var(--ember));
+    background: linear-gradient(#f4f1ff, var(--gold) 45%, var(--ember));
     box-shadow: 0 0 12px var(--ember);
     transform-origin: top;
     transform: scaleY(var(--p));
@@ -750,17 +768,19 @@ const jsonLd = {
     position: absolute;
     left: -41px;
     top: 4px;
-    width: 13px;
-    height: 13px;
-    border-radius: 50%;
+    /* 工程の印は窓の灯。火が届くと灯る */
+    width: 11px;
+    height: 11px;
+    margin: 1px;
+    border-radius: 2px;
     border: 1px solid rgba(236, 230, 218, 0.4);
     background: var(--night);
     transition: background 0.5s ease, border-color 0.5s ease, box-shadow 0.5s ease, transform 0.5s var(--ease-out);
   }
   .flow__step.is-reached { opacity: 1; }
   .flow__step.is-reached::before {
-    background: var(--gold);
-    border-color: var(--gold);
+    background: #ffc778;
+    border-color: #ffc778;
     box-shadow: 0 0 0 5px rgba(255, 138, 61, 0.18), 0 0 18px 2px var(--ember);
     transform: scale(1.1);
   }
