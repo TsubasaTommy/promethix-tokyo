@@ -1,5 +1,5 @@
 /**
- * 形 3「夜の地球」と形 5「夜の街」の寸法の単一ソース。
+ * 形 3「網の地球」と形 5「夜の街」の寸法の単一ソース。
  *
  * TS 側（見せ場 flares.ts・仕掛け gimmicks.ts）はこのファイルの関数をそのまま使い、
  * シェーダー側（webgl2.ts の GLSL・webgpu.ts の WGSL）は GEO_GLSL / GEO_WGSL を shape() の前に埋め込む。
@@ -15,26 +15,21 @@ import { WORKS_ARC_COLORS } from '@/lib/ember-shapes';
 export const EARTH_R = 1.6;
 /** 東京が向く方向（正面よりやや上）。scripts/generate-earth.mjs の FRONT と同じ */
 export const TOKYO_FRONT: Vec3 = norm([0, 0.25, 1]);
-/** 点の表（public/stage/earth.bin）の並びと数。scripts/generate-earth.mjs と同じ */
-export const EARTH_LAND = 2867;
-export const EARTH_LIGHT = 4915;
-export const EARTH_TOKYO = 410;
-export const EARTH_N = EARTH_LAND + EARTH_LIGHT + EARTH_TOKYO;
+/** 表（public/stage/earth-mesh.bin）の並びと数。scripts/generate-earth.mjs と同じ:
+ *  網の頂点 EARTH_V（0 番が東京）→ 網の辺 EARTH_E → 陸の点 EARTH_DOTS */
+export const EARTH_V = 642;
+export const EARTH_E = 1920;
+export const EARTH_N = 8192;
+export const EARTH_DOTS = EARTH_N - EARTH_V - EARTH_E;
+/** 地軸の傾き（画面の奥行き方向の軸まわり） */
+export const EARTH_TILT = 0.32;
 
-/** 弧の先端の向き（東京から外の宇宙へ、斜め上下左右の4方向。実在の都市には置かない） */
-const ARC_DIRS: Vec3[] = [
-  [-1.1, 0.8, 0],
-  [1.1, 0.9, 0],
-  [1.2, -0.7, 0],
-  [-1.0, -0.8, 0],
-];
-/** Works の4分類に対応する「渡す火の弧」の先端 */
-export const ARC_TIPS: Vec3[] = ARC_DIRS.map((d) =>
-  mul(norm([TOKYO_FRONT[0] * 1.6 + d[0], TOKYO_FRONT[1] * 1.6 + d[1], TOKYO_FRONT[2] * 1.6 + d[2]]), EARTH_R * 1.75),
-);
-
-/** 地球のヨーの揺れ（回し続けず、日本を正面に保ったまま ±17° ほど揺らす） */
-export const swayAngle = (time: number): number => 0.3 * Math.sin(time * 0.12);
+/** 地球の自転の角度: 32 秒ごとに、東京を正面に 12.8 秒とどめてから、なめらかに1周する */
+export const spinAngle = (time: number): number => {
+  const f = time / 32 - Math.floor(time / 32);
+  const m = Math.min(1, Math.max(0, (f - 0.4) / 0.6));
+  return Math.PI * 2 * m * m * m * (m * (m * 6 - 15) + 10);
+};
 
 /** y 軸まわりの回転（GLSL / WGSL の rotY と同じ） */
 export const rotY = (v: Vec3, a: number): Vec3 => {
@@ -42,24 +37,50 @@ export const rotY = (v: Vec3, a: number): Vec3 => {
   const s = Math.sin(a);
   return [c * v[0] + s * v[2], v[1], -s * v[0] + c * v[2]];
 };
-
-/** k 番目の弧の上の点。s = 0 が東京（揺れを掛けた位置）、1 が先端（揺れなし） */
-export const arcPoint = (k: number, s: number, sway: number): Vec3 => {
-  const a = mul(rotY(TOKYO_FRONT, sway), EARTH_R);
-  const b = ARC_TIPS[k];
-  // 制御点: 中点から、画面の上で横へふくらませ、少しカメラ側へ出す（地球の前を直線で横切らないように）
-  const c: Vec3 = [
-    (a[0] + b[0]) * 0.5 - (b[1] - a[1]) * 0.35 + TOKYO_FRONT[0] * 0.6,
-    (a[1] + b[1]) * 0.5 + (b[0] - a[0]) * 0.35 + TOKYO_FRONT[1] * 0.6,
-    (a[2] + b[2]) * 0.5 + TOKYO_FRONT[2] * 0.6,
-  ];
-  const u = 1 - s;
-  return [
-    u * u * a[0] + 2 * u * s * c[0] + s * s * b[0],
-    u * u * a[1] + 2 * u * s * c[1] + s * s * b[1],
-    u * u * a[2] + 2 * u * s * c[2] + s * s * b[2],
-  ];
+const rotZ = (v: Vec3, a: number): Vec3 => {
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  return [c * v[0] - s * v[1], s * v[0] + c * v[1], v[2]];
 };
+/** 地球の座標（表の座標）を、その時刻の向きにする（自転してから地軸を傾ける） */
+export const earthRot = (v: Vec3, time: number): Vec3 => rotZ(rotY(v, spinAngle(time)), EARTH_TILT);
+
+/** 東京の地表の位置（形の座標） */
+export const tokyoPoint = (time: number): Vec3 => mul(earthRot(TOKYO_FRONT, time), EARTH_R * 1.01);
+
+/* 東京から伸びる4本の弧。先は東京から見た斜め上下左右の 54〜68° 先の地表（実在の都市には合わせない）。Works の4分類に対応 */
+const TOK_EAST = norm(cross([0, 1, 0], TOKYO_FRONT));
+const TOK_NORTH = cross(TOKYO_FRONT, TOK_EAST);
+const ROUTE_DIRS: [number, number, number][] = [
+  [-1, 0.9, 62],
+  [1, 1, 54],
+  [1.1, -0.7, 68],
+  [-1, -0.8, 58],
+];
+/** 弧の先（地球の座標の単位ベクトル） */
+export const ROUTE_ENDS: Vec3[] = ROUTE_DIRS.map(([e, n, d]) => {
+  const t = norm([TOK_EAST[0] * e + TOK_NORTH[0] * n, TOK_EAST[1] * e + TOK_NORTH[1] * n, TOK_EAST[2] * e + TOK_NORTH[2] * n]);
+  const a = (d * Math.PI) / 180;
+  return norm([
+    TOKYO_FRONT[0] * Math.cos(a) + t[0] * Math.sin(a),
+    TOKYO_FRONT[1] * Math.cos(a) + t[1] * Math.sin(a),
+    TOKYO_FRONT[2] * Math.cos(a) + t[2] * Math.sin(a),
+  ]);
+});
+/** 弧が地表から浮く高さ（半径に対する割合。弧の中ほどで最大） */
+export const ROUTE_LIFT = 0.3;
+
+/** k 番目の弧の上の点（地球の座標）。s = 0 が東京、1 が先。大円に沿って地表から浮く */
+export const routeLocal = (k: number, s: number): Vec3 => {
+  const e = ROUTE_ENDS[k];
+  const om = Math.acos(Math.min(1, dot(TOKYO_FRONT, e)));
+  const a = Math.sin((1 - s) * om) / Math.sin(om);
+  const b = Math.sin(s * om) / Math.sin(om);
+  const r = EARTH_R * (1.005 + ROUTE_LIFT * Math.sin(Math.PI * s));
+  return [(TOKYO_FRONT[0] * a + e[0] * b) * r, (TOKYO_FRONT[1] * a + e[1] * b) * r, (TOKYO_FRONT[2] * a + e[2] * b) * r];
+};
+/** k 番目の弧の上の点（形の座標。その時刻の地球の向き） */
+export const routePoint = (k: number, s: number, time: number): Vec3 => earthRot(routeLocal(k, s), time);
 
 /* ── 街 ── */
 /** 街の平面の傾き（奥 z = -3 が画面の上、手前 z = +3 が画面の下に来る） */
@@ -94,12 +115,13 @@ export const towerTop = (k: number): Vec3 => {
 
 /* ── 色（spec 6.2。sRGB の 16 進。シェーダーにはリニアにして埋め込む） ── */
 export const GEO_COLORS = {
-  rim: '#7a3cff',
-  rimDeep: '#1e2f6b',
-  land: '#1e2f6b',
-  light: '#ffb347',
-  lightHi: '#ffd58a',
-  tokyo: '#fff1cf',
+  air: '#6f8cff',
+  node: '#f4f7ff',
+  line: '#b9c8ff',
+  dot: '#cfdcff',
+  glow: '#ffd58a',
+  scan: '#bff6ff',
+  tokyo: '#ffd58a',
   window: '#ffc778',
   office: '#dfe8ff',
   outline: '#2a2f6e',
@@ -128,28 +150,41 @@ const v3 = (v: Vec3, ctor: string) => `${ctor}(${f(v[0])}, ${f(v[1])}, ${f(v[2])
 export const GEO_WGSL = /* wgsl */ `
 const EARTH_R = ${f(EARTH_R)};
 const TOKYO_FRONT = ${v3(TOKYO_FRONT, 'vec3f')};
-const EARTH_LAND = ${EARTH_LAND}.0;
-const EARTH_LIGHT = ${EARTH_LIGHT}.0;
-const EARTH_TOKYO = ${EARTH_TOKYO}.0;
+const TOK_EAST = ${v3(TOK_EAST, 'vec3f')};
+const TOK_NORTH = ${v3(TOK_NORTH, 'vec3f')};
+const EARTH_V = ${EARTH_V}.0;
+const EARTH_E = ${EARTH_E}.0;
+const EARTH_DOTS = ${EARTH_DOTS}.0;
+const EARTH_TILT = ${f(EARTH_TILT)};
+const ROUTE_LIFT = ${f(ROUTE_LIFT)};
 const CITY_TILT = ${f(CITY_TILT)};
 const CITY_W = ${f(CITY_W)};
 const CITY_D = ${f(CITY_D)};
-fn arcTip(k: i32) -> vec3f {
-  var t = array<vec3f, 4>(${ARC_TIPS.map((t) => v3(t, 'vec3f')).join(', ')});
+fn routeEnd(k: i32) -> vec3f {
+  var t = array<vec3f, 4>(${ROUTE_ENDS.map((t) => v3(t, 'vec3f')).join(', ')});
   return t[clamp(k, 0, 3)];
 }
-fn swayAngle(time: f32) -> f32 { return 0.3 * sin(time * 0.12); }
+fn spinAngle(time: f32) -> f32 {
+  let m = clamp((fract(time / 32.0) - 0.4) / 0.6, 0.0, 1.0);
+  return 2.0 * PI * m * m * m * (m * (m * 6.0 - 15.0) + 10.0);
+}
 fn rotY(v: vec3f, a: f32) -> vec3f {
   let c = cos(a);
   let s = sin(a);
   return vec3f(c * v.x + s * v.z, v.y, -s * v.x + c * v.z);
 }
-fn arcPoint(k: i32, s: f32, sway: f32) -> vec3f {
-  let a = rotY(TOKYO_FRONT, sway) * EARTH_R;
-  let b = arcTip(k);
-  let c = (a + b) * 0.5 + vec3f(-(b.y - a.y), b.x - a.x, 0.0) * 0.35 + TOKYO_FRONT * 0.6;
-  let u = 1.0 - s;
-  return u * u * a + 2.0 * u * s * c + s * s * b;
+fn rotZ(v: vec3f, a: f32) -> vec3f {
+  let c = cos(a);
+  let s = sin(a);
+  return vec3f(c * v.x - s * v.y, s * v.x + c * v.y, v.z);
+}
+fn earthRot(v: vec3f, time: f32) -> vec3f { return rotZ(rotY(v, spinAngle(time)), EARTH_TILT); }
+fn tokyoPoint(time: f32) -> vec3f { return earthRot(TOKYO_FRONT, time) * EARTH_R * 1.01; }
+fn routeLocal(k: i32, s: f32) -> vec3f {
+  let e = routeEnd(k);
+  let om = acos(min(1.0, dot(TOKYO_FRONT, e)));
+  let d = TOKYO_FRONT * (sin((1.0 - s) * om) / sin(om)) + e * (sin(s * om) / sin(om));
+  return d * EARTH_R * (1.005 + ROUTE_LIFT * sin(PI * s));
 }
 fn tilt(x: f32, h: f32, z: f32) -> vec3f {
   let c = cos(CITY_TILT);
@@ -173,28 +208,41 @@ fn towerTop(k: i32) -> vec3f {
 export const GEO_GLSL = /* glsl */ `
 const float EARTH_R = ${f(EARTH_R)};
 const vec3 TOKYO_FRONT = ${v3(TOKYO_FRONT, 'vec3')};
-const float EARTH_LAND = ${EARTH_LAND}.0;
-const float EARTH_LIGHT = ${EARTH_LIGHT}.0;
-const float EARTH_TOKYO = ${EARTH_TOKYO}.0;
+const vec3 TOK_EAST = ${v3(TOK_EAST, 'vec3')};
+const vec3 TOK_NORTH = ${v3(TOK_NORTH, 'vec3')};
+const float EARTH_V = ${EARTH_V}.0;
+const float EARTH_E = ${EARTH_E}.0;
+const float EARTH_DOTS = ${EARTH_DOTS}.0;
+const float EARTH_TILT = ${f(EARTH_TILT)};
+const float ROUTE_LIFT = ${f(ROUTE_LIFT)};
 const float CITY_TILT = ${f(CITY_TILT)};
 const float CITY_W = ${f(CITY_W)};
 const float CITY_D = ${f(CITY_D)};
-vec3 arcTip(int k){
-  ${ARC_TIPS.map((t, i) => `if (k == ${i}) return ${v3(t, 'vec3')};`).join('\n  ')}
-  return ${v3(ARC_TIPS[3], 'vec3')};
+vec3 routeEnd(int k){
+  ${ROUTE_ENDS.map((t, i) => `if (k == ${i}) return ${v3(t, 'vec3')};`).join('\n  ')}
+  return ${v3(ROUTE_ENDS[3], 'vec3')};
 }
-float swayAngle(float time){ return 0.3 * sin(time * 0.12); }
+float spinAngle(float time){
+  float m = clamp((fract(time / 32.0) - 0.4) / 0.6, 0.0, 1.0);
+  return 2.0 * PI * m * m * m * (m * (m * 6.0 - 15.0) + 10.0);
+}
 vec3 rotY(vec3 v, float a){
   float c = cos(a);
   float s = sin(a);
   return vec3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z);
 }
-vec3 arcPoint(int k, float s, float sway){
-  vec3 a = rotY(TOKYO_FRONT, sway) * EARTH_R;
-  vec3 b = arcTip(k);
-  vec3 c = (a + b) * 0.5 + vec3(-(b.y - a.y), b.x - a.x, 0.0) * 0.35 + TOKYO_FRONT * 0.6;
-  float u = 1.0 - s;
-  return u * u * a + 2.0 * u * s * c + s * s * b;
+vec3 rotZ(vec3 v, float a){
+  float c = cos(a);
+  float s = sin(a);
+  return vec3(c * v.x - s * v.y, s * v.x + c * v.y, v.z);
+}
+vec3 earthRot(vec3 v, float time){ return rotZ(rotY(v, spinAngle(time)), EARTH_TILT); }
+vec3 tokyoPoint(float time){ return earthRot(TOKYO_FRONT, time) * EARTH_R * 1.01; }
+vec3 routeLocal(int k, float s){
+  vec3 e = routeEnd(k);
+  float om = acos(min(1.0, dot(TOKYO_FRONT, e)));
+  vec3 d = TOKYO_FRONT * (sin((1.0 - s) * om) / sin(om)) + e * (sin(s * om) / sin(om));
+  return d * EARTH_R * (1.005 + ROUTE_LIFT * sin(PI * s));
 }
 vec3 tilt(float x, float h, float z){
   float c = cos(CITY_TILT);
@@ -216,6 +264,12 @@ vec3 towerTop(int k){
 function mul(a: Vec3, k: number): Vec3 {
   return [a[0] * k, a[1] * k, a[2] * k];
 }
+function dot(a: Vec3, b: Vec3): number {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+function cross(a: Vec3, b: Vec3): Vec3 {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
 function norm(a: Vec3): Vec3 {
   return mul(a, 1 / (Math.hypot(a[0], a[1], a[2]) || 1));
 }
@@ -235,46 +289,88 @@ ${colorConsts((n, v) => `const vec3 ${n} = ${v3(v, 'vec3')};`)}
 float h11(float n){ return fract(sin(n * 12.9898) * 43758.5453); }
 vec3 arcColor(int k){ return k == 0 ? C_ARC0 : (k == 1 ? C_ARC1 : (k == 2 ? C_ARC2 : C_ARC3)); }
 
-// 3 夜の地球: 大気の縁 / 陸 / 街明かりと東京 / 東京から外へ伸びる4本の弧
+// 3 網の地球: 大気の輪 / 網の頂点 / 東京の灯と波紋 / 網の辺 / 陸の点 / 東京から伸びる4本の弧
+// 裏の半球は消さずに淡く残す（網の奥行きが見えるように）。走査線が上から下へ通り、触れた点と線を光らせる
+float facing(vec3 p){ return mix(0.08, 1.0, smoothstep(-0.25, 0.35, p.z / EARTH_R)); }
+float scanAt(vec3 p, float time){
+  float d = (p.y / EARTH_R - (1.25 - fract(time * 0.085) * 2.5)) * 7.0;
+  return exp(-d * d);
+}
 vec4 earthShape(vec4 a, vec3 b, float time){
-  float sway = swayAngle(time);
-  if (a.w < 0.2) {
-    // 大気の縁: カメラから見た輪郭に寄せた殻（粒の少ない WebGL2 版でも丸い輪郭が出るように）
+  if (a.w < 0.05) {
+    // 大気: 輪郭の外の薄い光の輪（画面の平面に置く）
     float th = a.x * 2.0 * PI;
-    float z = (1.0 - pow(a.y, 0.35)) * 0.6;
-    float rr = sqrt(1.0 - z * z);
-    gTint = vec4(mix(C_RIM, C_RIM_DEEP, z / 0.6), 0.9);
-    return vec4(vec3(rr * cos(th), rr * sin(th), z) * EARTH_R * (1.03 + 0.05 * b.x), 0.5 * (1.0 - z));
+    float r = EARTH_R * (1.04 + 0.07 * a.y * a.y);
+    gTint = vec4(C_AIR, 0.9);
+    return vec4(r * cos(th), r * sin(th), 0.0, 0.45 * (1.0 - a.y));
   }
-  if (a.w < 0.9) {
-    bool land = a.w < 0.5;
-    float r = fract(a.x * 7.13 + a.y * 3.71 + b.x * 1.37);
-    float idx = land ? floor(r * EARTH_LAND) : EARTH_LAND + floor(r * (EARTH_LIGHT + EARTH_TOKYO));
-    vec3 d;
+  float r = fract(a.x * 7.13 + a.y * 3.71 + b.x * 1.37);
+  if (a.w < 0.88 && earthReady() < 0.5) {
+    // 表を読み込むまで（読み込めなかったときも）は、回る淡い点の球
+    vec3 p = earthRot(sphereDir(a.x, a.y), time) * EARTH_R;
+    gTint = vec4(C_LINE, 0.9);
+    return vec4(p, 0.3 * facing(p));
+  }
+  if (a.w < 0.1) {
+    // 網の頂点: 陸の上は明るく、海の上は淡く
+    vec4 e = earthAt(floor(r * EARTH_V));
+    vec3 p = earthRot(e.xyz, time) * EARTH_R * 1.002 + (a.xyz - 0.5) * 0.014;
+    float sc = scanAt(p, time);
+    gTint = vec4(mix(C_NODE, C_SCAN, sc), 0.95);
+    return vec4(p, (mix(0.08, 1.0, min(e.w, 1.0)) + 0.8 * sc) * facing(p));
+  }
+  if (a.w < 0.13) {
+    // 東京: 芯の灯と、地表に広がる波紋
+    vec3 q;
     float al;
-    if (earthReady() < 0.5) {
-      // 点の表を読み込むまで（読み込めなかったときも）は淡い球
-      d = sphereDir(a.x, a.y);
-      al = 0.35;
-      gTint = vec4(C_LAND, 0.9);
+    if (b.y < 0.4) {
+      q = TOKYO_FRONT * EARTH_R * 1.01 + (a.xyz - 0.5) * 0.035;
+      al = 1.0;
     } else {
-      vec4 e = earthAt(idx);
-      d = e.xyz;
-      float kind = floor(e.w);
-      float br = fract(e.w);
-      if (kind < 0.5) { al = 0.3 + 0.25 * br; gTint = vec4(C_LAND, 0.95); }
-      else if (kind < 1.5) { al = 0.5 + 0.5 * br; gTint = vec4(mix(C_LIGHT, C_LIGHT_HI, br), 0.9); }
-      else { al = 1.0; gTint = vec4(C_TOKYO, 1.0); }
+      float ph = fract(time * 0.5);
+      float th = a.x * 2.0 * PI;
+      q = TOKYO_FRONT * EARTH_R * 1.01 + (TOK_EAST * cos(th) + TOK_NORTH * sin(th)) * (0.04 + 0.24 * ph);
+      al = 0.8 * (1.0 - ph);
     }
-    d = rotY(d, sway);
-    // 裏の半球は消す（透けた街明かりが加算で正面をにごらせるため）
-    return vec4(d * EARTH_R * (land ? 1.0 : 1.006), al * smoothstep(-0.15, 0.25, d.z));
+    vec3 p = earthRot(q, time);
+    gTint = vec4(C_TOKYO, 1.0);
+    return vec4(p, al * facing(p));
   }
-  // 渡す火の弧: 東京から先端へ、火が流れ続ける
+  if (a.w < 0.53) {
+    // 網の辺: 両端の頂点のあいだを大円に沿って結ぶ。陸どうしの辺ほど明るい
+    vec4 e = earthAt(EARTH_V + floor(r * EARTH_E));
+    vec3 d = normalize(mix(earthAt(e.x).xyz, earthAt(e.y).xyz, b.y));
+    vec3 p = earthRot(d, time) * EARTH_R * 1.002;
+    float sc = scanAt(p, time);
+    gTint = vec4(mix(C_LINE, C_SCAN, sc), 0.95);
+    return vec4(p, (0.035 + 0.25 * e.w + 0.6 * sc) * facing(p));
+  }
+  if (a.w < 0.88) {
+    // 陸の点: 等間隔に並んだ点で大陸を描く。街明かりの強いところだけ金に灯る
+    vec4 e = earthAt(EARTH_V + EARTH_E + floor(r * EARTH_DOTS));
+    vec3 p = earthRot(e.xyz, time) * EARTH_R * 0.996;
+    float sc = scanAt(p, time);
+    gTint = vec4(mix(C_DOT, C_GLOW, e.w), 0.95);
+    return vec4(p, (0.55 + 0.45 * e.w + 0.3 * sc) * facing(p));
+  }
+  // 東京から伸びる4本の弧: 光の粒が東京から先へ駆け、着いた先に波紋が広がる
   int k = int(floor(b.z * 4.0));
-  float s = fract(b.x + time * 0.08);
+  float ph = fract(time * 0.3 + float(k) * 0.27);
+  if (b.y < 0.85) {
+    float s = b.x;
+    vec3 p = earthRot(routeLocal(k, s), time) + (a.xyz - 0.5) * 0.01;
+    float dd = ph - s;
+    float tail = dd >= 0.0 ? exp(-dd * 9.0) : 0.0;
+    gTint = vec4(mix(C_LINE, arcColor(k), min(1.0, 0.25 + tail * 1.5)), 0.95);
+    return vec4(p, (0.16 + 0.95 * tail) * smoothstep(0.0, 0.03, s) * facing(p));
+  }
+  vec3 en = routeEnd(k);
+  vec3 e1 = normalize(cross(en, vec3(0.0, 1.0, 0.0)));
+  vec3 e2 = cross(en, e1);
+  float th = a.x * 2.0 * PI;
+  vec3 p = earthRot(en * EARTH_R * 1.005 + (e1 * cos(th) + e2 * sin(th)) * (0.03 + 0.25 * ph), time);
   gTint = vec4(arcColor(k), 0.95);
-  return vec4(arcPoint(k, s, sway) + (a.xyz - 0.5) * 0.035, 0.65 * smoothstep(0.0, 0.06, s) * (1.0 - 0.4 * s));
+  return vec4(p, 0.9 * (1.0 - ph) * facing(p));
 }
 
 // 5 夜の街: 窓 / ビルの輪郭 / 大通りの車の光 / 5つの塔 / 通りの格子
@@ -347,42 +443,80 @@ ${colorConsts((n, v) => `const ${n} = ${v3(v, 'vec3f')};`)}
 fn h11(n: f32) -> f32 { return fract(sin(n * 12.9898) * 43758.5453); }
 fn arcColor(k: i32) -> vec3f { return select(select(select(C_ARC3, C_ARC2, k == 2), C_ARC1, k == 1), C_ARC0, k == 0); }
 
-// 3 夜の地球（webgl2.ts の GLSL と同じ式。geo.ts の SHAPES_GLSL を参照）
+// 3 網の地球（webgl2.ts の GLSL と同じ式。geo.ts の SHAPES_GLSL を参照）
+fn facing(p: vec3f) -> f32 { return mix(0.08, 1.0, smoothstep(-0.25, 0.35, p.z / EARTH_R)); }
+fn scanAt(p: vec3f, time: f32) -> f32 {
+  let d = (p.y / EARTH_R - (1.25 - fract(time * 0.085) * 2.5)) * 7.0;
+  return exp(-d * d);
+}
 fn earthShape(a: vec4f, b: vec3f, time: f32) -> vec4f {
-  let sway = swayAngle(time);
-  if (a.w < 0.2) {
+  if (a.w < 0.05) {
     let th = a.x * 2.0 * PI;
-    let z = (1.0 - pow(a.y, 0.35)) * 0.6;
-    let rr = sqrt(1.0 - z * z);
-    gTint = vec4f(mix(C_RIM, C_RIM_DEEP, z / 0.6), 0.9);
-    return vec4f(vec3f(rr * cos(th), rr * sin(th), z) * EARTH_R * (1.03 + 0.05 * b.x), 0.5 * (1.0 - z));
+    let r = EARTH_R * (1.04 + 0.07 * a.y * a.y);
+    gTint = vec4f(C_AIR, 0.9);
+    return vec4f(r * cos(th), r * sin(th), 0.0, 0.45 * (1.0 - a.y));
   }
-  if (a.w < 0.9) {
-    let land = a.w < 0.5;
-    let r = fract(a.x * 7.13 + a.y * 3.71 + b.x * 1.37);
-    let idx = select(EARTH_LAND + floor(r * (EARTH_LIGHT + EARTH_TOKYO)), floor(r * EARTH_LAND), land);
-    var d: vec3f;
+  let r = fract(a.x * 7.13 + a.y * 3.71 + b.x * 1.37);
+  if (a.w < 0.88 && earthReady() < 0.5) {
+    let p = earthRot(sphereDir(a.x, a.y), time) * EARTH_R;
+    gTint = vec4f(C_LINE, 0.9);
+    return vec4f(p, 0.3 * facing(p));
+  }
+  if (a.w < 0.1) {
+    let e = earthAt(u32(floor(r * EARTH_V)));
+    let p = earthRot(e.xyz, time) * EARTH_R * 1.002 + (a.xyz - 0.5) * 0.014;
+    let sc = scanAt(p, time);
+    gTint = vec4f(mix(C_NODE, C_SCAN, sc), 0.95);
+    return vec4f(p, (mix(0.08, 1.0, min(e.w, 1.0)) + 0.8 * sc) * facing(p));
+  }
+  if (a.w < 0.13) {
+    var q: vec3f;
     var al: f32;
-    if (earthReady() < 0.5) {
-      d = sphereDir(a.x, a.y);
-      al = 0.35;
-      gTint = vec4f(C_LAND, 0.9);
+    if (b.y < 0.4) {
+      q = TOKYO_FRONT * EARTH_R * 1.01 + (a.xyz - 0.5) * 0.035;
+      al = 1.0;
     } else {
-      let e = earthAt(u32(idx));
-      d = e.xyz;
-      let kind = floor(e.w);
-      let br = fract(e.w);
-      if (kind < 0.5) { al = 0.3 + 0.25 * br; gTint = vec4f(C_LAND, 0.95); }
-      else if (kind < 1.5) { al = 0.5 + 0.5 * br; gTint = vec4f(mix(C_LIGHT, C_LIGHT_HI, br), 0.9); }
-      else { al = 1.0; gTint = vec4f(C_TOKYO, 1.0); }
+      let ph = fract(time * 0.5);
+      let th = a.x * 2.0 * PI;
+      q = TOKYO_FRONT * EARTH_R * 1.01 + (TOK_EAST * cos(th) + TOK_NORTH * sin(th)) * (0.04 + 0.24 * ph);
+      al = 0.8 * (1.0 - ph);
     }
-    d = rotY(d, sway);
-    return vec4f(d * EARTH_R * select(1.006, 1.0, land), al * smoothstep(-0.15, 0.25, d.z));
+    let p = earthRot(q, time);
+    gTint = vec4f(C_TOKYO, 1.0);
+    return vec4f(p, al * facing(p));
+  }
+  if (a.w < 0.53) {
+    let e = earthAt(u32(EARTH_V + floor(r * EARTH_E)));
+    let d = normalize(mix(earthAt(u32(e.x)).xyz, earthAt(u32(e.y)).xyz, b.y));
+    let p = earthRot(d, time) * EARTH_R * 1.002;
+    let sc = scanAt(p, time);
+    gTint = vec4f(mix(C_LINE, C_SCAN, sc), 0.95);
+    return vec4f(p, (0.035 + 0.25 * e.w + 0.6 * sc) * facing(p));
+  }
+  if (a.w < 0.88) {
+    let e = earthAt(u32(EARTH_V + EARTH_E + floor(r * EARTH_DOTS)));
+    let p = earthRot(e.xyz, time) * EARTH_R * 0.996;
+    let sc = scanAt(p, time);
+    gTint = vec4f(mix(C_DOT, C_GLOW, e.w), 0.95);
+    return vec4f(p, (0.55 + 0.45 * e.w + 0.3 * sc) * facing(p));
   }
   let k = i32(floor(b.z * 4.0));
-  let s = fract(b.x + time * 0.08);
+  let ph = fract(time * 0.3 + f32(k) * 0.27);
+  if (b.y < 0.85) {
+    let s = b.x;
+    let p = earthRot(routeLocal(k, s), time) + (a.xyz - 0.5) * 0.01;
+    let dd = ph - s;
+    let tail = select(0.0, exp(-dd * 9.0), dd >= 0.0);
+    gTint = vec4f(mix(C_LINE, arcColor(k), min(1.0, 0.25 + tail * 1.5)), 0.95);
+    return vec4f(p, (0.16 + 0.95 * tail) * smoothstep(0.0, 0.03, s) * facing(p));
+  }
+  let en = routeEnd(k);
+  let e1 = normalize(cross(en, vec3f(0.0, 1.0, 0.0)));
+  let e2 = cross(en, e1);
+  let th = a.x * 2.0 * PI;
+  let p = earthRot(en * EARTH_R * 1.005 + (e1 * cos(th) + e2 * sin(th)) * (0.03 + 0.25 * ph), time);
   gTint = vec4f(arcColor(k), 0.95);
-  return vec4f(arcPoint(k, s, sway) + (a.xyz - 0.5) * 0.035, 0.65 * smoothstep(0.0, 0.06, s) * (1.0 - 0.4 * s));
+  return vec4f(p, 0.9 * (1.0 - ph) * facing(p));
 }
 
 // 5 夜の街（webgl2.ts の GLSL と同じ式）

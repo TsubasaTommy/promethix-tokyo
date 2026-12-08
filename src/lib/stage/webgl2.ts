@@ -75,7 +75,7 @@ in vec3 position;
 in vec4 aSeed;
 uniform mat4 uModel;
 uniform mat4 uViewProj;
-// 形 3 夜の地球の点の表（128 × 64。geo.ts の EARTH_N 個）。読み込むまでは uEarthReady = 0
+// 形 3 網の地球の表（128 × 64。geo.ts の EARTH_N 個）。読み込むまでは uEarthReady = 0
 uniform highp sampler2D uEarth;
 uniform float uEarthReady;
 out float vHeat;
@@ -589,7 +589,7 @@ export function createWebGL2(canvas: HTMLCanvasElement, small: boolean): StageRe
     targets.length = 0;
   };
 
-  /* 形 3 夜の地球の点の表。読み込むまでは 1 × 1 の空のテクスチャを結んでおく（シェーダーは uEarthReady で読まない） */
+  /* 形 3 網の地球の表。読み込むまでは 1 × 1 の空のテクスチャを結んでおく（シェーダーは uEarthReady で読まない） */
   const earthTex = gl.createTexture()!;
   gl.bindTexture(gl.TEXTURE_2D, earthTex);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 1, 1, 0, gl.RGBA, gl.FLOAT, new Float32Array(4));

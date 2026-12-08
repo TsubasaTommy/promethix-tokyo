@@ -12,7 +12,7 @@
  *   - つむじ風       … マウスを左右に素早く振ると、そこで炎が渦を巻く
  * 本文とつながる:
  *   - [data-ember-part] … サービス・実績・技術・工程の各項目。触れている（タッチ端末では画面の中央にある）項目に
- *                         対応する火の部分（3つの火・4つの星団・4本の軌道・5つの灯）が燃え、クリックで弾ける。
+ *                         対応する火の部分（3つの火・地球の4本の弧・4本の軌道・街の5つの塔）が燃え、クリックで弾ける。
  *                         工程は道を伝って火が走ってから灯る
  * そのほか:
  *   - 眠りと目覚め / おかえり / 見出しの点火し直し … 火の核がふわっと燃え直す
@@ -23,7 +23,7 @@
 import { canHover } from '@/lib/env';
 import { clearSource, EV_ENV, EV_STRIDE, USER_SLOTS, writeSource, type Source, type Vec3 } from './events';
 import { clusterCenter, orbitPoint, pathPoint, toWorld, trioCenter } from './flares';
-import { arcPoint, swayAngle, towerTop } from './geo';
+import { routePoint, towerTop } from './geo';
 import { WORKS_ARC_COLORS } from '@/lib/ember-shapes';
 import { linear } from './scene';
 
@@ -106,7 +106,7 @@ export interface GimmickContext {
   toWorld(clientX: number, clientY: number): [number, number];
   /** 日の出の太陽のワールド座標と、昇り具合（0 なら日の出なし） */
   sun: [number, number, number];
-  /** シェーダーと同じ時刻（地球の揺れ swayAngle に使う） */
+  /** シェーダーと同じ時刻（地球の自転 spinAngle に使う） */
   time: number;
 }
 
@@ -480,7 +480,7 @@ export function createGimmicks(cb: GimmickCallbacks) {
       case 2:
         return still(trioCenter(k));
       case 3:
-        return still(clusterCenter(k));
+        return still(clusterCenter(k, ctx.time));
       case 4: {
         // 軌道の上を彗星のように回る
         const th = t * (1.6 - k * 0.15) + k;
@@ -535,7 +535,7 @@ export function createGimmicks(cb: GimmickCallbacks) {
     if (alloc(focusSrc, true) < 0) focusSrc = null;
   };
 
-  /** 項目をクリック: その部分が弾ける。工程は道の上端から火が走ってから灯る */
+  /** 項目をクリック: その部分が弾ける。工程は大通りを奥から火が走ってから、実績は東京から弧を渡ってから灯る */
   const kindlePart = (shape: number, k: number) => {
     const color = partColor(shape, k);
     if (!ctx || Math.abs(ctx.state - shape) > 0.35 || !color) return;
@@ -550,9 +550,9 @@ export function createGimmicks(cb: GimmickCallbacks) {
         if (t < run) {
           const p = t / run;
           if (shape === 3) {
-            // 東京から弧を渡って先端へ（火を渡す）
-            const pos = toWorld(m, arcPoint(k, p, swayAngle(ctx.time)));
-            const ahead = toWorld(m, arcPoint(k, Math.min(1, p + 0.03), swayAngle(ctx.time)));
+            // 東京から弧を渡って先へ（火を渡す）
+            const pos = toWorld(m, routePoint(k, p, ctx.time));
+            const ahead = toWorld(m, routePoint(k, Math.min(1, p + 0.03), ctx.time));
             return { pos, vel: [(ahead[0] - pos[0]) * 25, (ahead[1] - pos[1]) * 25, 0], radius: 0.16, heat: 0.9, env: 1, color, tint: 0.8, spawn: 0.4, flash: 0.3, seg: 0.5 };
           }
           if (shape === 5) {

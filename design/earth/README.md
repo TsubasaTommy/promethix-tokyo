@@ -1,6 +1,6 @@
-# 夜の地球の元データ
+# 網の地球の元データ
 
-背面の火のステージの形 3「夜の地球」（`src/lib/stage/`）が引く点の表 `public/stage/earth.bin` の元画像。
+背面の火のステージの形 3「網の地球」（`src/lib/stage/`）が引く表 `public/stage/earth-mesh.bin` の元画像。
 
 ## 出典
 
@@ -15,7 +15,7 @@ curl -sL -A 'Mozilla/5.0' -o design/earth/earth-at-night-2048.jpg \
 ## 再生成
 
 ```sh
-pnpm gen:earth                          # 画像 → public/stage/earth.bin（続けて検証も走る）
+pnpm gen:earth                          # 画像 → public/stage/earth-mesh.bin（続けて検証も走る）
 node scripts/generate-earth.mjs --check # 検証だけ
 ```
 

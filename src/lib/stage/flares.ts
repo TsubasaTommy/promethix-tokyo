@@ -12,7 +12,7 @@
 
 import { clearSource, writeSource, type Vec3 } from './events';
 import { linear } from './scene';
-import { ARC_TIPS, arcPoint, cityPoint, EARTH_R, rotY, swayAngle, TOKYO_FRONT, towerTop } from './geo';
+import { cityPoint, EARTH_R, routePoint, tokyoPoint, towerTop } from './geo';
 
 /** 全種類にかける派手さの倍率（熱・半径・勢い） */
 const DRAMA = { heat: 1.35, radius: 1.25, speed: 1.3 };
@@ -23,7 +23,7 @@ interface Pose {
   scale: number;
   /** モデル行列（列優先）。形の座標の点をワールドへ移すのに使う */
   model: Float32Array;
-  /** シェーダーと同じ時刻（地球の揺れ swayAngle に使う） */
+  /** シェーダーと同じ時刻（地球の自転 spinAngle に使う） */
   time: number;
 }
 
@@ -82,8 +82,8 @@ export const trioCenter = (k: number): Vec3 => {
   const ang = k * 2.0944 + 1.5708;
   return [Math.cos(ang) * 1.45, Math.sin(ang) * 1.35 - 0.15, 0];
 };
-/** 3 夜の地球: k 番目の「渡す火の弧」の先端（geo.ts） */
-export const clusterCenter = (k: number): Vec3 => ARC_TIPS[k];
+/** 3 網の地球: k 番目の弧の先（geo.ts。地球が回るので時刻で変わる） */
+export const clusterCenter = (k: number, time: number): Vec3 => routePoint(k, 1, time);
 /** 4 4本の軌道: k 番目の軌道の上の点（th は軌道の上の角度） */
 export const orbitPoint = (k: number, th: number): Vec3 => {
   const rr = 1.0 + k * 0.42;
@@ -275,7 +275,7 @@ const FLARES: Flare[][] = [
       },
     },
   ],
-  // 3 夜の地球（菫・桃・金）。熱は控えめにし、派手さは色のついた火の粉の殻で出す（燃える地球に見せない）
+  // 3 網の地球（菫・白・金）。熱はごく控えめにし、派手さは色のついた火の粉の殻で出す（燃える地球に見せない）
   [
     {
       name: '大気に入る流れ星',
@@ -286,7 +286,7 @@ const FLARES: Flare[][] = [
         const a = (0.15 + seed * 0.3) * Math.PI;
         const from: Vec3 = [Math.cos(a) * EARTH_R * 1.9, Math.sin(a) * EARTH_R * 1.9, 0.6];
         const dir = norm([-Math.cos(a) - 0.6, -Math.sin(a) + 0.2, 0]);
-        return { pos: toWorld(model, add(from, dir, p * 3.2)), vel: mul(dir, 12), radius: 0.3 * scale, heat: 1.2, seg: 0.9 };
+        return { pos: toWorld(model, add(from, dir, p * 3.2)), vel: mul(dir, 12), radius: 0.2 * scale, heat: 0.4, seg: 0.9 };
       },
     },
     {
@@ -298,7 +298,7 @@ const FLARES: Flare[][] = [
         // 北極側の縁を、薄い光の幕がゆっくり横切る
         const a = Math.PI * (0.3 + p * 0.4);
         const pos = toWorld(model, [Math.cos(a) * EARTH_R * 1.05, Math.sin(a) * EARTH_R * 1.05, 0.3]);
-        return { pos, vel: [Math.sin(a) * 3, 2, 0], radius: 0.45 * scale, heat: 0.8, lift: 0.6, shell: 0.25 * scale };
+        return { pos, vel: [Math.sin(a) * 3, 2, 0], radius: 0.45 * scale, heat: 0.5, lift: 0.6, shell: 0.25 * scale };
       },
     },
     {
@@ -306,8 +306,7 @@ const FLARES: Flare[][] = [
       duration: 2.6,
       color: '#ffd58a',
       at(p, { model, scale, time }) {
-        const tokyo = mul(rotY(TOKYO_FRONT, swayAngle(time)), EARTH_R);
-        return { pos: toWorld(model, tokyo), radius: 0.3 * scale, heat: 1.1, radial: 5, shell: (0.2 + p * 1.6) * scale };
+        return { pos: toWorld(model, tokyoPoint(time)), radius: 0.18 * scale, heat: 0.45, radial: 2.5, shell: (0.2 + p * 1.2) * scale };
       },
     },
     {
@@ -320,7 +319,7 @@ const FLARES: Flare[][] = [
         const r = EARTH_R * 1.3;
         const pos: Vec3 = [Math.cos(th) * r, Math.sin(th) * r * 0.35, Math.sin(th) * r * 0.9 + 0.2];
         const ahead: Vec3 = [Math.cos(th + 0.05) * r, Math.sin(th + 0.05) * r * 0.35, Math.sin(th + 0.05) * r * 0.9 + 0.2];
-        return { pos: toWorld(model, pos), vel: mul(norm(add(ahead, pos, -1)), 9 * spinSign(seed)), radius: 0.25 * scale, heat: 1.1, seg: 0.5 };
+        return { pos: toWorld(model, pos), vel: mul(norm(add(ahead, pos, -1)), 9 * spinSign(seed)), radius: 0.16 * scale, heat: 0.4, seg: 0.5 };
       },
     },
     {
@@ -332,8 +331,8 @@ const FLARES: Flare[][] = [
         // 東京から弧を渡り、先端で弾ける
         const k = Math.floor(seed * 4);
         const s = Math.min(1, p * 1.6);
-        const pos = toWorld(model, arcPoint(k, s, swayAngle(time)));
-        return { pos, radius: 0.3 * scale, heat: 1.2, radial: s >= 1 ? 6 : 0, shell: s >= 1 ? (p - 0.62) * 3 * scale : 0 };
+        const pos = toWorld(model, routePoint(k, s, time));
+        return { pos, radius: 0.2 * scale, heat: 0.6, radial: s >= 1 ? 3 : 0, shell: s >= 1 ? (p - 0.62) * 3 * scale : 0 };
       },
     },
   ],

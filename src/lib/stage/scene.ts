@@ -148,7 +148,7 @@ export interface StageRenderer {
   resize(width: number, height: number, ratio: number): void;
   /** 描く粒の割合（0〜1） */
   setCount(fraction: number): void;
-  /** 形 3 夜の地球の点の表を渡す（earth.ts の loadEarth() の結果。渡すまでは数式の球で描く） */
+  /** 形 3 網の地球の表を渡す（earth.ts の loadEarth() の結果。渡すまでは数式の球で描く） */
   setEarth(data: Float32Array): void;
   render(f: FrameState): void;
   destroy(): void;
@@ -470,6 +470,9 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
   /* 1枚ぶんの値を進めて描く */
   let igniteFrom = performance.now();
   let scrollSmooth = 0;
+  // 形の y 軸まわりの回転（状態を持つ。回さない形へ移るあいだは、近いほうの1周の切れ目へ少しずつ戻す）
+  let spinY = 0;
+  let spinScroll = 0;
   let lastScrollY = scrollY;
   let scrollVel = 0;
   const draw = (now: number, dt: number) => {
@@ -499,7 +502,7 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
       }
       lastScrollY = scrollY;
       f.sunrise = damp(f.sunrise, atEnd ? 1 : 0, atEnd ? 0.7 : 2.5, dt);
-      // Works（4つの星団）で形が落ち着いたら、星座線を順に引く
+      // Works（網の地球）で形が落ち着いたら、弧の先の星を順に灯す
       const onWorks = Math.abs(f.state - SHAPES.earth) < 0.15;
       f.constellation = onWorks ? Math.min(1, f.constellation + dt / 2.2) : Math.max(0, f.constellation - dt * 1.5);
     }
@@ -520,11 +523,22 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
     // 投げた核のずれ（gimmicks.ts）を足す
     const gx = lerp(L0[0], L1[0], tt) + (gim?.coreOffset[0] ?? 0);
     const gy = lerp(L0[1], L1[1], tt) + (gim?.coreOffset[1] ?? 0);
-    // 回してよい形だけ回す。地球（日本を正面に保つ）・街（大通りを奥から手前へ保つ）・フィナーレ
+    // 回してよい形だけ回す。地球（形の中で自転する。geo.ts の spinAngle）・街（大通りを奥から手前へ保つ）・フィナーレ
     // （夜空に散らばった形が画面の上を巡らないように）では、回転を近いほうの向きへほどいて止める
+    // 角度だけから戻す向きを決めると、半周を越えた瞬間に戻す先が切り替わって跳ねるので、回転は状態として持つ
     const free = lerp(SPIN[k0], SPIN[k1], tt);
-    const spin = still ? 0 : (f.time * 0.07 + scrollSmooth * 2.2) % (Math.PI * 2);
-    const ry = lerp(spin > Math.PI ? Math.PI * 2 : 0, spin, smooth(free));
+    if (still) spinY = 0;
+    else {
+      spinY += (0.07 * dt + 2.2 * (scrollSmooth - spinScroll)) * free;
+      const TAU = Math.PI * 2;
+      spinY -= Math.floor(spinY / TAU) * TAU;
+      if (free < 1) {
+        const goal = spinY > Math.PI ? TAU : 0;
+        spinY += (goal - spinY) * (1 - free) * Math.min(1, dt * 3);
+      }
+    }
+    spinScroll = scrollSmooth;
+    const ry = spinY;
     const rx = Math.sin(f.time * 0.11) * 0.08 * free;
     modelMatrix(gx, gy, rx, ry, lerp(L0[2], L1[2], tt), f.model);
     f.opacity = lerp(L0[3], L1[3], tt);
@@ -662,7 +676,7 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
   document.addEventListener('visibilitychange', onVisibility);
   if (!still) start();
 
-  // 形 3 夜の地球の点の表は描き始めてから取りに行く（取れなければ数式の球のまま）
+  // 形 3 網の地球の表は描き始めてから取りに行く（取れなければ数式の球のまま）
   let alive = true;
   loadEarth().then((data) => {
     if (!alive || !data) return;

@@ -70,8 +70,8 @@ const MOODS: Mood[] = [
   { buoyancy: 1.0, cool: 0.32, vorticity: 3, flicker: 0.4, swirl: 1.7, radial: 0, wind: 0, drag: 0.55, tint: '#ffd23f', tintAmount: 0.5, axis: [-0.113, 0.392, -0.913], twinkle: 0.25, life: 1.5, volume: 0.85 },
   // 2 3つの火: ねじれ合いながら昇る3本の炎（深紅）
   { buoyancy: 3.6, cool: 0.5, vorticity: 7, flicker: 0.75, swirl: 0.7, radial: 0, wind: 0, drag: 0.4, tint: '#ff1f3d', tintAmount: 0.55, axis: [0, 1, 0], twinkle: 0, life: 1, volume: 1 },
-  // 3 夜の地球: 炎ではなく灯。浮力はほぼなく、大気（菫）がかすかに外へにじみ、街明かりが瞬く
-  { buoyancy: 0.05, cool: 0.7, vorticity: 2, flicker: 0.2, swirl: 0, radial: 0.25, wind: 0, drag: 0.8, tint: '#7a3cff', tintAmount: 0.5, axis: [0, 1, 0], twinkle: 0.45, life: 1.2, volume: 0.15 },
+  // 3 網の地球: 炎ではなく光の網。浮力はほぼなく、炎の粒は短く淡い青にして網の線を濁らせない（瞬きも控える）
+  { buoyancy: 0.05, cool: 0.8, vorticity: 2, flicker: 0.2, swirl: 0, radial: 0.1, wind: 0, drag: 0.8, tint: '#6f8cff', tintAmount: 0.6, axis: [0, 1, 0], twinkle: 0.1, life: 0.6, volume: 0.1 },
   // 4 4本の軌道: 中心を周回する炎（青緑）
   { buoyancy: 0.4, cool: 0.3, vorticity: 2.5, flicker: 0.3, swirl: 2.6, radial: 0, wind: 0, drag: 0.5, tint: '#1fd6ff', tintAmount: 0.85, axis: [0, 1, 0.35], twinkle: 0.3, life: 1.8, volume: 0.6 },
   // 5 夜の街: 炎ではなく灯。窓と車の光は粒の色で見せ、炎はほとんど立てない（差し色は紅紫のネオン）
@@ -249,7 +249,7 @@ ${COMMON}
 @group(0) @binding(2) var<storage, read_write> parts: array<Part>;
 @group(0) @binding(3) var<storage, read> fluid: array<vec4f>;
 @group(0) @binding(4) var<storage, read_write> heatAcc: array<atomic<i32>>;
-// 形 3 夜の地球の点の表（geo.ts の EARTH_N 個）。読み込むまでは F.extra.w = 0
+// 形 3 網の地球の表（geo.ts の EARTH_N 個）。読み込むまでは F.extra.w = 0
 @group(0) @binding(5) var<storage, read> earth: array<vec4f>;
 ${GRID_WGSL}
 ${trilinear('sampleFluid', 'fluid')}
@@ -346,7 +346,7 @@ fn finale(a: vec4f, b: vec3f, time: f32) -> vec4f {
   var tallA = array<vec3f, 7>(vec3f(0.55, 0.86, 0.12), vec3f(-0.55, 0.88, 0.09), vec3f(0.00, 0.92, 0.07), vec3f(-0.82, 0.68, 0.07), vec3f(0.82, 0.66, 0.07), vec3f(-0.25, 0.72, 0.05), vec3f(0.25, 0.70, 0.09));
   let gi = i32(g);
   let anchor = select(tallA[gi], wideA[gi], F.res.w > 1.0);
-  // 0 太陽・1 輪・2 三つの火・3 星団・4 軌道・5 道（6 番目以降は星）
+  // 0 太陽・1 輪・2 三つの火・3 地球・4 軌道・5 街（6 番目以降は星）
   let local = baseShape(gi, vec4f(a.xyz, fract(a.w * 14.0)), b, time);
   // フィナーレの小さな形は淡い銀青のまま（地球と街の色は付けない）
   gTint = vec4f(0.0);
@@ -691,14 +691,14 @@ fn fs(in: VOut) -> @location(0) vec4f {
 }
 `;
 
-/* Works の星座線: 形が落ち着いてから、東京から4本の「渡す火の弧」の先端へ1本ずつ光が伸び、着いた先が瞬く（加算） */
+/* Works の灯: 形が落ち着いてから、地球の4本の弧の先に1つずつ星が灯って瞬く（加算。地球と一緒に回り、裏に回ると消える）。
+   線は引かない（弧と網そのものが線なので） */
 const LINES_WGSL = /* wgsl */ `
 ${COMMON}
 ${GEO_WGSL}
 struct VOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1) a: f32, @location(2) kind: f32, @location(3) col: vec3f }
-// 弧の先端（geo.ts の ARC_TIPS。flares.ts の clusterCenter と同じ）と、その色（Works の分類の色）
-fn node(k: u32) -> vec3f { return arcTip(i32(k)); }
-fn hub() -> vec3f { return rotY(TOKYO_FRONT, swayAngle(F.skyTop.w)) * EARTH_R; }
+// 弧の先（geo.ts の routePoint(k, 1, time)。flares.ts の clusterCenter と同じ）と、その色（Works の分類の色）
+fn node(k: u32) -> vec3f { return earthRot(routeLocal(i32(k), 1.0), F.skyTop.w); }
 fn nodeColor(k: u32) -> vec3f {
   var c = array<vec3f, 4>(${WORKS_ARC_COLORS.map((h) => `vec3f(${linear(h).map((v) => v.toFixed(4)).join(', ')})`).join(', ')});
   return c[min(k, 3u)];
@@ -716,26 +716,20 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut 
   let asp = vec2f(1.0 / F.res.w, 1.0);
   let fade = F.skyGlow.w * (1.0 - F.world.w * 0.5);
   if (ii < 4u) {
-    // ii 番目の線: 東京 → 弧 ii の先端。先の線が引き終わってから伸び始める
-    let seg = clamp(prog - f32(ii), 0.0, 1.0);
-    let a = ndc(hub());
-    let b = mix(a, ndc(node(ii)), seg);
-    let along = corner.x * 0.5 + 0.5;
-    let dir = normalize((b - a) / asp + vec2f(1e-5, 0.0));
-    let n = vec2f(-dir.y, dir.x) * asp;
-    o.pos = vec4f(mix(a, b, along) + n * corner.y * px * 1.6, 0.0, 1.0);
-    o.uv = vec2f(along, corner.y);
-    o.a = select(0.0, fade, seg > 0.0);
+    // 線は引かない（画面の外へ捨てる）
+    o.pos = vec4f(2.0, 2.0, 0.0, 1.0);
+    o.uv = corner;
+    o.a = 0.0;
     o.kind = 0.0;
-    o.col = nodeColor(ii);
+    o.col = vec3f(0.0);
   } else {
-    // 星: 線が届いたものから瞬く
+    // 星: 順に灯って瞬く。裏の半球では消す
     let k = ii - 4u;
     let glow = smoothstep(f32(k), f32(k) + 0.3, prog);
     let size = px * 10.0 * (1.0 + 0.25 * sin(F.skyTop.w * 2.0 + f32(k) * 1.7));
     o.pos = vec4f(ndc(node(k)) + corner * size * asp, 0.0, 1.0);
     o.uv = corner;
-    o.a = fade * glow;
+    o.a = fade * glow * smoothstep(-0.1, 0.3, node(k).z / EARTH_R);
     o.kind = 1.0;
     o.col = nodeColor(k);
   }
@@ -1022,7 +1016,7 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
       layout: pipe.getBindGroupLayout(0),
       entries: entries.map((resource, binding) => ({ binding, resource })),
     });
-  // 形 3 夜の地球の点の表。読み込むまではゼロのまま（F.extra.w = 0 でシェーダーは読まない）
+  // 形 3 網の地球の表。読み込むまではゼロのまま（F.extra.w = 0 でシェーダーは読まない）
   const earthBuf = device.createBuffer({ size: EARTH_N * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
   let earthReady = 0;
   const simGroup = group(simPipe, [
