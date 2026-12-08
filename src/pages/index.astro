@@ -880,12 +880,14 @@ const jsonLd = {
   @media (max-width: 520px) { .overview__row { grid-template-columns: minmax(0, 1fr); } }
 
   /* ── Contact ── */
+  /* 一番下までスクロールすると、Contact とフッターがちょうど1画面に収まる（見出しが上で途切れない）。
+     --footer-h は Footer.astro が測って書く。ヘッダーは下へスクロールすると隠れるので、上の余白は小さくてよい */
   .contact {
-    min-height: 100vh;
-    min-height: 100svh;
+    min-height: calc(100vh - var(--footer-h, 0px));
+    min-height: calc(100svh - var(--footer-h, 0px));
     display: flex;
     align-items: center;
-    padding: clamp(120px, 18vh, 220px) 0;
+    padding: clamp(40px, 7vh, 96px) 0;
   }
   .contact__en {
     font-family: var(--font-ui);
@@ -895,8 +897,13 @@ const jsonLd = {
     color: var(--gold);
     margin-bottom: 18px;
   }
+  /* 見出しは幅だけでなく「フッターを除いた画面の高さ」でも縮める（3行 × 行送り 1.16 ≒ 3.6 文字分。
+     --contact-rest は見出し以外（ラベル・リード・ボタン・住所・余白）の高さの目安） */
+  .contact {
+    --contact-rest: 380px;
+  }
   .contact__title {
-    font-size: clamp(2.6rem, 7.4vw, 6.6rem);
+    font-size: clamp(1.9rem, min(7.4vw, (100svh - var(--footer-h, 0px) - var(--contact-rest)) / 3.6), 6.6rem);
     font-weight: 900;
     line-height: 1.16;
     letter-spacing: 0.01em;
@@ -904,14 +911,14 @@ const jsonLd = {
   }
   .contact__line { display: block; }
 
-  .contact__lead { color: var(--ash); opacity: 0.86; margin-bottom: 40px; }
+  .contact__lead { color: var(--ash); opacity: 0.86; margin-bottom: clamp(20px, 4vh, 40px); }
 
   .contact__actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 14px;
-    margin-bottom: 40px;
+    margin-bottom: clamp(20px, 4vh, 40px);
   }
 
   .copy {
@@ -949,6 +956,8 @@ const jsonLd = {
   }
 
   @media (max-width: 560px) {
+    /* ボタンが縦に並ぶぶん、見出し以外が高くなる */
+    .contact { --contact-rest: 440px; }
     .copy {
       flex-direction: column;
       align-items: flex-start;
@@ -966,9 +975,15 @@ const jsonLd = {
     /* 最後まで読むと背面が夜明けの茜色になるので、淡い文字色にせず、夜色の影で縁取って読めるようにする */
     color: var(--smoke);
     text-shadow: 0 0 10px rgba(11, 16, 48, 0.75), 0 0 2px rgba(11, 16, 48, 0.6);
+    transition: color 1.2s var(--ease-out);
     border-top: var(--rule);
     padding-top: 24px;
     max-width: 640px;
+  }
+  /* 夜明けの空（<html data-dawn>。src/lib/stage/scene.ts）では、地平線の光の上なので濃い色の文字にする */
+  :global(html[data-dawn]) .contact__address {
+    color: #2a1428;
+    text-shadow: 0 0 12px rgba(255, 214, 170, 0.55);
   }
 </style>
 

@@ -319,14 +319,15 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
   const anchorEls = Array.from(document.querySelectorAll<HTMLElement>('[data-ember]'));
   let anchors: { top: number; shape: number }[] = [];
   let scrollMax = 1;
+  // フッターは海。地平線（フッターの上端）の高さは毎フレーム、フッターの位置とスクロール量から求める
+  const footer = document.querySelector<HTMLElement>('.site-footer');
+  let footerTop = Infinity;
   const measure = () => {
     anchors = anchorEls
       .map((el) => ({ top: el.getBoundingClientRect().top + scrollY, shape: Number(el.dataset.ember) }))
       .filter((a) => Number.isFinite(a.shape));
     scrollMax = Math.max(1, document.documentElement.scrollHeight - innerHeight);
-    // 日の出はフッターの上端の罫線を地平線にする（最後までスクロールしたとき、フッターは画面の下端に収まる）
-    const footer = document.querySelector<HTMLElement>('.site-footer');
-    f.horizon = footer ? Math.min(0.6, Math.max(0.05, footer.offsetHeight / innerHeight)) : 0.15;
+    footerTop = footer ? footer.getBoundingClientRect().top + scrollY : Infinity;
     requestFrame();
   };
   const resize = () => {
@@ -497,6 +498,10 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
       const onWorks = Math.abs(f.state - SHAPES.clusters) < 0.15;
       f.constellation = onWorks ? Math.min(1, f.constellation + dt / 2.2) : Math.max(0, f.constellation - dt * 1.5);
     }
+    // 空が明るくなったら <html data-dawn>（地平線のすぐ上の小さな文字を濃い色に切り替える。index.astro の .contact__address）
+    const dawn = f.sunrise > 0.45;
+    const html = document.documentElement;
+    if (dawn !== ('dawn' in html.dataset)) html.toggleAttribute('data-dawn', dawn);
     f.dt = dt;
     f.impulse = clicked ? 1 : 0;
     clicked = false;
@@ -516,6 +521,8 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
     f.opacity = lerp(L0[3], L1[3], tt);
 
     skyAt(scrollSmooth, f);
+    // 地平線: 画面に出ているフッターの割合（出ていなければ 0）。日の出の地平線と海の水平線を兼ねる
+    f.horizon = Math.min(0.6, Math.max(0, (innerHeight - (footerTop - scrollY)) / innerHeight));
     f.scroll = scrollSmooth;
     // 火の核の中心を画面座標（0〜1）にして、空の淡い光をその背後に置く
     f.glowAt[0] = (gx / (halfH * aspect)) * 0.5 + 0.5;
@@ -677,6 +684,7 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
       renderer.destroy();
       document.documentElement.classList.remove('has-ember');
       delete document.documentElement.dataset.stage;
+      delete document.documentElement.dataset.dawn;
     },
   };
 }
