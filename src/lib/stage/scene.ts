@@ -21,7 +21,7 @@
  * 負荷の設計:
  *   - 描画解像度は CSS ピクセル等倍が上限（ぼけた光なので見た目は変わらず、塗る画素が DPR² 倍になるだけ）
  *   - フレーム時間の移動平均を見て QUALITY の段階（解像度・粒の割合）を自動で上げ下げする
- *   - 操作中・形の移行中・点火中は 60fps 上限、何もしていないときは 30fps
+ *   - 60fps 上限（放置しても落とさない）
  *   - section の位置はリサイズ時と ResizeObserver でだけ測り、スクロール中はレイアウトを読まない
  *   - prefers-reduced-motion では時間を止め、ループも回さず、変化があったときだけ1枚描く
  */
@@ -45,7 +45,8 @@ const LAYOUT_WIDE: [number, number, number, number][] = [
   [3.05, 0.0, 0.82, 0.58],
   [3.4, 0.0, 1.0, 0.8],
   [0.0, 0.0, 1.0, 0.45],
-  [2.7, -0.35, 1.0, 1.0],
+  // フィナーレ（Contact）は形の座標をワールド座標そのままに使う（中心・倍率 1）
+  [0.0, 0.0, 1.0, 1.0],
 ];
 const LAYOUT_TALL: [number, number, number, number][] = [
   // Hero は見出しより上の空いた場所に置く（index.astro のモバイル Hero で上部を空けてある）
@@ -56,8 +57,7 @@ const LAYOUT_TALL: [number, number, number, number][] = [
   [0.0, 0.2, 0.62, 0.36],
   [1.25, 0.0, 0.8, 0.3],
   [0.0, 0.0, 0.8, 0.32],
-  // Contact は見出しを避けて画面下に置く
-  [0.0, -2.0, 0.62, 0.6],
+  [0.0, 0.0, 1.0, 1.0],
 ];
 
 /** sRGB の16進色をリニアの [r, g, b] にする（描画はリニアで行い、最後に sRGB へ戻す） */
@@ -467,7 +467,7 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
   let scrollSmooth = 0;
   let lastScrollY = scrollY;
   let scrollVel = 0;
-  const draw = (now: number, dt: number): boolean => {
+  const draw = (now: number, dt: number) => {
     const target = stateAt(scrollY + innerHeight * 0.55, anchors);
     const scrollP = clamp01(scrollY / scrollMax);
 
@@ -515,8 +515,11 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
     // 投げた核のずれ（gimmicks.ts）を足す
     const gx = lerp(L0[0], L1[0], tt) + (gim?.coreOffset[0] ?? 0);
     const gy = lerp(L0[1], L1[1], tt) + (gim?.coreOffset[1] ?? 0);
-    const ry = still ? 0 : f.time * 0.07 + scrollSmooth * 2.2;
-    const rx = Math.sin(f.time * 0.11) * 0.08;
+    // フィナーレ（最後の形）では回転をほどいて止める（夜空に散らばった形が画面の上を巡らないように）
+    const fin = Math.max(0, Math.min(1, f.state - (LAST_SHAPE - 1)));
+    const spin = still ? 0 : (f.time * 0.07 + scrollSmooth * 2.2) % (Math.PI * 2);
+    const ry = lerp(spin, spin > Math.PI ? Math.PI * 2 : 0, smooth(fin));
+    const rx = Math.sin(f.time * 0.11) * 0.08 * (1 - fin);
     modelMatrix(gx, gy, rx, ry, lerp(L0[2], L1[2], tt), f.model);
     f.opacity = lerp(L0[3], L1[3], tt);
 
@@ -545,23 +548,15 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
     }
 
     renderer.render(f);
-    return (
-      Math.abs(target - f.state) > 0.002 ||
-      Math.abs(scrollP - scrollSmooth) > 0.0005 ||
-      Math.abs(f.wind) > 0.02 ||
-      (f.sunrise > 0.001 && f.sunrise < 0.999) ||
-      (f.constellation > 0 && f.constellation < 1)
-    );
   };
 
   /* ループ
-     - 操作中・形の移行中・点火中は 60fps 上限、何も起きていないときは 30fps
+     - 操作の有無にかかわらず 60fps 上限（止まって見えないよう、放置しても落とさない）
      - 120Hz の画面でも 60fps を超えて描かない
      - 動きを減らす設定ではループを回さず、変化があったときに1枚だけ描く */
   let raf = 0;
   let last = performance.now();
   let lastDraw = 0;
-  let settling = true;
   let frameEma = 16.7;
   let slowSince = 0;
   let fastSince = 0;
@@ -594,16 +589,14 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
 
   const frame = (now: number) => {
     raf = requestAnimationFrame(frame);
-    const busy = settling || (f.ignite < 1 && !out) || f.burst > 0.01 || f.pointerOn > 0.01 || now - lastInput < 2000 || !!gim?.busy;
-    // 眠っている（熾火の）ときは 20fps まで落とす
-    if (now - lastDraw < (busy ? 15 : f.sleep > 0.9 ? 48 : 32)) return;
+    if (now - lastDraw < 15) return;
     const interval = now - lastDraw;
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     lastDraw = now;
-    settling = draw(now, dt);
-    // 品質の判定は 60fps を狙っているときだけ（30fps に落としている間の間隔は数えない）
-    if (busy && interval < 100) adaptQuality(now, interval);
+    draw(now, dt);
+    // タブから戻った直後などの長い間隔は品質の判定に数えない
+    if (interval < 100) adaptQuality(now, interval);
   };
 
   // 動きを減らす設定用: 次のフレームで1回だけ描く

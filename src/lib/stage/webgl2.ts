@@ -7,7 +7,7 @@
  * 共通の状態（スクロール・配置・入力・品質）は scene.ts が持つ。
  */
 
-import { FIRE, LAST_SHAPE, SUN, type FrameState, type StageRenderer } from './scene';
+import { CAMERA_Z, FIRE, FOV, LAST_SHAPE, SUN, type FrameState, type StageRenderer } from './scene';
 
 const NOISE = /* glsl */ `
 // Ashima Arts / Stefan Gustavson の 3D simplex noise（MIT）
@@ -69,6 +69,7 @@ uniform vec3 uPointer;
 uniform float uPointerOn;
 uniform float uRise;
 uniform float uHorizon;
+uniform float uAspect;
 in vec3 position;
 in vec4 aSeed;
 uniform mat4 uModel;
@@ -89,7 +90,7 @@ mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
 
 // a: 1つ目の乱数（aSeed） / b: 2つ目の乱数（position に入れてある）。いずれも 0〜1
 // 戻り値の w は不透明度（コロナや火の粉が外へ抜けるにつれて消える）
-vec4 shape(int i, vec4 a, vec3 b){
+vec4 baseShape(int i, vec4 a, vec3 b){
   if (i == 0) {
     // 燃える球体。中心ほど密な塊 + 18% はコロナとして外へ噴き出し続ける
     vec3 d = sphereDir(a.x, a.y);
@@ -169,6 +170,31 @@ vec4 shape(int i, vec4 a, vec3 b){
   return vec4(p, (1.0 - life) * 1.15);
 }
 
+// 7 フィナーレ（webgpu.ts の finale() と同じ式）
+vec4 finale(vec4 a, vec3 b){
+  float hh = ${(Math.tan(FOV / 2) * CAMERA_Z).toFixed(4)};
+  float hw = hh * uAspect;
+  float g = floor(a.w * 14.0);
+  if (g >= 6.0) {
+    float tw = pow(0.5 + 0.5 * sin(uTime * (0.8 + b.x * 3.0) + b.y * 40.0), 10.0);
+    return vec4((a.x - 0.5) * 2.1 * hw, (a.y - 0.5) * 2.1 * hh, (a.z - 0.5) * 2.0, (0.12 + tw * 1.3) * (1.0 - uRise) * (uAspect > 1.0 ? 1.0 : 0.4));
+  }
+  vec3 wideA[7] = vec3[7](vec3(0.80, 0.60, 0.26), vec3(0.47, 0.80, 0.20), vec3(0.87, 0.15, 0.16), vec3(0.60, 0.25, 0.16), vec3(0.42, 0.33, 0.17), vec3(0.78, -0.12, 0.13), vec3(0.55, -0.30, 0.20));
+  vec3 tallA[7] = vec3[7](vec3(0.55, 0.86, 0.12), vec3(-0.55, 0.88, 0.09), vec3(0.00, 0.92, 0.07), vec3(-0.82, 0.68, 0.07), vec3(0.82, 0.66, 0.07), vec3(-0.25, 0.72, 0.05), vec3(0.25, 0.70, 0.09));
+  int gi = int(g);
+  vec3 anchor = uAspect > 1.0 ? wideA[gi] : tallA[gi];
+  vec4 local = baseShape(gi, vec4(a.xyz, fract(a.w * 14.0)), b);
+  vec2 xz = rot(uTime * 0.25 + g * 0.9) * local.xz;
+  float per = 8.0 + fract(sin(g * 12.9898) * 43758.5453) * 7.0;
+  float ph = fract(uTime / per + fract(g * 0.618));
+  float vis = smoothstep(0.0, 0.2, ph) * (1.0 - smoothstep(0.35, 0.55, ph));
+  vec3 p = vec3(anchor.x * hw, anchor.y * hh, 0.0) + vec3(xz.x, local.y, xz.y) * anchor.z;
+  return vec4(p, local.w * 0.15 * vis * (1.0 - uRise * 0.4));
+}
+vec4 shape(int i, vec4 a, vec3 b){
+  return i == 7 ? finale(a, b) : baseShape(i, a, b);
+}
+
 void main(){
   vec4 a = aSeed;
   vec3 b = position;
@@ -235,7 +261,9 @@ void main(){
   float sy = gl_Position.y / gl_Position.w * 0.5 + 0.5;
   gl_PointSize *= mix(1.0, smoothstep(uHorizon - 0.012, uHorizon + 0.004, sy), step(0.001, uHorizon));
 
-  vHeat = clamp(1.0 - length(p) / 1.9 + (b.y - 0.5) * 0.5, 0.0, 1.0);
+  // フィナーレの粒は中心から遠いので、熱さ（色）は粒ごとの乱数にする
+  float fin = i0 == 7 ? 1.0 : (i1 == 7 ? t : 0.0);
+  vHeat = mix(clamp(1.0 - length(p) / 1.9 + (b.y - 0.5) * 0.5, 0.0, 1.0), 0.25 + 0.75 * b.y, fin);
 }
 `;
 
@@ -479,7 +507,7 @@ export function createWebGL2(canvas: HTMLCanvasElement, small: boolean): StageRe
   let ember: Program, sky: Program, star: Program, prefilter: Program, down: Program, up: Program, composite: Program;
   try {
     ember = compile(EMBER_VERT, EMBER_FRAG, [
-      'uTime', 'uState', 'uIgnite', 'uBurst', 'uPixel', 'uSize', 'uSnap', 'uOpacity', 'uPointer', 'uPointerOn', 'uRise', 'uHorizon',
+      'uTime', 'uState', 'uIgnite', 'uBurst', 'uPixel', 'uSize', 'uSnap', 'uOpacity', 'uPointer', 'uPointerOn', 'uRise', 'uHorizon', 'uAspect',
       'uModel', 'uViewProj', 'uCold', 'uWarm', 'uHot',
     ]);
     sky = compile(SKY_VERT, SKY_FRAG, ['uTop', 'uBottom', 'uGlow', 'uGlowAt', 'uAspect', 'uTime', 'uScroll', 'uRise', 'uHorizon']);
@@ -648,6 +676,7 @@ export function createWebGL2(canvas: HTMLCanvasElement, small: boolean): StageRe
       gl.uniform1f(u.uOpacity, f.opacity);
       gl.uniform1f(u.uRise, f.sunrise);
       gl.uniform1f(u.uHorizon, f.horizon);
+      gl.uniform1f(u.uAspect, width / height);
       gl.uniform3f(u.uPointer, f.pointer[0], f.pointer[1], 0);
       gl.uniform1f(u.uPointerOn, f.pointerOn);
       gl.uniformMatrix4fv(u.uModel, false, f.model);

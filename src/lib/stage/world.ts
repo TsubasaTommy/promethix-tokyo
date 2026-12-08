@@ -7,12 +7,13 @@
  *   - 海の粒   … フッター（地平線より下）を海にする。奥から手前へ寄せる波（向きの違う3つのうねり）の水面に粒を並べ、
  *                ポインタの航跡は高さの場（波動方程式）で広げる。夜は火の核の光、朝は太陽の光の道がきらめく
  *   - 太陽の粒 … 日の出の太陽の円盤・光条・光環。地平線（海）から昇る
+ *   - フィナーレ … 最後の形（Contact）で、流れ星と、これまでのシーンの色の花火が夜空にときどき上がる。星も強く瞬く
  *
  * どれも HDR のシーンに加算で描く（ブルームがかかる）。
  * 地平線の高さは scene.ts の FrameState.horizon（画面に出ているフッターの割合。出ていなければ 0）。
  */
 
-import { CAMERA_Z, FOV, SUN, type FrameState } from './scene';
+import { CAMERA_Z, FOV, LAST_SHAPE, linear, SUN, type FrameState } from './scene';
 
 /* 世界の uniform（WGSL の struct World と一致させる。単位は float） */
 const W = {
@@ -20,8 +21,9 @@ const W = {
   ptr: 4, //    ポインタの x, y（CSS ピクセル）, 画面上にあるか, 速さ（px/秒）
   sea: 8, //    地平線の高さ, 日の出, 太陽の x, y（画面の割合）
   step: 12, //  dt, 動きを減らすか, 火の核の x, y（画面の割合）
-  counts: 16, // 空の粒の数, 海の格子の横, 縦, -
-  length: 20,
+  counts: 16, // 空の粒の数, 海の格子の横, 縦, フィナーレ 0〜1
+  drop: 20, //   海に落ちたものの波紋: u, v（海の座標）, 強さ, -
+  length: 24,
 };
 
 const WORLD_WGSL = /* wgsl */ `
@@ -31,6 +33,7 @@ struct World {
   sea: vec4f,
   step: vec4f,
   counts: vec4f,
+  drop: vec4f,
 }
 @group(0) @binding(1) var<uniform> W: World;
 
@@ -120,7 +123,7 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut 
   if (kind < 0.5) {
     col = vec3f(0.78, 0.84, 1.0);
     size = 0.7 + s.vel.w * 1.0;
-    a = 0.22 * tw * (1.0 - rise * 0.85);
+    a = 0.22 * tw * (1.0 - rise * 0.85) * (1.0 + W.counts.w * 0.8 * (1.0 - rise));
   } else if (kind < 1.5) {
     // 星雲: 菫と藍、ところどころ紅。日の出では下から照らされた朝焼けの雲になる
     let night = mix(vec3f(0.24, 0.16, 0.7), vec3f(0.62, 0.2, 0.5), fract(s.vel.z * 7.3));
@@ -131,7 +134,7 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut 
   } else {
     col = vec3f(1.0, 0.94, 0.84);
     size = 1.8 + s.vel.w * 1.6;
-    a = 0.85 * tw * tw * (1.0 - rise * 0.9);
+    a = 0.85 * tw * tw * (1.0 - rise * 0.9) * (1.0 + W.counts.w * 1.2 * (1.0 - rise));
   }
   a *= aboveSea(q.y) * F.skyGlow.w;
   if (a < 0.002) {
@@ -222,6 +225,93 @@ fn fs(in: VOut) -> @location(0) vec4f {
 }
 `;
 
+/* ── フィナーレ: 流れ星と花火（状態を持たない。乱数と時刻から位置を出す） ── */
+const METEORS = 6;
+const TRAIL = 240;
+const BURSTS = 5;
+const BLOOM_N = 800;
+/** 花火の色: これまでのシーンの縁の色（webgpu.ts の MOODS の tint と同じ並び） */
+const PALETTE = ['#ff8a3d', '#ffd23f', '#ff1f3d', '#7a3cff', '#1fd6ff', '#ff3fb4', '#b6ff5c', '#e6ebff'].map(linear);
+const FINALE_DRAW = (common: string) => /* wgsl */ `
+${common}
+${WORLD_WGSL}
+struct VOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1) col: vec4f }
+fn palette(k: u32) -> vec3f {
+  var p = array<vec3f, 8>(${PALETTE.map((c) => `vec3f(${c.map((v) => v.toFixed(4)).join(', ')})`).join(', ')});
+  return p[k % 8u];
+}
+@vertex
+fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut {
+  var o: VOut;
+  o.pos = vec4f(2.0, 2.0, 2.0, 1.0);
+  let fin = W.counts.w;
+  let t = W.view.w;
+  let aspect = W.view.x / W.view.y;
+  let wide = aspect > 1.0;
+  var q: vec2f;
+  var col: vec3f;
+  var a: f32;
+  var size: f32;
+  let meteorN = ${METEORS * TRAIL}u;
+  if (ii < meteorN) {
+    // 流れ星: 右上の空から左下へ。頭は白金、尾は散りながら消える
+    let m = ii / ${TRAIL}u;
+    let j = f32(ii % ${TRAIL}u) / ${TRAIL}.0;
+    let period = 3.2 + hash1(m * 31u + 7u) * 3.5;
+    let ph = t / period + hash1(m * 17u + 3u);
+    let cyc = u32(floor(ph));
+    let tau = fract(ph) * period;
+    if (tau > 0.95) { return o; }
+    let seed = m * 977u + cyc * 131u;
+    let x0 = select(0.05 + hash1(seed) * 0.9, 0.62 + hash1(seed) * 0.45, wide);
+    // 縦長の画面は本文が全幅なので、上端の帯の中だけを短く流れる
+    let y0 = select(0.88, 0.72, wide) + hash1(seed + 1u) * select(0.1, 0.26, wide);
+    let ang = 3.9 + hash1(seed + 2u) * 0.35;
+    let dir = vec2f(cos(ang) / aspect, sin(ang));
+    let head = vec2f(x0, y0) + dir * tau * select(0.18, 0.6, wide);
+    let side = vec2f(-dir.y, dir.x) * (hash1(ii * 7u) - 0.5) * 0.012 * j;
+    q = head - dir * j * 0.2 + side;
+    let k = 1.0 - j;
+    col = mix(vec3f(1.0, 0.62, 0.32), vec3f(1.0, 0.95, 0.85), k * k);
+    a = k * k * smoothstep(0.0, 0.1, tau) * smoothstep(0.95, 0.6, tau) * 1.4;
+    size = 1.2 + k * 2.2;
+  } else {
+    // 花火: これまでのシーンの色の輪が開き、少し垂れて瞬きながら消える
+    let id = ii - meteorN;
+    let bi = id / ${BLOOM_N}u;
+    let period = 4.0 + hash1(bi * 53u + 11u) * 3.0;
+    let ph = t / period + hash1(bi * 29u + 5u);
+    let cyc = u32(floor(ph));
+    let tau = fract(ph) * period;
+    if (tau > 2.4) { return o; }
+    let seed = bi * 613u + cyc * 97u;
+    let c = select(vec2f(0.1 + hash1(seed) * 0.8, 0.7 + hash1(seed + 1u) * 0.24), vec2f(0.64 + hash1(seed) * 0.3, 0.5 + hash1(seed + 1u) * 0.42), wide);
+    let th = hash1(id * 3u + 1u) * 6.2832;
+    let shell = select(1.0, 0.55, hash1(id * 5u + 2u) < 0.3);
+    let r = (1.0 - exp(-tau * 3.2)) * 0.11 * shell * (0.9 + hash1(id * 11u) * 0.2);
+    q = c + vec2f(cos(th) / aspect, sin(th)) * r - vec2f(0.0, 0.025 * tau * tau);
+    col = mix(palette(seed + 3u), vec3f(1.0, 0.95, 0.85), exp(-tau * 4.0));
+    let twinkle = select(1.0, step(0.5, fract(t * 9.0 + hash1(id) * 7.0)), tau > 1.4);
+    a = pow(1.0 - tau / 2.4, 1.5) * twinkle * 1.6;
+    size = 1.9;
+  }
+  // 日の出の空は前のまま見せるので、流れ星と花火は夜明けとともに止める
+  a *= fin * (1.0 - W.sea.y) * aboveSea(q.y) * F.skyGlow.w;
+  if (a < 0.003) { return o; }
+  let corner = vec2f(f32(vi & 1u) * 2.0 - 1.0, f32((vi >> 1u) & 1u) * 2.0 - 1.0);
+  o.pos = vec4f(uvClip(q).xy + pxOffset(corner, size), 0.0, 1.0);
+  o.uv = corner;
+  o.col = vec4f(col * 1.4, a);
+  return o;
+}
+@fragment
+fn fs(in: VOut) -> @location(0) vec4f {
+  var m = smoothstep(1.0, 0.0, length(in.uv));
+  m *= m;
+  return vec4f(in.col.rgb * in.col.a * m, 0.0);
+}
+`;
+
 /* ── 海 ── */
 const SEA_COMMON = /* wgsl */ `
 // 海の座標 (u, v): u は横 0〜1、v は地平線 0 から手前 1。手前ほど行の間隔が広い（遠近）
@@ -252,6 +342,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let lap = src[seaIdx(x - 1, y)].x + src[seaIdx(x + 1, y)].x + src[seaIdx(x, y - 1)].x + src[seaIdx(x, y + 1)].x - 4.0 * c.x;
   var vel = (c.y + lap * 0.22) * 0.988;
   let cell = vec2f((f32(x) + 0.5) / f32(nx), (f32(y) + 0.5) / f32(ny));
+  // 海に落ちたもの（魚・イルカ・クジラ。seaside.ts）の波紋
+  let dd = (cell - W.drop.xy) * vec2f(f32(nx), f32(ny));
+  vel -= W.drop.z * exp(-dot(dd, dd) / 5.0);
   // ポインタの航跡（海の上にあるときだけ）
   let pu = vec2f(W.ptr.x / W.view.x, 1.0 - W.ptr.y / W.view.y);
   if (W.sea.x > 0.001 && pu.y < W.sea.x && W.ptr.z > 0.5) {
@@ -406,6 +499,7 @@ export function createWorld(o: WorldOptions) {
   const sunDraw = quads(SUN_DRAW(common));
   const seaSim = compute(SEA_SIM(common));
   const seaDraw = quads(SEA_DRAW(common));
+  const finaleDraw = quads(FINALE_DRAW(common));
 
   const uniform = new Float32Array(W.length);
   const worldBuf = device.createBuffer({ size: W.length * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -443,6 +537,7 @@ export function createWorld(o: WorldOptions) {
   const skySimG = group(skySim, [frameBuf, worldBuf, skyBuf]);
   const skyDrawG = group(skyDraw, [frameBuf, worldBuf, skyBuf]);
   const sunDrawG = group(sunDraw, [frameBuf, worldBuf]);
+  const finaleDrawG = group(finaleDraw, [frameBuf, worldBuf]);
   const seaSimAB = group(seaSim, [frameBuf, worldBuf, seaA, seaB]);
   const seaSimBA = group(seaSim, [frameBuf, worldBuf, seaB, seaA]);
   const seaDrawA = group(seaDraw, [frameBuf, worldBuf, seaA, seaPerBuf]);
@@ -450,6 +545,8 @@ export function createWorld(o: WorldOptions) {
   const halfH = Math.tan(FOV / 2) * CAMERA_Z;
   let lastPx: [number, number] | null = null;
   let ptrSpeed = 0;
+  let fin = 0;
+  const drops: [number, number, number][] = [];
 
   return {
     /** 毎フレームの値を書く */
@@ -466,8 +563,19 @@ export function createWorld(o: WorldOptions) {
       uniform.set([px, py, f.pointerOn > 0.3 ? 1 : 0, ptrSpeed], W.ptr);
       uniform.set([f.horizon, f.sunrise, SUN.x, f.horizon - SUN.below + f.sunrise * SUN.climb], W.sea);
       uniform.set([f.dt, f.snap ? 1 : 0, f.glowAt[0], f.glowAt[1]], W.step);
-      uniform.set([SKY_N, SEA_X, SEA_Y, 0], W.counts);
+      // フィナーレ: 最後の形に近づくほど強く
+      fin = Math.max(0, Math.min(1, (f.state - (LAST_SHAPE - 0.6)) / 0.6));
+      uniform.set([SKY_N, SEA_X, SEA_Y, fin], W.counts);
+      // 波紋は 1 フレームに 1 つ（溜まっていれば次のフレームへ）
+      const d = drops.shift();
+      if (d && f.horizon > 0.002) {
+        uniform.set([d[0], Math.pow(Math.max(0, Math.min(1, 1 - d[1] / f.horizon)), 1 / 1.7), d[2], 0], W.drop);
+      } else uniform.set([0, 0, 0, 0], W.drop);
       device.queue.writeBuffer(worldBuf, 0, uniform);
+    },
+    /** 海に波紋を立てる（x, y は画面の割合。左下が 0,0）。次のフレームの海に反映する */
+    splash(x: number, y: number, strength: number) {
+      if (drops.length < 8) drops.push([x, y, strength]);
     },
     /** 粒のシミュレーション（compute）。動きを減らす設定では進めない */
     compute(cp: GPUComputePassEncoder, f: FrameState) {
@@ -493,6 +601,12 @@ export function createWorld(o: WorldOptions) {
         rp.setPipeline(sunDraw);
         rp.setBindGroup(0, sunDrawG);
         rp.draw(4, SUN_N);
+      }
+      // 動きを減らす設定では、流れ星や花火は止まった絵になるので出さない
+      if (fin > 0.01 && !f.snap) {
+        rp.setPipeline(finaleDraw);
+        rp.setBindGroup(0, finaleDrawG);
+        rp.draw(4, METEORS * TRAIL + BURSTS * BLOOM_N);
       }
     },
     /** 海（炎より手前） */
