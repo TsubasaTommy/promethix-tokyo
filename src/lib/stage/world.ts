@@ -330,6 +330,19 @@ ${WORLD_WGSL}
 ${SEA_COMMON}
 @group(0) @binding(2) var<storage, read> src: array<vec2f>;
 @group(0) @binding(3) var<storage, read_write> dst: array<vec2f>;
+// 水面を押す形: ガウス分布の離散ラプラシアン（下の lap と同じく端のセルを複製する）。
+// 中心は約 -1、まわりは少し正で、押す位置が端でも格子全体の合計がちょうど 0 になる。
+// 合計が 0 でないと海全体の高さがずれていき、触り続けると粒が下へ寄って上がまばらになる
+const PRESS_W = 6.0;
+fn bump(x: i32, y: i32, c: vec2f) -> f32 {
+  let d = vec2f(f32(clamp(x, 0, i32(W.counts.y) - 1)), f32(clamp(y, 0, i32(W.counts.z) - 1))) - c;
+  return exp(-dot(d, d) / PRESS_W);
+}
+// c はセル単位の中心
+fn press(x: i32, y: i32, c: vec2f) -> f32 {
+  let l = bump(x - 1, y, c) + bump(x + 1, y, c) + bump(x, y - 1, c) + bump(x, y + 1, c) - 4.0 * bump(x, y, c);
+  return l / (4.0 * (1.0 - exp(-1.0 / PRESS_W)));
+}
 @compute @workgroup_size(16, 8)
 fn main(@builtin(global_invocation_id) id: vec3u) {
   let nx = i32(W.counts.y);
@@ -341,16 +354,16 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let c = src[seaIdx(x, y)];
   let lap = src[seaIdx(x - 1, y)].x + src[seaIdx(x + 1, y)].x + src[seaIdx(x, y - 1)].x + src[seaIdx(x, y + 1)].x - 4.0 * c.x;
   var vel = (c.y + lap * 0.22) * 0.988;
-  let cell = vec2f((f32(x) + 0.5) / f32(nx), (f32(y) + 0.5) / f32(ny));
+  let size = vec2f(f32(nx), f32(ny));
   // 海に落ちたもの（魚・イルカ・クジラ。seaside.ts）の波紋
-  let dd = (cell - W.drop.xy) * vec2f(f32(nx), f32(ny));
-  vel -= W.drop.z * exp(-dot(dd, dd) / 5.0);
+  if (W.drop.z != 0.0) {
+    vel += W.drop.z * 0.7 * press(x, y, W.drop.xy * size - 0.5);
+  }
   // ポインタの航跡（海の上にあるときだけ）
   let pu = vec2f(W.ptr.x / W.view.x, 1.0 - W.ptr.y / W.view.y);
   if (W.sea.x > 0.001 && pu.y < W.sea.x && W.ptr.z > 0.5) {
     let ps = uvToSea(pu);
-    let pd = (cell - ps) * vec2f(f32(nx), f32(ny));
-    vel -= clamp(W.ptr.w / 2500.0, 0.0, 1.0) * 0.35 * exp(-dot(pd, pd) / 4.0);
+    vel += clamp(W.ptr.w / 2500.0, 0.0, 1.0) * 0.25 * press(x, y, ps * size - 0.5);
   }
   dst[seaIdx(x, y)] = vec2f((c.x + vel) * 0.999, vel);
 }
