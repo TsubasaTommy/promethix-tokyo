@@ -12,7 +12,7 @@
  *   - つむじ風       … マウスを左右に素早く振ると、そこで炎が渦を巻く
  * 本文とつながる:
  *   - [data-ember-part] … サービス・実績・技術・工程の各項目。触れている（タッチ端末では画面の中央にある）項目に
- *                         対応する火の部分（3つの火・4つの星団・4本の軌道・5つの灯）が燃え、クリックで弾ける。
+ *                         対応する火の部分（3つの火・地球の4本の弧・4本の軌道・街の5つの塔）が燃え、クリックで弾ける。
  *                         工程は道を伝って火が走ってから灯る
  * そのほか:
  *   - 眠りと目覚め / おかえり / 見出しの点火し直し … 火の核がふわっと燃え直す
@@ -23,6 +23,8 @@
 import { canHover } from '@/lib/env';
 import { clearSource, EV_ENV, EV_STRIDE, USER_SLOTS, writeSource, type Source, type Vec3 } from './events';
 import { clusterCenter, orbitPoint, pathPoint, toWorld, trioCenter } from './flares';
+import { routePoint, towerTop } from './geo';
+import { WORKS_ARC_COLORS } from '@/lib/ember-shapes';
 import { linear } from './scene';
 
 interface Active {
@@ -49,12 +51,14 @@ const C = {
 const FIREWORKS = ['#ff4d6d', '#ffd23f', '#7ae7ff', '#b388ff', '#7dff9a', '#ff9f43', '#ffffff', '#ff6ad5'].map(linear);
 const METEORS = ['#b8fbff', '#ffffff', '#ffe9a8', '#c9b6ff'].map(linear);
 /** 本文とつながる火の色（形の番号ごと。webgpu.ts の MOODS の縁の色と同じ系統） */
-const PART_COLORS: Record<number, Vec3> = {
-  2: linear('#ff4a5f'),
-  3: linear('#c77dff'),
-  4: linear('#5ff0ff'),
-  5: linear('#ff6ad5'),
+/** 本文の項目とつながる部分の色（形ごと、部分の数だけ）。地球の4本の弧は Works の分類ごとに色が違う */
+const PART_COLORS: Record<number, Vec3[]> = {
+  2: Array(3).fill(linear('#ff4a5f')),
+  3: WORKS_ARC_COLORS.map((h) => linear(h)),
+  4: Array(4).fill(linear('#5ff0ff')),
+  5: Array(5).fill(linear('#ff8a3d')),
 };
+const partColor = (shape: number, k: number): Vec3 | undefined => PART_COLORS[shape]?.[k];
 
 /* ── 包絡線 ── */
 const burst = (p: number) => (p < 0.1 ? p / 0.1 : Math.pow(1 - (p - 0.1) / 0.9, 1.5));
@@ -102,6 +106,8 @@ export interface GimmickContext {
   toWorld(clientX: number, clientY: number): [number, number];
   /** 日の出の太陽のワールド座標と、昇り具合（0 なら日の出なし） */
   sun: [number, number, number];
+  /** シェーダーと同じ時刻（地球の自転 spinAngle に使う） */
+  time: number;
 }
 
 export interface GimmickCallbacks {
@@ -474,7 +480,7 @@ export function createGimmicks(cb: GimmickCallbacks) {
       case 2:
         return still(trioCenter(k));
       case 3:
-        return still(clusterCenter(k));
+        return still(clusterCenter(k, ctx.time));
       case 4: {
         // 軌道の上を彗星のように回る
         const th = t * (1.6 - k * 0.15) + k;
@@ -483,7 +489,8 @@ export function createGimmicks(cb: GimmickCallbacks) {
         return { pos, vel: [(ahead[0] - pos[0]) * 20, (ahead[1] - pos[1]) * 20, 0] };
       }
       case 5:
-        return still(pathPoint((k + 0.5) / 5));
+        // 大通りの脇に立つ k 番目の塔の頂
+        return still(towerTop(k));
       default:
         return null;
     }
@@ -516,7 +523,7 @@ export function createGimmicks(cb: GimmickCallbacks) {
           heat: 0.7,
           radial: orbit ? 0 : 1.5,
           env: focusEnv,
-          color: PART_COLORS[last.shape] ?? C.wake,
+          color: partColor(last.shape, last.part) ?? C.wake,
           tint: 0.85,
           spawn: 0.3,
           flash: 0.25,
@@ -528,11 +535,11 @@ export function createGimmicks(cb: GimmickCallbacks) {
     if (alloc(focusSrc, true) < 0) focusSrc = null;
   };
 
-  /** 項目をクリック: その部分が弾ける。工程は道の上端から火が走ってから灯る */
+  /** 項目をクリック: その部分が弾ける。工程は大通りを奥から火が走ってから、実績は東京から弧を渡ってから灯る */
   const kindlePart = (shape: number, k: number) => {
-    if (!ctx || Math.abs(ctx.state - shape) > 0.35 || !PART_COLORS[shape]) return;
-    const color = PART_COLORS[shape];
-    const run = shape === 5 ? 0.25 + k * 0.16 : shape === 4 ? 1.1 : 0;
+    const color = partColor(shape, k);
+    if (!ctx || Math.abs(ctx.state - shape) > 0.35 || !color) return;
+    const run = shape === 5 ? 0.25 + k * 0.16 : shape === 4 ? 1.1 : shape === 3 ? 0.9 : 0;
     const pop = 1.5;
     alloc({
       t: 0,
@@ -542,8 +549,14 @@ export function createGimmicks(cb: GimmickCallbacks) {
         const m = ctx.model;
         if (t < run) {
           const p = t / run;
+          if (shape === 3) {
+            // 東京から弧を渡って先へ（火を渡す）
+            const pos = toWorld(m, routePoint(k, p, ctx.time));
+            const ahead = toWorld(m, routePoint(k, Math.min(1, p + 0.03), ctx.time));
+            return { pos, vel: [(ahead[0] - pos[0]) * 25, (ahead[1] - pos[1]) * 25, 0], radius: 0.16, heat: 0.9, env: 1, color, tint: 0.8, spawn: 0.4, flash: 0.3, seg: 0.5 };
+          }
           if (shape === 5) {
-            // 道を上から下へ
+            // 大通りを奥から手前へ
             const goal = (k + 0.5) / 5;
             const pos = toWorld(m, pathPoint(p * goal));
             const ahead = toWorld(m, pathPoint(Math.min(1, p * goal + 0.02)));
@@ -702,7 +715,7 @@ export function createGimmicks(cb: GimmickCallbacks) {
     rekindle,
     /** 本文の項目に触れた / 離れた（part = -1） */
     focus(shape: number, part: number) {
-      focus = part >= 0 && PART_COLORS[shape] ? { shape, part } : null;
+      focus = part >= 0 && partColor(shape, part) ? { shape, part } : null;
       if (focus) ensureFocusSrc();
     },
     /** 本文の項目をクリックした */

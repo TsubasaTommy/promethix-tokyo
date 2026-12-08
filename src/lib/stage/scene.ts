@@ -27,6 +27,7 @@
  */
 
 import { SHAPES } from '@/lib/ember-shapes';
+import { loadEarth } from './earth';
 import { canHover, clamp01, reducedMotion } from '@/lib/env';
 import { EV_STRIDE, USER_SLOTS } from './events';
 import { createGimmicks, type Gimmicks, type GimmickContext } from './gimmicks';
@@ -41,21 +42,23 @@ const LAYOUT_WIDE: [number, number, number, number][] = [
   [2.7, 0.4, 0.92, 1.0],
   [2.7, 0.0, 0.9, 0.8],
   [2.3, -0.1, 0.78, 0.75],
-  [2.95, 0.0, 0.8, 0.62],
+  [2.65, 0.1, 0.72, 0.75],
   [3.05, 0.0, 0.82, 0.58],
-  [3.4, 0.0, 1.0, 0.8],
+  [3.0, -0.1, 0.72, 0.8],
   [0.0, 0.0, 1.0, 0.45],
   // フィナーレ（Contact）は形の座標をワールド座標そのままに使う（中心・倍率 1）
   [0.0, 0.0, 1.0, 1.0],
 ];
+/** 形ごとの「回してよい度合い」（1 回す / 0 止める）。3 地球・5 街・7 フィナーレは止める */
+const SPIN = [1, 1, 1, 0, 1, 0, 1, 0];
 const LAYOUT_TALL: [number, number, number, number][] = [
   // Hero は見出しより上の空いた場所に置く（index.astro のモバイル Hero で上部を空けてある）
   [0.0, 1.85, 0.62, 0.9],
   [0.0, 0.4, 0.62, 0.38],
   [0.0, 0.3, 0.5, 0.36],
-  [0.0, 0.0, 0.62, 0.34],
+  [0.0, 0.2, 0.6, 0.26],
   [0.0, 0.2, 0.62, 0.36],
-  [1.25, 0.0, 0.8, 0.3],
+  [0.6, 0.0, 0.55, 0.24],
   [0.0, 0.0, 0.8, 0.32],
   [0.0, 0.0, 1.0, 1.0],
 ];
@@ -145,6 +148,8 @@ export interface StageRenderer {
   resize(width: number, height: number, ratio: number): void;
   /** 描く粒の割合（0〜1） */
   setCount(fraction: number): void;
+  /** 形 3 網の地球の表を渡す（earth.ts の loadEarth() の結果。渡すまでは数式の球で描く） */
+  setEarth(data: Float32Array): void;
   render(f: FrameState): void;
   destroy(): void;
 }
@@ -356,7 +361,7 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
     (-(cy / height) * 2 + 1) * halfH,
   ];
   // 仕掛けに毎フレーム渡す値（作り直さず中身だけ書き換える）
-  const gimCtx: GimmickContext = { state: 0, center: [0, 0], scale: 1, model: f.model, pointer: f.pointer, pointerOn: 0, toWorld, sun: [0, 0, 0] };
+  const gimCtx: GimmickContext = { state: 0, center: [0, 0], scale: 1, model: f.model, pointer: f.pointer, pointerOn: 0, toWorld, sun: [0, 0, 0], time: 0 };
   const input = (e: PointerEvent) => {
     const [x, y] = toWorld(e.clientX, e.clientY);
     return { x, y, clientX: e.clientX, clientY: e.clientY, pointerType: e.pointerType };
@@ -465,6 +470,9 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
   /* 1枚ぶんの値を進めて描く */
   let igniteFrom = performance.now();
   let scrollSmooth = 0;
+  // 形の y 軸まわりの回転（状態を持つ。回さない形へ移るあいだは、近いほうの1周の切れ目へ少しずつ戻す）
+  let spinY = 0;
+  let spinScroll = 0;
   let lastScrollY = scrollY;
   let scrollVel = 0;
   const draw = (now: number, dt: number) => {
@@ -494,8 +502,8 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
       }
       lastScrollY = scrollY;
       f.sunrise = damp(f.sunrise, atEnd ? 1 : 0, atEnd ? 0.7 : 2.5, dt);
-      // Works（4つの星団）で形が落ち着いたら、星座線を順に引く
-      const onWorks = Math.abs(f.state - SHAPES.clusters) < 0.15;
+      // Works（網の地球）で形が落ち着いたら、弧の先の星を順に灯す
+      const onWorks = Math.abs(f.state - SHAPES.earth) < 0.15;
       f.constellation = onWorks ? Math.min(1, f.constellation + dt / 2.2) : Math.max(0, f.constellation - dt * 1.5);
     }
     // 空が明るくなったら <html data-dawn>（地平線のすぐ上の小さな文字を濃い色に切り替える。index.astro の .contact__address）
@@ -515,11 +523,23 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
     // 投げた核のずれ（gimmicks.ts）を足す
     const gx = lerp(L0[0], L1[0], tt) + (gim?.coreOffset[0] ?? 0);
     const gy = lerp(L0[1], L1[1], tt) + (gim?.coreOffset[1] ?? 0);
-    // フィナーレ（最後の形）では回転をほどいて止める（夜空に散らばった形が画面の上を巡らないように）
-    const fin = Math.max(0, Math.min(1, f.state - (LAST_SHAPE - 1)));
-    const spin = still ? 0 : (f.time * 0.07 + scrollSmooth * 2.2) % (Math.PI * 2);
-    const ry = lerp(spin, spin > Math.PI ? Math.PI * 2 : 0, smooth(fin));
-    const rx = Math.sin(f.time * 0.11) * 0.08 * (1 - fin);
+    // 回してよい形だけ回す。地球（形の中で自転する。geo.ts の spinAngle）・街（大通りを奥から手前へ保つ）・フィナーレ
+    // （夜空に散らばった形が画面の上を巡らないように）では、回転を近いほうの向きへほどいて止める
+    // 角度だけから戻す向きを決めると、半周を越えた瞬間に戻す先が切り替わって跳ねるので、回転は状態として持つ
+    const free = lerp(SPIN[k0], SPIN[k1], tt);
+    if (still) spinY = 0;
+    else {
+      spinY += (0.07 * dt + 2.2 * (scrollSmooth - spinScroll)) * free;
+      const TAU = Math.PI * 2;
+      spinY -= Math.floor(spinY / TAU) * TAU;
+      if (free < 1) {
+        const goal = spinY > Math.PI ? TAU : 0;
+        spinY += (goal - spinY) * (1 - free) * Math.min(1, dt * 3);
+      }
+    }
+    spinScroll = scrollSmooth;
+    const ry = spinY;
+    const rx = Math.sin(f.time * 0.11) * 0.08 * free;
     modelMatrix(gx, gy, rx, ry, lerp(L0[2], L1[2], tt), f.model);
     f.opacity = lerp(L0[3], L1[3], tt);
 
@@ -533,6 +553,7 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
 
     if (gim && !still) {
       gimCtx.state = f.state;
+      gimCtx.time = f.time;
       gimCtx.center[0] = gx;
       gimCtx.center[1] = gy;
       gimCtx.scale = Math.hypot(f.model[0], f.model[1], f.model[2]);
@@ -655,6 +676,14 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
   document.addEventListener('visibilitychange', onVisibility);
   if (!still) start();
 
+  // 形 3 網の地球の表は描き始めてから取りに行く（取れなければ数式の球のまま）
+  let alive = true;
+  loadEarth().then((data) => {
+    if (!alive || !data) return;
+    renderer.setEarth(data);
+    requestFrame();
+  });
+
   return {
     kind: renderer.kind,
     destroy() {
@@ -674,6 +703,7 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
       gim?.destroy();
       clearTimeout(toastTimer);
       document.removeEventListener('visibilitychange', onVisibility);
+      alive = false;
       renderer.destroy();
       document.documentElement.classList.remove('has-ember');
       delete document.documentElement.dataset.stage;
