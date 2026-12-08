@@ -15,6 +15,8 @@
  */
 
 import { CAMERA_Z, FIRE, FOV, LAST_SHAPE, linear, SUN, type FrameState, type StageRenderer } from './scene';
+import { EARTH_N, GEO_WGSL, SHAPES_WGSL } from './geo';
+import { WORKS_ARC_COLORS } from '@/lib/ember-shapes';
 import { createFlares } from './flares';
 import { EV_ENV, EV_FLASH, EV_STRIDE, EV_TOTAL } from './events';
 import { createFluid, gridFor, GRID_WGSL, trilinear } from './fluid';
@@ -68,12 +70,12 @@ const MOODS: Mood[] = [
   { buoyancy: 1.0, cool: 0.32, vorticity: 3, flicker: 0.4, swirl: 1.7, radial: 0, wind: 0, drag: 0.55, tint: '#ffd23f', tintAmount: 0.5, axis: [-0.113, 0.392, -0.913], twinkle: 0.25, life: 1.5, volume: 0.85 },
   // 2 3つの火: ねじれ合いながら昇る3本の炎（深紅）
   { buoyancy: 3.6, cool: 0.5, vorticity: 7, flicker: 0.75, swirl: 0.7, radial: 0, wind: 0, drag: 0.4, tint: '#ff1f3d', tintAmount: 0.55, axis: [0, 1, 0], twinkle: 0, life: 1, volume: 1 },
-  // 3 4つの星団: 無重力の星雲。外へ漂い、長く残る菫色の渦
-  { buoyancy: 0.25, cool: 0.16, vorticity: 9, flicker: 0.5, swirl: 0.35, radial: 0.55, wind: 0, drag: 0.8, tint: '#7a3cff', tintAmount: 0.6, axis: [0.2, 1, 0.1], twinkle: 0.6, life: 2.2, volume: 0.7 },
+  // 3 夜の地球: 炎ではなく灯。浮力はほぼなく、大気（菫）がかすかに外へにじみ、街明かりが瞬く
+  { buoyancy: 0.05, cool: 0.7, vorticity: 2, flicker: 0.2, swirl: 0, radial: 0.25, wind: 0, drag: 0.8, tint: '#7a3cff', tintAmount: 0.5, axis: [0, 1, 0], twinkle: 0.45, life: 1.2, volume: 0.15 },
   // 4 4本の軌道: 中心を周回する炎（青緑）
   { buoyancy: 0.4, cool: 0.3, vorticity: 2.5, flicker: 0.3, swirl: 2.6, radial: 0, wind: 0, drag: 0.5, tint: '#1fd6ff', tintAmount: 0.85, axis: [0, 1, 0.35], twinkle: 0.3, life: 1.8, volume: 0.6 },
-  // 5 降りる道と5つの灯: 下へ流れ落ちる火の滝（紅紫）
-  { buoyancy: -1.6, cool: 0.35, vorticity: 4, flicker: 0.5, swirl: 0, radial: 0, wind: 0, drag: 0.5, tint: '#ff3fb4', tintAmount: 0.45, axis: [0, 1, 0], twinkle: 0.2, life: 1.6, volume: 0.8 },
+  // 5 夜の街: 炎ではなく灯。窓と車の光は粒の色で見せ、炎はほとんど立てない（差し色は紅紫のネオン）
+  { buoyancy: 0.3, cool: 0.75, vorticity: 2, flicker: 0.2, swirl: 0, radial: 0, wind: 0, drag: 0.7, tint: '#ff3fb4', tintAmount: 0.4, axis: [0, 1, 0], twinkle: 0.5, life: 1.0, volume: 0.12 },
   // 6 漂う火の粉: 風に流れて瞬く蛍火（黄緑）
   { buoyancy: 0.5, cool: 0.12, vorticity: 2, flicker: 0.8, swirl: 0.2, radial: 0, wind: 0.45, drag: 0.9, tint: '#b6ff5c', tintAmount: 0.5, axis: [0, 1, 0], twinkle: 1, life: 2.6, volume: 0.5, glow: 2.6 },
   // 7 フィナーレ: 核は消え、小さな形と瞬く星が夜空に散らばる（銀）。炎は静かに冷ます
@@ -83,6 +85,8 @@ const MOODS: Mood[] = [
 const FINALE_JEWELS = ['#ffe3a3', '#ffb3c7', '#a8e8ff', '#c9b8ff', '#bff5c8', '#ffc59a']
   .map((h) => `vec3f(${linear(h).map((v) => v.toFixed(4)).join(', ')})`)
   .join(', ');
+/** 形ごとの、流体へ積む熱の倍率。地球と街は灯として見せるので下げる */
+const HEAT_MUL = [1, 1, 1, 0.25, 1, 0.25, 1, 1].map((v) => v.toFixed(2)).join(', ');
 const MOOD_VEC = MOODS.map((m) => {
   const t = linear(m.tint);
   return [
@@ -245,6 +249,8 @@ ${COMMON}
 @group(0) @binding(2) var<storage, read_write> parts: array<Part>;
 @group(0) @binding(3) var<storage, read> fluid: array<vec4f>;
 @group(0) @binding(4) var<storage, read_write> heatAcc: array<atomic<i32>>;
+// 形 3 夜の地球の点の表（geo.ts の EARTH_N 個）。読み込むまでは F.extra.w = 0
+@group(0) @binding(5) var<storage, read> earth: array<vec4f>;
 ${GRID_WGSL}
 ${trilinear('sampleFluid', 'fluid')}
 
@@ -260,6 +266,13 @@ fn rot(p: vec2f, a: f32) -> vec2f {
   let s = sin(a);
   return vec2f(c * p.x + s * p.y, -s * p.x + c * p.y);
 }
+
+// 形の中の色（形 3・5 が書く。rgb はリニア、a は混ぜる量）
+var<private> gTint: vec4f;
+fn earthAt(idx: u32) -> vec4f { return earth[min(idx, ${EARTH_N - 1}u)]; }
+fn earthReady() -> f32 { return F.extra.w; }
+${GEO_WGSL}
+${SHAPES_WGSL}
 
 // 形の定義。webgl2.ts の GLSL shape() と同じ数式。w は不透明度
 fn baseShape(i: i32, a: vec4f, b: vec3f, time: f32) -> vec4f {
@@ -292,16 +305,7 @@ fn baseShape(i: i32, a: vec4f, b: vec3f, time: f32) -> vec4f {
     let c = vec3f(cos(ang) * 1.45, sin(ang) * 1.35 - 0.15, 0.0);
     return vec4f(c + sphereDir(a.x, a.y) * 0.68 * pow(a.z, 0.42), 1.0);
   }
-  if (i == 3) {
-    let k = floor(a.w * 4.0);
-    let k2 = (k + 1.0) % 4.0;
-    let c = vec3f(cos(k * 1.9 + 0.5) * 1.75, sin(k * 2.4 + 0.3) * 1.5, sin(k * 1.3) * 0.7);
-    let c2 = vec3f(cos(k2 * 1.9 + 0.5) * 1.75, sin(k2 * 2.4 + 0.3) * 1.5, sin(k2 * 1.3) * 0.7);
-    if (b.z < 0.07) {
-      return vec4f(mix(c, c2, b.x) + (a.xyz - 0.5) * 0.04, 0.55);
-    }
-    return vec4f(c + sphereDir(a.x, a.y) * pow(a.z, 1.8) * 0.85, 1.0);
-  }
+  if (i == 3) { return earthShape(a, b, time); }
   if (i == 4) {
     let k = floor(a.w * 4.0);
     let th = a.x * 2.0 * PI + time * (0.06 + k * 0.025) * ((k % 2.0) * 2.0 - 1.0);
@@ -313,16 +317,7 @@ fn baseShape(i: i32, a: vec4f, b: vec3f, time: f32) -> vec4f {
     p = vec3f(xz.x, p.y, xz.y);
     return vec4f(p, 1.0);
   }
-  if (i == 5) {
-    if (a.w < 0.5) {
-      let k = floor(a.y * 5.0);
-      let tk = (k + 0.5) / 5.0;
-      let c = vec3f(sin(tk * PI * 1.4) * 0.55, (0.5 - tk) * 5.2, 0.0);
-      return vec4f(c + sphereDir(a.z, b.x) * 0.3 * pow(b.y, 0.5), 1.0);
-    }
-    let t = a.x;
-    return vec4f(vec3f(sin(t * PI * 1.4) * 0.55, (0.5 - t) * 5.2, 0.0) + (b - 0.5) * 0.07, 0.6);
-  }
+  if (i == 5) { return cityShape(a, b, time); }
   if (i == 6) {
     let y = fract(a.y + time * (0.006 + a.z * 0.01));
     return vec4f((a.x - 0.5) * 13.0, (y - 0.5) * 8.0, (b.x - 0.5) * 4.0, sin(y * PI) * step(0.6, b.y));
@@ -353,7 +348,10 @@ fn finale(a: vec4f, b: vec3f, time: f32) -> vec4f {
   let anchor = select(tallA[gi], wideA[gi], F.res.w > 1.0);
   // 0 太陽・1 輪・2 三つの火・3 星団・4 軌道・5 道（6 番目以降は星）
   let local = baseShape(gi, vec4f(a.xyz, fract(a.w * 14.0)), b, time);
-  let xz = rot(local.xz, time * 0.25 + g * 0.9);
+  // フィナーレの小さな形は淡い銀青のまま（地球と街の色は付けない）
+  gTint = vec4f(0.0);
+  // 地球（日本を正面に保つ）と街（大通りの向きを保つ）は回さない
+  let xz = select(rot(local.xz, time * 0.25 + g * 0.9), local.xz, gi == 3 || gi == 5);
   // 形ごとに周期と位相の違う出入り（ランダムな順で、いつも2〜3個だけがうっすら浮かぶ）。よく見たら見えるくらいの淡さ
   let per = 8.0 + fract(sin(g * 12.9898) * 43758.5453) * 7.0;
   let ph = fract(time / per + fract(g * 0.618));
@@ -394,10 +392,21 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   var t = st * st * (3.0 - 2.0 * st);
   if (snap > 0.5) { t = step(0.5, f); }
   var A = vec4f(0.0);
+  gTint = vec4f(0.0);
   if (t < 1.0) { A = shape(i0, a, b, time); }
+  var tintA = gTint;
   var B = A;
-  if (t > 0.0) { B = shape(i1, a, b, time); }
-  if (t >= 1.0) { A = B; }
+  gTint = vec4f(0.0);
+  var tintB = tintA;
+  if (t > 0.0) { B = shape(i1, a, b, time); tintB = gTint; }
+  if (t >= 1.0) { A = B; tintA = tintB; }
+  let tint = clamp(mix(tintA, tintB, t), vec4f(0.0), vec4f(1.0));
+  // 形の粒の寿命と生まれたときの不透明度（炎の粒だけが使う）の欄に、形の中の色を詰めて PARTICLE へ渡す
+  let tintW = floor(tint.b * 255.0) + tint.a * 0.999;
+  let tintV = floor(tint.r * 255.0) * 256.0 + floor(tint.g * 255.0);
+  // 地球と街は灯として見せるので、流体へ積む熱を下げる（燃えて見えないように）
+  var heatMul = array<f32, ${LAST_SHAPE + 1}>(${HEAT_MUL});
+  let giveMul = mix(heatMul[i0], heatMul[i1], t);
   var p = mix(A.xyz, B.xyz, t);
   let alpha = mix(A.w, B.w, t);
   let transit = sin(t * PI) * (1.0 - snap);
@@ -417,8 +426,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   var P = parts[i];
   if (snap > 0.5) {
     // 動きを減らす設定: 形の粒だけを目標点に置く（炎は出さない）
-    P.pos = vec4f(goal, 0.0);
-    P.vel = vec4f(0.0);
+    P.pos = vec4f(goal, select(tintW, 0.0, isFlame));
+    P.vel = vec4f(0.0, 0.0, 0.0, select(tintV, 0.0, isFlame));
     P.look = vec4f(heat, select(alpha * ig, 0.0, isFlame), select(0.0, 1.0, isFlame), 0.0);
     parts[i] = P;
     return;
@@ -446,7 +455,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     vel += acc * dt;
     P.look = vec4f(heat, alpha * ig, 0.0, 0.0);
     // 熱い粒はいるセルに熱を積む（流体の熱源）
-    let give = heat * alpha * ig * (1.0 - fin);
+    let give = heat * alpha * ig * (1.0 - fin) * giveMul;
+    P.pos.w = tintW;
+    P.vel.w = tintV;
     if (give > 0.02 && gInside(pos)) {
       atomicAdd(&heatAcc[gIdx(vec3i(floor(gCoord(pos) + 0.5)))], i32(give * 256.0));
     }
@@ -546,6 +557,11 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut 
   col = mix(col, vec3f(0.32, 0.03, 0.006), isFlame * smoothstep(0.35, 0.0, P.look.x));
   // シーンによっては冷えた縁が別の色に染まる（菫・蒼・金緑など）
   col = mix(col, F.mood2.rgb * 1.3, F.mood2.w * smoothstep(0.75, 0.15, P.look.x));
+  // 形 3・5 の粒は形の中の色（陸の瑠璃・街明かりの琥珀・車の白と赤など。SIM が pos.w / vel.w に詰めたもの）
+  if (isFlame < 0.5) {
+    let tint = vec4f(floor(P.vel.w / 256.0) / 255.0, (P.vel.w - floor(P.vel.w / 256.0) * 256.0) / 255.0, floor(P.pos.w) / 255.0, fract(P.pos.w) / 0.999);
+    col = mix(col, tint.rgb * 1.3, tint.a);
+  }
   // フィナーレ: 小さな形は目立たない淡い銀青に、星は粒ごとに色の違う小粒にしてきらめかせる（finale() と同じ組み分け）
   if (finAmt > 0.0 && isFlame < 0.5) {
     if (fg < 6) {
@@ -675,14 +691,17 @@ fn fs(in: VOut) -> @location(0) vec4f {
 }
 `;
 
-/* Works の星座線: 4つの星団の中心を、形が落ち着いてから1本ずつ結んでいき、着いた星が瞬く（加算） */
+/* Works の星座線: 形が落ち着いてから、東京から4本の「渡す火の弧」の先端へ1本ずつ光が伸び、着いた先が瞬く（加算） */
 const LINES_WGSL = /* wgsl */ `
 ${COMMON}
-struct VOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1) a: f32, @location(2) kind: f32 }
-// 星団の中心（shape() の 3 番、flares.ts の clusterCenter と同じ式）
-fn node(k: u32) -> vec3f {
-  let f = f32(k);
-  return vec3f(cos(f * 1.9 + 0.5) * 1.75, sin(f * 2.4 + 0.3) * 1.5, sin(f * 1.3) * 0.7);
+${GEO_WGSL}
+struct VOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1) a: f32, @location(2) kind: f32, @location(3) col: vec3f }
+// 弧の先端（geo.ts の ARC_TIPS。flares.ts の clusterCenter と同じ）と、その色（Works の分類の色）
+fn node(k: u32) -> vec3f { return arcTip(i32(k)); }
+fn hub() -> vec3f { return rotY(TOKYO_FRONT, swayAngle(F.skyTop.w)) * EARTH_R; }
+fn nodeColor(k: u32) -> vec3f {
+  var c = array<vec3f, 4>(${WORKS_ARC_COLORS.map((h) => `vec3f(${linear(h).map((v) => v.toFixed(4)).join(', ')})`).join(', ')});
+  return c[min(k, 3u)];
 }
 fn ndc(p: vec3f) -> vec2f {
   let c = F.viewProj * F.model * vec4f(p, 1.0);
@@ -697,10 +716,10 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut 
   let asp = vec2f(1.0 / F.res.w, 1.0);
   let fade = F.skyGlow.w * (1.0 - F.world.w * 0.5);
   if (ii < 4u) {
-    // ii 番目の線: 星 ii → 星 ii+1。先の線が引き終わってから伸び始める
+    // ii 番目の線: 東京 → 弧 ii の先端。先の線が引き終わってから伸び始める
     let seg = clamp(prog - f32(ii), 0.0, 1.0);
-    let a = ndc(node(ii));
-    let b = mix(a, ndc(node((ii + 1u) % 4u)), seg);
+    let a = ndc(hub());
+    let b = mix(a, ndc(node(ii)), seg);
     let along = corner.x * 0.5 + 0.5;
     let dir = normalize((b - a) / asp + vec2f(1e-5, 0.0));
     let n = vec2f(-dir.y, dir.x) * asp;
@@ -708,6 +727,7 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut 
     o.uv = vec2f(along, corner.y);
     o.a = select(0.0, fade, seg > 0.0);
     o.kind = 0.0;
+    o.col = nodeColor(ii);
   } else {
     // 星: 線が届いたものから瞬く
     let k = ii - 4u;
@@ -717,12 +737,13 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut 
     o.uv = corner;
     o.a = fade * glow;
     o.kind = 1.0;
+    o.col = nodeColor(k);
   }
   return o;
 }
 @fragment
 fn fs(in: VOut) -> @location(0) vec4f {
-  let col = vec3f(0.78, 0.66, 1.0);
+  let col = in.col;
   if (in.kind < 0.5) {
     let m = 1.0 - smoothstep(0.0, 1.0, abs(in.uv.y));
     return vec4f(col * m * in.a * 0.35, 0.0);
@@ -1001,12 +1022,16 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
       layout: pipe.getBindGroupLayout(0),
       entries: entries.map((resource, binding) => ({ binding, resource })),
     });
+  // 形 3 夜の地球の点の表。読み込むまではゼロのまま（F.extra.w = 0 でシェーダーは読まない）
+  const earthBuf = device.createBuffer({ size: EARTH_N * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+  let earthReady = 0;
   const simGroup = group(simPipe, [
     { buffer: frameBuf },
     { buffer: seedBuf },
     { buffer: partBuf },
     { buffer: fluid.field },
     { buffer: fluid.heat },
+    { buffer: earthBuf },
   ]);
   const partGroup = group(partPipe, [{ buffer: frameBuf }, { buffer: seedBuf }, { buffer: partBuf }]);
   const starGroup = group(starPipe, [{ buffer: frameBuf }, { buffer: starBuf }]);
@@ -1083,8 +1108,10 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
       for (let i = mips.length - 2; i >= 0; i--) passes.push(postPass(upPipe, mips[i + 1], mips[i], 'load', BLOOM.radius));
       compGroup = group(compPipe, [scene.createView(), mips[0].createView(), sampler, { buffer: strengthBuf }]);
     },
-    setEarth() {
-      // Task 5 で実装する
+    setEarth(data) {
+      if (data.length !== EARTH_N * 4) return;
+      device.queue.writeBuffer(earthBuf, 0, data);
+      earthReady = 1;
     },
     setCount(fraction) {
       drawCount = Math.max(256, Math.round(COUNT * fraction));
@@ -1133,7 +1160,7 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
       let evN = 0;
       for (let k = 0; k < EVENTS; k++) if (frame[U.ev + k * EV_STRIDE + EV_ENV] > 0) evN = k + 1;
       frame.set([evN, 0, f.wind, f.sleep], U.world);
-      frame.set([f.sunrise, f.constellation, f.horizon, 0], U.extra);
+      frame.set([f.sunrise, f.constellation, f.horizon, earthReady], U.extra);
       // 熱源が燃えている間はブルームを強める（強さ × 閃光の、いちばん大きいもの）
       let flash = 0;
       for (let k = 0; k < evN; k++) {
