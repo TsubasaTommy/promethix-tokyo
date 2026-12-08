@@ -361,7 +361,7 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
     (-(cy / height) * 2 + 1) * halfH,
   ];
   // 仕掛けに毎フレーム渡す値（作り直さず中身だけ書き換える）
-  const gimCtx: GimmickContext = { state: 0, center: [0, 0], scale: 1, model: f.model, pointer: f.pointer, pointerOn: 0, toWorld, sun: [0, 0, 0] };
+  const gimCtx: GimmickContext = { state: 0, center: [0, 0], scale: 1, model: f.model, pointer: f.pointer, pointerOn: 0, toWorld, sun: [0, 0, 0], time: 0 };
   const input = (e: PointerEvent) => {
     const [x, y] = toWorld(e.clientX, e.clientY);
     return { x, y, clientX: e.clientX, clientY: e.clientY, pointerType: e.pointerType };
@@ -539,6 +539,7 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
 
     if (gim && !still) {
       gimCtx.state = f.state;
+      gimCtx.time = f.time;
       gimCtx.center[0] = gx;
       gimCtx.center[1] = gy;
       gimCtx.scale = Math.hypot(f.model[0], f.model[1], f.model[2]);

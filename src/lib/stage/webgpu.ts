@@ -1154,7 +1154,7 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
       for (let k = 0; k < 20; k++) frame[U.mood0 + k] = m0[k] + (m1[k] - m0[k]) * mt;
       // 日の出はページの締めくくりなので、その間は見せ場を起こさない
       // フィナーレ（形 7）には核がないので見せ場も起こさない
-      flares.update(f.dt, f.state, f.model, !f.snap && f.ignite >= 1 && f.sunrise < 0.05 && f.state < LAST_SHAPE - 0.5, frame, U.ev);
+      flares.update(f.dt, f.time, f.state, f.model, !f.snap && f.ignite >= 1 && f.sunrise < 0.05 && f.state < LAST_SHAPE - 0.5, frame, U.ev);
       frame.set(f.events, U.ev + EV_STRIDE);
       // 熱源ごとのループ（シェーダー）は、燃えている最後の熱源までで打ち切る
       let evN = 0;

@@ -12,7 +12,7 @@
 
 import { clearSource, writeSource, type Vec3 } from './events';
 import { linear } from './scene';
-import { ARC_TIPS, cityPoint } from './geo';
+import { ARC_TIPS, arcPoint, cityPoint, EARTH_R, rotY, swayAngle, TOKYO_FRONT, towerTop } from './geo';
 
 /** 全種類にかける派手さの倍率（熱・半径・勢い） */
 const DRAMA = { heat: 1.35, radius: 1.25, speed: 1.3 };
@@ -23,6 +23,8 @@ interface Pose {
   scale: number;
   /** モデル行列（列優先）。形の座標の点をワールドへ移すのに使う */
   model: Float32Array;
+  /** シェーダーと同じ時刻（地球の揺れ swayAngle に使う） */
+  time: number;
 }
 
 interface Source {
@@ -34,6 +36,8 @@ interface Source {
   shell?: number;
   lift?: number;
   spin?: number;
+  /** 線分の熱源の長さ（events.ts の seg） */
+  seg?: number;
 }
 
 interface Flare {
@@ -271,54 +275,65 @@ const FLARES: Flare[][] = [
       },
     },
   ],
-  // 3 星団（菫〜桃）
+  // 3 夜の地球（菫・桃・金）。熱は控えめにし、派手さは色のついた火の粉の殻で出す（燃える地球に見せない）
   [
     {
-      name: '超新星',
-      duration: 2.0,
-      color: '#ff5ad1',
-      at(_p, { model, scale }, seed) {
-        return { pos: toWorld(model, clusterCenter(Math.floor(seed * 4))), radius: 0.8 * scale, heat: 1.8, radial: 12 };
+      name: '大気に入る流れ星',
+      duration: 1.8,
+      color: '#c9b8ff',
+      at(p, { model, scale }, seed) {
+        // 地球の縁をかすめて斜めに落ちる
+        const a = (0.15 + seed * 0.3) * Math.PI;
+        const from: Vec3 = [Math.cos(a) * EARTH_R * 1.9, Math.sin(a) * EARTH_R * 1.9, 0.6];
+        const dir = norm([-Math.cos(a) - 0.6, -Math.sin(a) + 0.2, 0]);
+        return { pos: toWorld(model, add(from, dir, p * 3.2)), vel: mul(dir, 12), radius: 0.3 * scale, heat: 1.2, seg: 0.9 };
       },
     },
     {
-      name: '星団を渡る光の橋',
-      duration: 2.8,
-      color: '#c77dff',
+      name: '北の縁のオーロラ',
+      duration: 3.4,
+      color: '#b07cff',
+      env: swell,
+      at(p, { model, scale }) {
+        // 北極側の縁を、薄い光の幕がゆっくり横切る
+        const a = Math.PI * (0.3 + p * 0.4);
+        const pos = toWorld(model, [Math.cos(a) * EARTH_R * 1.05, Math.sin(a) * EARTH_R * 1.05, 0.3]);
+        return { pos, vel: [Math.sin(a) * 3, 2, 0], radius: 0.45 * scale, heat: 0.8, lift: 0.6, shell: 0.25 * scale };
+      },
+    },
+    {
+      name: '東京から広がる灯',
+      duration: 2.6,
+      color: '#ffd58a',
+      at(p, { model, scale, time }) {
+        const tokyo = mul(rotY(TOKYO_FRONT, swayAngle(time)), EARTH_R);
+        return { pos: toWorld(model, tokyo), radius: 0.3 * scale, heat: 1.1, radial: 5, shell: (0.2 + p * 1.6) * scale };
+      },
+    },
+    {
+      name: '地球を巡る衛星',
+      duration: 3.6,
+      color: '#e0d4ff',
       env: swell,
       at(p, { model, scale }, seed) {
+        const th = (seed + p * 0.9) * Math.PI * 2 * spinSign(seed);
+        const r = EARTH_R * 1.3;
+        const pos: Vec3 = [Math.cos(th) * r, Math.sin(th) * r * 0.35, Math.sin(th) * r * 0.9 + 0.2];
+        const ahead: Vec3 = [Math.cos(th + 0.05) * r, Math.sin(th + 0.05) * r * 0.35, Math.sin(th + 0.05) * r * 0.9 + 0.2];
+        return { pos: toWorld(model, pos), vel: mul(norm(add(ahead, pos, -1)), 9 * spinSign(seed)), radius: 0.25 * scale, heat: 1.1, seg: 0.5 };
+      },
+    },
+    {
+      name: '弧の先からこぼれる光',
+      duration: 2.8,
+      color: '#ffb347',
+      env: pulse(3),
+      at(p, { model, scale, time }, seed) {
+        // 東京から弧を渡り、先端で弾ける
         const k = Math.floor(seed * 4);
-        const a = toWorld(model, clusterCenter(k));
-        const b = toWorld(model, clusterCenter((k + 1) % 4));
-        return { pos: add(a, add(b, a, -1), p), vel: mul(norm(add(b, a, -1)), 9), radius: 0.45 * scale, heat: 1.6 };
-      },
-    },
-    {
-      name: 'パルサーの鼓動',
-      duration: 3.0,
-      color: '#e0a3ff',
-      env: pulse(4),
-      at(_p, { model, scale }, seed) {
-        return { pos: toWorld(model, clusterCenter(Math.floor(seed * 4))), radius: 0.55 * scale, heat: 1.6, radial: 9 };
-      },
-    },
-    {
-      name: '星雲の収縮',
-      duration: 3.2,
-      color: '#9b5cff',
-      env: charge,
-      at(p, { center, scale }) {
-        if (p < 0.6) return { pos: center, radius: 0.6, heat: 0.7, radial: -6, shell: (6 - (p / 0.6) * 5.2) * scale };
-        return { pos: center, radius: 0.9 * scale, heat: 1.9, radial: 13 };
-      },
-    },
-    {
-      name: '銀河の渦',
-      duration: 3.8,
-      color: '#b36bff',
-      env: swell,
-      at(_p, { center, scale }, seed) {
-        return { pos: center, radius: 3.0 * scale, heat: 0.6, radial: 1.5, spin: 5 * spinSign(seed) };
+        const s = Math.min(1, p * 1.6);
+        const pos = toWorld(model, arcPoint(k, s, swayAngle(time)));
+        return { pos, radius: 0.3 * scale, heat: 1.2, radial: s >= 1 ? 6 : 0, shell: s >= 1 ? (p - 0.62) * 3 * scale : 0 };
       },
     },
   ],
@@ -377,52 +392,59 @@ const FLARES: Flare[][] = [
       },
     },
   ],
-  // 5 降りる道（紅紫）
+  // 5 夜の街（紅紫・金・白）。街が燃えて見えないよう、熱は控えめにして夜空の上で見せる
   [
     {
-      name: '火の奔流',
-      duration: 2.6,
-      color: '#ff6ad5',
-      at(p, { center, scale }) {
-        return { pos: add(center, [0, 2.6 - p * 1.2, 0], scale), vel: [0, -11, 0], radius: 0.6 * scale, heat: 1.5 };
-      },
-    },
-    {
-      name: '灯の連鎖',
-      duration: 3.0,
+      name: '街の上の花火',
+      duration: 2.4,
       color: '#ff3fb4',
-      env: pulse(5),
-      at(p, { model, scale }) {
-        const k = Math.min(4, Math.floor(p * 5));
-        return { pos: toWorld(model, pathPoint((k + 0.5) / 5)), radius: 0.5 * scale, heat: 1.7, radial: 8 };
+      at(p, { model, scale }, seed) {
+        // 塔のどれかの上空で開く
+        const top = towerTop(Math.floor(seed * 5));
+        const pos = toWorld(model, [top[0], top[1] + 1.2, top[2]]);
+        return { pos, radius: 0.3 * scale, heat: 1.0, radial: 6, shell: (0.15 + Math.sqrt(p) * 1.4) * scale };
       },
     },
     {
-      name: '逆流して昇る炎',
+      name: '大通りを駆け下りる光の列',
       duration: 2.6,
-      color: '#ff8ae0',
-      at(p, { model, scale }) {
-        return { pos: toWorld(model, pathPoint(1 - p)), vel: [0, 12, 0], radius: 0.55 * scale, heat: 1.5 };
-      },
-    },
-    {
-      name: '道をうねる蛇',
-      duration: 3.2,
-      color: '#ff4fa0',
+      color: '#ffd58a',
       env: swell,
       at(p, { model, scale }) {
         const pos = toWorld(model, pathPoint(p));
         const ahead = toWorld(model, pathPoint(Math.min(1, p + 0.02)));
-        const side: Vec3 = [Math.sin(p * Math.PI * 6) * 6, 0, 0];
-        return { pos, vel: add(mul(norm(add(ahead, pos, -1)), 8), side), radius: 0.45 * scale, heat: 1.6 };
+        return { pos, vel: mul(norm(add(ahead, pos, -1)), 10), radius: 0.3 * scale, heat: 1.1, seg: 0.8 };
       },
     },
     {
-      name: '道からの波紋',
+      name: '5つの塔が順に灯る',
+      duration: 3.0,
+      color: '#ff8a3d',
+      env: pulse(5),
+      at(p, { model, scale }) {
+        const k = Math.min(4, Math.floor(p * 5));
+        return { pos: toWorld(model, towerTop(k)), radius: 0.35 * scale, heat: 1.3, radial: 6 };
+      },
+    },
+    {
+      name: '塔からのサーチライト',
+      duration: 3.0,
+      color: '#f4f1ff',
+      env: swell,
+      at(p, { model, scale }, seed) {
+        // 塔の頂から夜空へ、首を振る光の線
+        const top = toWorld(model, towerTop(Math.floor(seed * 5)));
+        const a = Math.sin(p * Math.PI * 2) * 0.5;
+        const dir: Vec3 = [Math.sin(a), Math.cos(a), 0];
+        return { pos: add(top, dir, 2.2 * scale), vel: mul(dir, 6), radius: 0.18 * scale, heat: 1.0, seg: 2.0 * scale };
+      },
+    },
+    {
+      name: '大通りからのネオンの波紋',
       duration: 2.2,
       color: '#ff5ac8',
       at(p, { model, scale }, seed) {
-        return { pos: toWorld(model, pathPoint(0.2 + seed * 0.6)), radius: 0.45, heat: 1.1, radial: 8, shell: (0.4 + p * 5) * scale };
+        return { pos: toWorld(model, pathPoint(0.2 + seed * 0.6)), radius: 0.35, heat: 0.9, radial: 6, shell: (0.3 + p * 3) * scale };
       },
     },
   ],
@@ -547,7 +569,7 @@ export function createFlares() {
      * 1フレームぶん進めて、out[offset..offset+EV_STRIDE) に熱源を1つ書く。
      * state は形の番号（小数は移行中）、model は列優先のモデル行列。
      */
-    update(dt: number, state: number, model: Float32Array, enabled: boolean, out: Float32Array, offset: number) {
+    update(dt: number, time: number, state: number, model: Float32Array, enabled: boolean, out: Float32Array, offset: number) {
       clock += dt;
       const here = Math.round(state);
       const settled = Math.abs(state - here) < 0.25;
@@ -575,7 +597,7 @@ export function createFlares() {
       const flare = FLARES[shape][variant];
       elapsed += dt;
       const p = Math.min(1, elapsed / flare.duration);
-      const pose: Pose = { center: [model[12], model[13], model[14]], scale: Math.hypot(model[0], model[1], model[2]), model };
+      const pose: Pose = { center: [model[12], model[13], model[14]], scale: Math.hypot(model[0], model[1], model[2]), model, time };
       const s = flare.at(p, pose, seed);
       const env = enabled ? (flare.env ?? burst)(p) : 0;
       writeSource(out, offset, {
@@ -592,6 +614,7 @@ export function createFlares() {
         spin: (s.spin ?? 0) * DRAMA.speed,
         spawn: 0.8,
         flash: 1,
+        seg: s.seg,
       });
 
       if (p >= 1) {
