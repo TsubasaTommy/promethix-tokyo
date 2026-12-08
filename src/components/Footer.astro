@@ -23,6 +23,17 @@ const base = Astro.url.pathname === '/' ? '' : '/';
   </div>
 </footer>
 
+<script>
+  // フッターの高さを --footer-h に書く。最後の section（Contact）はこれを引いた高さに収め、
+  // 一番下までスクロールしても見出しが画面の上で途切れないようにする（index.astro の .contact）
+  const footer = document.querySelector<HTMLElement>('.site-footer');
+  if (footer) {
+    const set = () => document.documentElement.style.setProperty('--footer-h', `${footer.offsetHeight}px`);
+    set();
+    new ResizeObserver(set).observe(footer);
+  }
+</script>
+
 <style>
   .site-footer {
     background: linear-gradient(180deg, transparent, rgba(5, 8, 34, 0.6));
@@ -50,7 +61,8 @@ const base = Astro.url.pathname === '/' ? '' : '/';
     font-family: var(--font-ui);
     font-size: 0.78rem;
     font-weight: 600;
-    color: var(--smoke-dim);
+    /* 背面は波の粒が動く海なので、淡すぎない色にする */
+    color: var(--smoke);
   }
   .site-footer__nav a:hover { color: var(--gold); }
 

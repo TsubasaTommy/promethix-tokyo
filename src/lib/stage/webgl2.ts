@@ -231,9 +231,9 @@ void main(){
   float sizeRand = fract(a.z * 13.37 + b.y * 7.77 + a.w * 3.11);
   float size = uSize * (0.35 + pow(sizeRand, 4.0) * 1.9);
   gl_PointSize = size * uPixel * (10.0 / gl_Position.w);
-  // 日の出の間は、地平線（フッターの上端）より下の粒を大地に隠す
+  // フッター（海）が見えている間は、地平線より下の粒を海に沈める
   float sy = gl_Position.y / gl_Position.w * 0.5 + 0.5;
-  gl_PointSize *= mix(1.0, smoothstep(uHorizon - 0.012, uHorizon + 0.004, sy), uRise);
+  gl_PointSize *= mix(1.0, smoothstep(uHorizon - 0.012, uHorizon + 0.004, sy), step(0.001, uHorizon));
 
   vHeat = clamp(1.0 - length(p) / 1.9 + (b.y - 0.5) * 0.5, 0.0, 1.0);
 }
@@ -281,16 +281,19 @@ out vec4 fragColor;
 ${NOISE}
 // 日の出（webgpu.ts の SUNRISE_WGSL と同じ式）
 vec3 sunrise(vec3 c, vec2 uv, float aspect, float rise, float h){
-  if (rise <= 0.001) return c;
+  if (rise <= 0.001 && h <= 0.001) return c;
+  // 地平より下（フッター）は海。夜空より暗い藍にして、小さな文字を読みやすくする
+  float above = h > 0.001 ? smoothstep(h - 0.004, h + 0.004, uv.y) : 1.0;
+  vec3 base = mix(c * 0.35 + vec3(0.004, 0.007, 0.022), c, above);
+  if (rise <= 0.001) return base;
   // 空全体が夜明けの色へ移る: 地平の金茜 → 中ほどの葡萄色 → 天頂の明け方の藍（文字が読める暗さに留める）
   float t = clamp((uv.y - h) / max(1.0 - h, 0.01), 0.0, 1.0);
   vec3 dawn = mix(vec3(0.5, 0.15, 0.065), vec3(0.16, 0.05, 0.13), smoothstep(0.0, 0.32, t));
   dawn = mix(dawn, vec3(0.035, 0.05, 0.17), smoothstep(0.35, 1.0, t));
-  // 地平より下（フッター）は暗い大地にして、小さな文字を読みやすくする
-  float above = smoothstep(h - 0.004, h + 0.004, uv.y);
-  dawn = mix(vec3(0.035, 0.022, 0.045), dawn, above);
+  // 地平より下は朝の暗い海
+  dawn = mix(vec3(0.03, 0.022, 0.05), dawn, above);
   // 元の空（雲など）を少しだけ残す
-  vec3 col = mix(c, dawn + (c - vec3(0.02, 0.025, 0.07)) * 0.25, rise * 0.92);
+  vec3 col = mix(base, dawn + (c - vec3(0.02, 0.025, 0.07)) * 0.25, rise * 0.92);
   // 太陽: 本文の列と火の核のあいだで、地平線（フッターの罫線）の向こうから昇る
   vec2 sun = vec2(${SUN.x.toFixed(3)}, h - ${SUN.below.toFixed(3)} + rise * ${SUN.climb.toFixed(3)});
   vec2 d = (uv - sun) * vec2(aspect, 1.0);
@@ -417,15 +420,22 @@ const COMPOSITE_FRAG = /* glsl */ `
 uniform sampler2D uScene;
 uniform sampler2D uBloom;
 uniform float uStrength;
+uniform float uAspect;
 in vec2 vUv;
 out vec4 fragColor;
+// 本文の列の背面を少し暗くし、強い光を押さえる（webgpu.ts の readable() と同じ式）
+vec3 readable(vec3 c, float x, float aspect){
+  float m = mix(0.75, 1.0 - smoothstep(0.42, 0.66, x), smoothstep(0.85, 1.1, aspect));
+  vec3 soft = c / (1.0 + c * 0.9);
+  return mix(c, soft * 0.82, m);
+}
 vec3 toSrgb(vec3 c){
   c = clamp(c, 0.0, 1.0);
   return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
 }
 void main(){
   vec3 c = texture(uScene, vUv).rgb + texture(uBloom, vUv).rgb * uStrength;
-  fragColor = vec4(toSrgb(c), 1.0);
+  fragColor = vec4(toSrgb(readable(c, vUv.x, uAspect)), 1.0);
 }
 `;
 
@@ -477,7 +487,7 @@ export function createWebGL2(canvas: HTMLCanvasElement, small: boolean): StageRe
     prefilter = compile(FULLSCREEN_VERT, PREFILTER_FRAG, ['uSrc', 'uTexel', 'uThreshold']);
     down = compile(FULLSCREEN_VERT, DOWN_FRAG, ['uSrc', 'uTexel']);
     up = compile(FULLSCREEN_VERT, UP_FRAG, ['uSrc', 'uTexel', 'uRadius']);
-    composite = compile(FULLSCREEN_VERT, COMPOSITE_FRAG, ['uScene', 'uBloom', 'uStrength']);
+    composite = compile(FULLSCREEN_VERT, COMPOSITE_FRAG, ['uScene', 'uBloom', 'uStrength', 'uAspect']);
   } catch {
     return null;
   }
@@ -674,6 +684,7 @@ export function createWebGL2(canvas: HTMLCanvasElement, small: boolean): StageRe
       gl.bindTexture(gl.TEXTURE_2D, mips[0].tex);
       gl.uniform1i(composite.u.uBloom, 1);
       gl.uniform1f(composite.u.uStrength, small ? BLOOM.strengthSmall : BLOOM.strength);
+      gl.uniform1f(composite.u.uAspect, width / height);
       gl.bindVertexArray(triVao);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },

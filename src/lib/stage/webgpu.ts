@@ -19,6 +19,7 @@ import { createFlares } from './flares';
 import { EV_ENV, EV_FLASH, EV_STRIDE, EV_TOTAL } from './events';
 import { createFluid, gridFor, GRID_WGSL, trilinear } from './fluid';
 import { BLOOM } from './webgl2';
+import { createWorld } from './world';
 
 /** 炎の粒の割合（シードの b.w がこれ未満の粒が炎になる） */
 const FLAME = 0.4;
@@ -486,9 +487,9 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut 
   let b4 = seeds[ii * 2u + 1u];
   let corner = vec2f(f32(vi & 1u) * 2.0 - 1.0, f32((vi >> 1u) & 1u) * 2.0 - 1.0);
   var clip = F.viewProj * vec4f(P.pos.xyz, 1.0);
-  // 日の出の間は、地平線（フッターの上端）より下の粒を大地に隠す
+  // フッター（海）が見えている間は、地平線より下の粒を海に沈める
   let sy = clip.y / clip.w * 0.5 + 0.5;
-  alpha *= mix(1.0, smoothstep(F.extra.z - 0.012, F.extra.z + 0.004, sy), F.extra.x);
+  alpha *= mix(1.0, smoothstep(F.extra.z - 0.012, F.extra.z + 0.004, sy), step(0.001, F.extra.z));
   let sizeRand = fract(a.z * 13.37 + b4.y * 7.77 + a.w * 3.11);
   let isFlame = P.look.z;
   // 炎の粒は冷えるほど少し広がる（煙のように）
@@ -528,16 +529,19 @@ fn fs(in: VOut) -> @location(0) vec4f {
 /* 日の出（ページの最後まで読むと、空全体が夜明けの色に移り、フッターの罫線を地平線にして太陽が昇る）。webgl2.ts の GLSL と同じ式 */
 const SUNRISE_WGSL = /* wgsl */ `
 fn sunrise(c: vec3f, uv: vec2f, aspect: f32, rise: f32, h: f32) -> vec3f {
-  if (rise <= 0.001) { return c; }
+  if (rise <= 0.001 && h <= 0.001) { return c; }
+  // 地平より下（フッター）は海。夜空より暗い藍にして、小さな文字を読みやすくする（水面の粒は world.ts）
+  let above = select(1.0, smoothstep(h - 0.004, h + 0.004, uv.y), h > 0.001);
+  let base = mix(c * 0.35 + vec3f(0.004, 0.007, 0.022), c, above);
+  if (rise <= 0.001) { return base; }
   // 空全体が夜明けの色へ移る: 地平の金茜 → 中ほどの葡萄色 → 天頂の明け方の藍（文字が読める暗さに留める）
   let t = clamp((uv.y - h) / max(1.0 - h, 0.01), 0.0, 1.0);
   var dawn = mix(vec3f(0.5, 0.15, 0.065), vec3f(0.16, 0.05, 0.13), smoothstep(0.0, 0.32, t));
   dawn = mix(dawn, vec3f(0.035, 0.05, 0.17), smoothstep(0.35, 1.0, t));
-  // 地平より下（フッター）は暗い大地にして、小さな文字を読みやすくする
-  let above = smoothstep(h - 0.004, h + 0.004, uv.y);
-  dawn = mix(vec3f(0.035, 0.022, 0.045), dawn, above);
+  // 地平より下は朝の暗い海
+  dawn = mix(vec3f(0.03, 0.022, 0.05), dawn, above);
   // 元の空（雲など）を少しだけ残す
-  var col = mix(c, dawn + (c - vec3f(0.02, 0.025, 0.07)) * 0.25, rise * 0.92);
+  var col = mix(base, dawn + (c - vec3f(0.02, 0.025, 0.07)) * 0.25, rise * 0.92);
   // 太陽: 本文の列と火の核のあいだで、地平線（フッターの罫線）の向こうから昇る
   let sun = vec2f(${SUN.x.toFixed(3)}, h - ${SUN.below.toFixed(3)} + rise * ${SUN.climb.toFixed(3)});
   let d = (uv - sun) * vec2f(aspect, 1.0);
@@ -547,9 +551,10 @@ fn sunrise(c: vec3f, uv: vec2f, aspect: f32, rise: f32, h: f32) -> vec3f {
   let k = rise * above;
   // 地平に沿って横に広がる朝の光の帯
   let band = exp(-(uv.y - h) * (uv.y - h) * 324.0) * exp(-abs(d.x) * 1.6);
-  col += vec3f(1.0, 0.55, 0.22) * band * 0.55 * k;
-  col += vec3f(1.0, 0.6, 0.28) * exp(-r * r * 22.0) * 0.45 * k * mix(0.5, 1.0, wide);
-  col += vec3f(1.0, 0.86, 0.6) * (1.0 - smoothstep(0.055, 0.062, r)) * 1.1 * k * wide;
+  col += vec3f(1.0, 0.55, 0.22) * band * 0.4 * k;
+  // 光と円盤は控えめにして、太陽の粒（world.ts）の光条と光環を見せる
+  col += vec3f(1.0, 0.6, 0.28) * exp(-r * r * 22.0) * 0.25 * k * mix(0.5, 1.0, wide);
+  col += vec3f(1.0, 0.86, 0.6) * (1.0 - smoothstep(0.055, 0.062, r)) * 0.3 * k * wide;
   return col;
 }
 `;
@@ -790,6 +795,16 @@ fn up(in: VOut) -> @location(0) vec4f {
 }
 `;
 
+/* 本文の列（横長の画面では左寄り、縦長では全幅）の背面を少し暗くし、強い光を押さえる。
+   見せ場や炎が文字に重なっても読めるようにする（WebGL2 版の合成も同じ式） */
+const READABLE_WGSL = /* wgsl */ `
+fn readable(c: vec3f, x: f32, aspect: f32) -> vec3f {
+  let m = mix(0.75, 1.0 - smoothstep(0.42, 0.66, x), smoothstep(0.85, 1.1, aspect));
+  let soft = c / (1.0 + c * 0.9);
+  return mix(c, soft * 0.82, m);
+}
+`;
+
 const COMPOSITE_WGSL = /* wgsl */ `
 ${POST_VS}
 @group(0) @binding(0) var scene: texture_2d<f32>;
@@ -800,10 +815,11 @@ fn toSrgb(x: vec3f) -> vec3f {
   let c = clamp(x, vec3f(0.0), vec3f(1.0));
   return select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c < vec3f(0.0031308));
 }
+${READABLE_WGSL}
 @fragment
 fn fs(in: VOut) -> @location(0) vec4f {
-  let c = textureSample(scene, smp, in.uv).rgb + textureSample(bloom, smp, in.uv).rgb * strength.x;
-  return vec4f(toSrgb(c), 1.0);
+  var c = textureSample(scene, smp, in.uv).rgb + textureSample(bloom, smp, in.uv).rgb * strength.x;
+  return vec4f(toSrgb(readable(c, in.uv.x, strength.y)), 1.0);
 }
 `;
 
@@ -881,15 +897,19 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
     vertex: { module: compMod, entryPoint: 'vs' },
     fragment: { module: compMod, entryPoint: 'fs', targets: [{ format }] },
   });
+  // 空・海・太陽の粒（world.ts）
+  const world = createWorld({ device, common: COMMON, frameBuf, hdr: HDR, small });
   const err = await device.popErrorScope();
   if (err) {
     console.warn('[stage] WebGPU のパイプライン作成に失敗', err.message);
+    world.destroy();
     device.destroy();
     return null;
   }
 
   const ctx = canvas.getContext('webgpu');
   if (!ctx) {
+    world.destroy();
     device.destroy();
     return null;
   }
@@ -1063,8 +1083,10 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
         flash = Math.max(flash, frame[o + EV_ENV] * frame[o + EV_FLASH]);
       }
       bloomStrength[0] = baseStrength * (1 + flash * 0.7);
+      bloomStrength[1] = width / height;
       device.queue.writeBuffer(strengthBuf, 0, bloomStrength);
       device.queue.writeBuffer(frameBuf, 0, frame);
+      world.update(f, width, height);
 
       const enc = device.createCommandEncoder();
 
@@ -1074,6 +1096,7 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
       cp.dispatchWorkgroups(Math.ceil(drawCount / 256));
       // 動きを減らす設定では流体を進めない（炎は出さない）
       if (!f.snap) fluid.encode(cp);
+      world.compute(cp, f);
       cp.end();
 
       const rp = enc.beginRenderPass({
@@ -1085,6 +1108,7 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
       rp.setPipeline(starPipe);
       rp.setBindGroup(0, starGroup);
       rp.draw(4, STARS);
+      world.drawBack(rp, f);
       if (!f.snap) {
         rp.setPipeline(volPipe);
         rp.setBindGroup(0, volGroup);
@@ -1098,6 +1122,7 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
         rp.setBindGroup(0, linesGroup);
         rp.draw(4, 8);
       }
+      world.drawFront(rp, f);
       rp.end();
 
       for (const p of passes) {
@@ -1123,6 +1148,7 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
     destroy() {
       freeTargets();
       fluid.destroy();
+      world.destroy();
       device.destroy();
     },
   };
