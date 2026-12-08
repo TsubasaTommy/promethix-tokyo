@@ -11,5 +11,5 @@ export const SHAPES = {
   orbits: 4, //    Tech      … 4本の軌道（技術スタック4分類）
   path: 5, //      Process   … 縦に降りる道と5つの灯（5工程）
   dust: 6, //      FAQ/会社  … 画面全体に漂う火の粉（本文を読ませるため静かに）
-  flame: 7, //     Contact   … 立ちのぼる炎
+  flame: 7, //     Contact   … フィナーレ（これまでの形が夜空に小さく散らばる）
 } as const;

@@ -44,7 +44,6 @@ const C = {
   wake: linear('#ff9a4a'),
   stroke: linear('#ffc56b'),
   whirl: linear('#ffe2a0'),
-  dawn: linear('#ffd27a'),
   corona: linear('#ffb35c'),
 };
 const FIREWORKS = ['#ff4d6d', '#ffd23f', '#7ae7ff', '#b388ff', '#7dff9a', '#ff9f43', '#ffffff', '#ff6ad5'].map(linear);
@@ -145,7 +144,7 @@ export function createGimmicks(cb: GimmickCallbacks) {
 
   let ctx: GimmickContext | null = null;
   const onCore = (x: number, y: number): boolean => {
-    if (!ctx || Math.round(ctx.state) === 6) return false; // 漂う火の粉には核がない
+    if (!ctx || Math.round(ctx.state) >= 6) return false; // 漂う火の粉とフィナーレには核がない
     return Math.hypot(x - ctx.center[0], y - ctx.center[1]) < 1.7 * ctx.scale;
   };
 
@@ -425,35 +424,15 @@ export function createGimmicks(cb: GimmickCallbacks) {
     });
   };
 
-  /* ── 日の出: 火の核から火が地平を渡って太陽へ届き、太陽のまわりに火の粉の光環が立つ ── */
+  /* ── 日の出: 太陽のまわりに火の粉の光環が立つ ── */
   let corona: Active | null = null;
-  let dawnSent = false;
   const sunrise = (c: GimmickContext) => {
     const rise = c.sun[2];
     if (rise < 0.02) {
       // 沈んだら（ページの最後から離れたら）片付ける
       release(corona);
       corona = null;
-      dawnSent = false;
       return;
-    }
-    if (!dawnSent && rise > 0.04) {
-      dawnSent = true;
-      // 火の核の根元から、地平に沿って太陽まで火が走る
-      const from: Vec3 = [c.center[0], c.center[1] - 1.6 * c.scale, 0.2];
-      alloc({
-        t: 0,
-        duration: 1.5,
-        at: (t) => {
-          const p = Math.min(1, t / 1.1);
-          const e = 1 - Math.pow(1 - p, 2);
-          const to = c.sun;
-          const x = from[0] + (to[0] - from[0]) * e;
-          const y = from[1] + (to[1] - from[1]) * e + Math.sin(p * Math.PI) * 0.35;
-          const vx = (to[0] - from[0]) * 2;
-          return { pos: [x, y, 0.2], vel: [vx, 0, 0], radius: 0.14, heat: 0.55, env: Math.min(1, t * 6) * (1 - Math.max(0, (t - 1.1) / 0.4)), color: C.dawn, tint: 1, spawn: 0.7, flash: 0.5, seg: 0.9 };
-        },
-      });
     }
     if (!corona && rise > 0.12) {
       const a: Active = {
@@ -604,14 +583,6 @@ export function createGimmicks(cb: GimmickCallbacks) {
     /** 投げた核の、元の場所からのずれ（ワールド） */
     get coreOffset(): [number, number] {
       return coreOff;
-    },
-    /** 何か動いているか（60fps で描くべきか） */
-    get busy() {
-      // 本文の項目に合わせて燃えたまま落ち着いた火は数えない（読んでいる間ずっと 60fps で回さない）
-      // 昇りきった太陽の光環も同じ（ページの最後で止まって読んでいる間）
-      const settledFocus = (a: Active | null) =>
-        (a === focusSrc && (focusEnv > 0.98 || focusEnv < 0.02)) || (a === corona && !!ctx && ctx.sun[2] > 0.98 && a.t > 1.5);
-      return !!press || slots.some((a) => a && !settledFocus(a)) || pending.length > 0 || Math.hypot(coreOff[0], coreOff[1]) > 0.002;
     },
     /** スクロールなど、ポインタ以外の操作 */
     touch() {

@@ -20,6 +20,7 @@ import { EV_ENV, EV_FLASH, EV_STRIDE, EV_TOTAL } from './events';
 import { createFluid, gridFor, GRID_WGSL, trilinear } from './fluid';
 import { BLOOM } from './webgl2';
 import { createWorld } from './world';
+import { createSeaside } from './seaside';
 
 /** 炎の粒の割合（シードの b.w がこれ未満の粒が炎になる） */
 const FLAME = 0.4;
@@ -27,7 +28,7 @@ const FLAME = 0.4;
 /**
  * シーン（形の番号）ごとの火の性格。スクロールに合わせて隣どうしを補間し、流体と色に渡す。
  * 並びは ember-shapes.ts の番号順。縁の色（tint）はシーンどうしで色相が被らないように選んである
- * （橙・金・深紅・菫・青緑・紅紫・黄緑・白熱）。ときどき起こる見せ場は flares.ts。
+ * （橙・金・深紅・菫・青緑・紅紫・黄緑・銀）。ときどき起こる見せ場は flares.ts。
  */
 interface Mood {
   /** 浮力（負なら炎が下へ流れ落ちる） */
@@ -75,9 +76,13 @@ const MOODS: Mood[] = [
   { buoyancy: -1.6, cool: 0.35, vorticity: 4, flicker: 0.5, swirl: 0, radial: 0, wind: 0, drag: 0.5, tint: '#ff3fb4', tintAmount: 0.45, axis: [0, 1, 0], twinkle: 0.2, life: 1.6, volume: 0.8 },
   // 6 漂う火の粉: 風に流れて瞬く蛍火（黄緑）
   { buoyancy: 0.5, cool: 0.12, vorticity: 2, flicker: 0.8, swirl: 0.2, radial: 0, wind: 0.45, drag: 0.9, tint: '#b6ff5c', tintAmount: 0.5, axis: [0, 1, 0], twinkle: 1, life: 2.6, volume: 0.5, glow: 2.6 },
-  // 7 立ちのぼる炎: いちばん強く燃え上がる（白熱）
-  { buoyancy: 6.0, cool: 0.6, vorticity: 7, flicker: 0.85, swirl: 0, radial: 0, wind: 0, drag: 0.3, tint: '#fff3dc', tintAmount: 0.5, axis: [0, 1, 0], twinkle: 0, life: 1, volume: 1.2 },
+  // 7 フィナーレ: 核は消え、小さな形と瞬く星が夜空に散らばる（銀）。炎は静かに冷ます
+  { buoyancy: 0.3, cool: 0.9, vorticity: 2, flicker: 0.2, swirl: 0, radial: 0, wind: 0, drag: 0.8, tint: '#e6ebff', tintAmount: 0.4, axis: [0, 1, 0], twinkle: 1, life: 1, volume: 0.3, glow: 1.4 },
 ];
+/** フィナーレの星の色（淡い金・薔薇・水色・藤・若葉・杏） */
+const FINALE_JEWELS = ['#ffe3a3', '#ffb3c7', '#a8e8ff', '#c9b8ff', '#bff5c8', '#ffc59a']
+  .map((h) => `vec3f(${linear(h).map((v) => v.toFixed(4)).join(', ')})`)
+  .join(', ');
 const MOOD_VEC = MOODS.map((m) => {
   const t = linear(m.tint);
   return [
@@ -257,7 +262,7 @@ fn rot(p: vec2f, a: f32) -> vec2f {
 }
 
 // 形の定義。webgl2.ts の GLSL shape() と同じ数式。w は不透明度
-fn shape(i: i32, a: vec4f, b: vec3f, time: f32) -> vec4f {
+fn baseShape(i: i32, a: vec4f, b: vec3f, time: f32) -> vec4f {
   if (i == 0) {
     let d = sphereDir(a.x, a.y);
     if (a.w > 0.82) {
@@ -331,6 +336,36 @@ fn shape(i: i32, a: vec4f, b: vec3f, time: f32) -> vec4f {
   return vec4f(p, (1.0 - life) * 1.15);
 }
 
+// 7 フィナーレ（Contact）: 火の核は消え、これまでの形が小さくなって夜空に散らばる（順に灯る）。残りは瞬く星。
+// 座標はワールド座標そのまま（scene.ts の配置は中心・倍率 1、回転なし）。形の並びは横長と縦長で別（縦長は本文が全幅なので、画面上端の空いた帯に小さく並べ、星も淡くする）
+fn finale(a: vec4f, b: vec3f, time: f32) -> vec4f {
+  let hh = ${(Math.tan(FOV / 2) * CAMERA_Z).toFixed(4)};
+  let hw = hh * F.res.w;
+  let g = floor(a.w * 14.0);
+  if (g >= 6.0) {
+    let tw = pow(0.5 + 0.5 * sin(time * (0.8 + b.x * 3.0) + b.y * 40.0), 10.0);
+    // 日の出の空は前のまま見せるので、星は夜明けとともに消す
+    return vec4f((a.x - 0.5) * 2.1 * hw, (a.y - 0.5) * 2.1 * hh, (a.z - 0.5) * 2.0, (0.12 + tw * 1.3) * (1.0 - F.extra.x) * select(0.4, 1.0, F.res.w > 1.0));
+  }
+  var wideA = array<vec3f, 7>(vec3f(0.80, 0.60, 0.26), vec3f(0.47, 0.80, 0.20), vec3f(0.87, 0.15, 0.16), vec3f(0.60, 0.25, 0.16), vec3f(0.42, 0.33, 0.17), vec3f(0.78, -0.12, 0.13), vec3f(0.55, -0.30, 0.20));
+  var tallA = array<vec3f, 7>(vec3f(0.55, 0.86, 0.12), vec3f(-0.55, 0.88, 0.09), vec3f(0.00, 0.92, 0.07), vec3f(-0.82, 0.68, 0.07), vec3f(0.82, 0.66, 0.07), vec3f(-0.25, 0.72, 0.05), vec3f(0.25, 0.70, 0.09));
+  let gi = i32(g);
+  let anchor = select(tallA[gi], wideA[gi], F.res.w > 1.0);
+  // 0 太陽・1 輪・2 三つの火・3 星団・4 軌道・5 道（6 番目以降は星）
+  let local = baseShape(gi, vec4f(a.xyz, fract(a.w * 14.0)), b, time);
+  let xz = rot(local.xz, time * 0.25 + g * 0.9);
+  // 形ごとに周期と位相の違う出入り（ランダムな順で、いつも2〜3個だけがうっすら浮かぶ）。よく見たら見えるくらいの淡さ
+  let per = 8.0 + fract(sin(g * 12.9898) * 43758.5453) * 7.0;
+  let ph = fract(time / per + fract(g * 0.618));
+  let vis = smoothstep(0.0, 0.2, ph) * smoothstep(0.55, 0.35, ph);
+  let p = vec3f(anchor.x * hw, anchor.y * hh, 0.0) + vec3f(xz.x, local.y, xz.y) * anchor.z;
+  return vec4f(p, local.w * 0.15 * vis * (1.0 - F.extra.x * 0.4));
+}
+fn shape(i: i32, a: vec4f, b: vec3f, time: f32) -> vec4f {
+  if (i == 7) { return finale(a, b, time); }
+  return baseShape(i, a, b, time);
+}
+
 fn hash(n: u32) -> f32 {
   var x = n * 747796405u + 2891336453u;
   x = ((x >> ((x >> 28u) + 4u)) ^ x) * 277803737u;
@@ -375,7 +410,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 
   let goal = (F.model * vec4f(p, 1.0)).xyz;
   let center = F.model[3].xyz;
-  let heat = clamp(1.0 - length(p) / 1.9 + (b.y - 0.5) * 0.5, 0.0, 1.0);
+  // フィナーレの粒は中心から遠いので、熱さ（色）は粒ごとの乱数にし、流体には熱を積まない
+  let fin = select(select(0.0, t, i1 == 7), 1.0, i0 == 7);
+  let heat = mix(clamp(1.0 - length(p) / 1.9 + (b.y - 0.5) * 0.5, 0.0, 1.0), 0.25 + 0.75 * b.y, fin);
 
   var P = parts[i];
   if (snap > 0.5) {
@@ -409,7 +446,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     vel += acc * dt;
     P.look = vec4f(heat, alpha * ig, 0.0, 0.0);
     // 熱い粒はいるセルに熱を積む（流体の熱源）
-    let give = heat * alpha * ig;
+    let give = heat * alpha * ig * (1.0 - fin);
     if (give > 0.02 && gInside(pos)) {
       atomicAdd(&heatAcc[gIdx(vec3i(floor(gCoord(pos) + 0.5)))], i32(give * 256.0));
     }
@@ -496,7 +533,11 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut 
   let grow = mix(1.0, 1.0 + (1.0 - P.pos.w) * 0.9, isFlame);
   // 瞬くシーン（蛍火・星雲）では粒を少し大きく、にじむ光にする
   // 瞬くシーン・見せ場で生まれた粒は少し大きく
-  let size = F.misc.w * F.look.y * (0.35 + pow(sizeRand, 4.0) * 1.9) * grow * (1.0 + F.mood3.w * 0.8 + min(P.look.w, 1.0) * 0.7) * F.res.z * (10.0 / clip.w);
+  // フィナーレの星（finale() の 7 以上の組）は小粒にする
+  let finAmt = clamp(F.params.x - ${LAST_SHAPE - 1}.0, 0.0, 1.0);
+  let fg = i32(floor(a.w * 14.0));
+  let finStar = select(0.0, finAmt, fg >= 6 && P.look.z < 0.5);
+  let size = mix(1.0, 0.55, finStar) * F.misc.w * F.look.y * (0.35 + pow(sizeRand, 4.0) * 1.9) * grow * (1.0 + F.mood3.w * 0.8 + min(P.look.w, 1.0) * 0.7) * F.res.z * (10.0 / clip.w);
   clip = vec4f(clip.xy + corner * size / F.res.xy * clip.w, clip.zw);
   o.pos = clip;
   o.uv = corner;
@@ -505,6 +546,15 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut 
   col = mix(col, vec3f(0.32, 0.03, 0.006), isFlame * smoothstep(0.35, 0.0, P.look.x));
   // シーンによっては冷えた縁が別の色に染まる（菫・蒼・金緑など）
   col = mix(col, F.mood2.rgb * 1.3, F.mood2.w * smoothstep(0.75, 0.15, P.look.x));
+  // フィナーレ: 小さな形は目立たない淡い銀青に、星は粒ごとに色の違う小粒にしてきらめかせる（finale() と同じ組み分け）
+  if (finAmt > 0.0 && isFlame < 0.5) {
+    if (fg < 6) {
+      col = mix(col, vec3f(0.42, 0.45, 0.62), finAmt * 0.85);
+    } else {
+      var jewels = array<vec3f, 6>(${FINALE_JEWELS});
+      col = mix(col, jewels[u32(fract(a.x * 91.7 + a.y * 37.3) * 6.0) % 6u] * 1.8, finAmt);
+    }
+  }
   // 熱源から生まれた粒は、その熱源の色で光る
   if (P.look.w > 0.5) {
     let e = F.ev[min(u32(P.look.w - 0.5), ${EVENTS - 1}u)];
@@ -899,9 +949,12 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
   });
   // 空・海・太陽の粒（world.ts）
   const world = createWorld({ device, common: COMMON, frameBuf, hdr: HDR, small });
+  // 海辺でときどき起こる出来事（seaside.ts）
+  const seaside = createSeaside({ device, common: COMMON, frameBuf, hdr: HDR, world });
   const err = await device.popErrorScope();
   if (err) {
     console.warn('[stage] WebGPU のパイプライン作成に失敗', err.message);
+    seaside.destroy();
     world.destroy();
     device.destroy();
     return null;
@@ -909,6 +962,7 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
 
   const ctx = canvas.getContext('webgpu');
   if (!ctx) {
+    seaside.destroy();
     world.destroy();
     device.destroy();
     return null;
@@ -1069,7 +1123,8 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
       const mt = st - Math.floor(st);
       for (let k = 0; k < 20; k++) frame[U.mood0 + k] = m0[k] + (m1[k] - m0[k]) * mt;
       // 日の出はページの締めくくりなので、その間は見せ場を起こさない
-      flares.update(f.dt, f.state, f.model, !f.snap && f.ignite >= 1 && f.sunrise < 0.05, frame, U.ev);
+      // フィナーレ（形 7）には核がないので見せ場も起こさない
+      flares.update(f.dt, f.state, f.model, !f.snap && f.ignite >= 1 && f.sunrise < 0.05 && f.state < LAST_SHAPE - 0.5, frame, U.ev);
       frame.set(f.events, U.ev + EV_STRIDE);
       // 熱源ごとのループ（シェーダー）は、燃えている最後の熱源までで打ち切る
       let evN = 0;
@@ -1086,6 +1141,7 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
       bloomStrength[1] = width / height;
       device.queue.writeBuffer(strengthBuf, 0, bloomStrength);
       device.queue.writeBuffer(frameBuf, 0, frame);
+      seaside.update(f, width, height);
       world.update(f, width, height);
 
       const enc = device.createCommandEncoder();
@@ -1123,6 +1179,7 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
         rp.draw(4, 8);
       }
       world.drawFront(rp, f);
+      seaside.draw(rp);
       rp.end();
 
       for (const p of passes) {
@@ -1148,6 +1205,7 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
     destroy() {
       freeTargets();
       fluid.destroy();
+      seaside.destroy();
       world.destroy();
       device.destroy();
     },
