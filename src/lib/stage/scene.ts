@@ -27,6 +27,7 @@
  */
 
 import { SHAPES } from '@/lib/ember-shapes';
+import { loadEarth } from './earth';
 import { canHover, clamp01, reducedMotion } from '@/lib/env';
 import { EV_STRIDE, USER_SLOTS } from './events';
 import { createGimmicks, type Gimmicks, type GimmickContext } from './gimmicks';
@@ -41,9 +42,9 @@ const LAYOUT_WIDE: [number, number, number, number][] = [
   [2.7, 0.4, 0.92, 1.0],
   [2.7, 0.0, 0.9, 0.8],
   [2.3, -0.1, 0.78, 0.75],
-  [2.9, 0.1, 0.9, 0.75],
+  [2.75, 0.1, 0.75, 0.75],
   [3.05, 0.0, 0.82, 0.58],
-  [3.2, 0.0, 0.85, 0.8],
+  [3.0, -0.1, 0.72, 0.8],
   [0.0, 0.0, 1.0, 0.45],
   // フィナーレ（Contact）は形の座標をワールド座標そのままに使う（中心・倍率 1）
   [0.0, 0.0, 1.0, 1.0],
@@ -147,6 +148,8 @@ export interface StageRenderer {
   resize(width: number, height: number, ratio: number): void;
   /** 描く粒の割合（0〜1） */
   setCount(fraction: number): void;
+  /** 形 3 夜の地球の点の表を渡す（earth.ts の loadEarth() の結果。渡すまでは数式の球で描く） */
+  setEarth(data: Float32Array): void;
   render(f: FrameState): void;
   destroy(): void;
 }
@@ -658,6 +661,14 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
   document.addEventListener('visibilitychange', onVisibility);
   if (!still) start();
 
+  // 形 3 夜の地球の点の表は描き始めてから取りに行く（取れなければ数式の球のまま）
+  let alive = true;
+  loadEarth().then((data) => {
+    if (!alive || !data) return;
+    renderer.setEarth(data);
+    requestFrame();
+  });
+
   return {
     kind: renderer.kind,
     destroy() {
@@ -677,6 +688,7 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
       gim?.destroy();
       clearTimeout(toastTimer);
       document.removeEventListener('visibilitychange', onVisibility);
+      alive = false;
       renderer.destroy();
       document.documentElement.classList.remove('has-ember');
       delete document.documentElement.dataset.stage;

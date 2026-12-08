@@ -1083,6 +1083,9 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
       for (let i = mips.length - 2; i >= 0; i--) passes.push(postPass(upPipe, mips[i + 1], mips[i], 'load', BLOOM.radius));
       compGroup = group(compPipe, [scene.createView(), mips[0].createView(), sampler, { buffer: strengthBuf }]);
     },
+    setEarth() {
+      // Task 5 で実装する
+    },
     setCount(fraction) {
       drawCount = Math.max(256, Math.round(COUNT * fraction));
     },

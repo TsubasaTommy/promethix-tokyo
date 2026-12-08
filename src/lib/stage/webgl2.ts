@@ -8,6 +8,7 @@
  */
 
 import { CAMERA_Z, FIRE, FOV, LAST_SHAPE, SUN, type FrameState, type StageRenderer } from './scene';
+import { EARTH_N, GEO_GLSL, SHAPES_GLSL } from './geo';
 
 const NOISE = /* glsl */ `
 // Ashima Arts / Stefan Gustavson の 3D simplex noise（MIT）
@@ -74,8 +75,12 @@ in vec3 position;
 in vec4 aSeed;
 uniform mat4 uModel;
 uniform mat4 uViewProj;
+// 形 3 夜の地球の点の表（128 × 64。geo.ts の EARTH_N 個）。読み込むまでは uEarthReady = 0
+uniform highp sampler2D uEarth;
+uniform float uEarthReady;
 out float vHeat;
 out float vAlpha;
+out vec4 vTint;
 
 #define PI 3.14159265359
 ${NOISE}
@@ -87,6 +92,13 @@ vec3 sphereDir(float u, float v){
   return vec3(r * cos(th), z, r * sin(th));
 }
 mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+
+// 形の中の色（形 3・5 が書く。rgb はリニア、a は混ぜる量）
+vec4 gTint;
+vec4 earthAt(float idx){ int i = int(idx); return texelFetch(uEarth, ivec2(i % 128, i / 128), 0); }
+float earthReady(){ return uEarthReady; }
+${GEO_GLSL}
+${SHAPES_GLSL}
 
 // a: 1つ目の乱数（aSeed） / b: 2つ目の乱数（position に入れてある）。いずれも 0〜1
 // 戻り値の w は不透明度（コロナや火の粉が外へ抜けるにつれて消える）
@@ -121,17 +133,7 @@ vec4 baseShape(int i, vec4 a, vec3 b){
     vec3 c = vec3(cos(ang) * 1.45, sin(ang) * 1.35 - 0.15, 0.0);
     return vec4(c + sphereDir(a.x, a.y) * 0.68 * pow(a.z, 0.42), 1.0);
   }
-  if (i == 3) {
-    // 4つの星団。7% は隣の星団へ伸びる糸になる
-    float k = floor(a.w * 4.0);
-    float k2 = mod(k + 1.0, 4.0);
-    vec3 c  = vec3(cos(k  * 1.9 + 0.5) * 1.75, sin(k  * 2.4 + 0.3) * 1.5, sin(k  * 1.3) * 0.7);
-    vec3 c2 = vec3(cos(k2 * 1.9 + 0.5) * 1.75, sin(k2 * 2.4 + 0.3) * 1.5, sin(k2 * 1.3) * 0.7);
-    if (b.z < 0.07) {
-      return vec4(mix(c, c2, b.x) + (vec3(a.x, a.y, a.z) - 0.5) * 0.04, 0.55);
-    }
-    return vec4(c + sphereDir(a.x, a.y) * pow(a.z, 1.8) * 0.85, 1.0);
-  }
+  if (i == 3) return earthShape(a, b, uTime);
   if (i == 4) {
     // 傾きの違う4本の軌道
     float k = floor(a.w * 4.0);
@@ -142,18 +144,7 @@ vec4 baseShape(int i, vec4 a, vec3 b){
     p.xz = rot(k * 0.85) * p.xz;
     return vec4(p, 1.0);
   }
-  if (i == 5) {
-    // 上から下へ降りる道と、そこに並ぶ5つの灯
-    if (a.w < 0.5) {
-      float k = floor(a.y * 5.0);
-      float tk = (k + 0.5) / 5.0;
-      vec3 c = vec3(sin(tk * PI * 1.4) * 0.55, (0.5 - tk) * 5.2, 0.0);
-      return vec4(c + sphereDir(a.z, b.x) * 0.3 * pow(b.y, 0.5), 1.0);
-    }
-    float t = a.x;
-    vec3 p = vec3(sin(t * PI * 1.4) * 0.55, (0.5 - t) * 5.2, 0.0) + (b - 0.5) * 0.07;
-    return vec4(p, 0.6);
-  }
+  if (i == 5) return cityShape(a, b, uTime);
   if (i == 6) {
     // 画面全体に漂う火の粉。ゆっくり昇り、上で消えて下から戻る
     float y = fract(a.y + uTime * (0.006 + a.z * 0.01));
@@ -184,7 +175,10 @@ vec4 finale(vec4 a, vec3 b){
   int gi = int(g);
   vec3 anchor = uAspect > 1.0 ? wideA[gi] : tallA[gi];
   vec4 local = baseShape(gi, vec4(a.xyz, fract(a.w * 14.0)), b);
-  vec2 xz = rot(uTime * 0.25 + g * 0.9) * local.xz;
+  // フィナーレの小さな形は淡い銀青のまま（地球と街の色は付けない）
+  gTint = vec4(0.0);
+  // 地球（日本を正面に保つ）と街（大通りの向きを保つ）は回さない
+  vec2 xz = (gi == 3 || gi == 5) ? local.xz : rot(uTime * 0.25 + g * 0.9) * local.xz;
   float per = 8.0 + fract(sin(g * 12.9898) * 43758.5453) * 7.0;
   float ph = fract(uTime / per + fract(g * 0.618));
   float vis = smoothstep(0.0, 0.2, ph) * (1.0 - smoothstep(0.35, 0.55, ph));
@@ -209,9 +203,14 @@ void main(){
   if (uSnap > 0.5) t = step(0.5, f);
 
   // 形を移していないとき（t が 0 か 1）は片方だけ算出する
+  gTint = vec4(0.0);
   vec4 A = t < 1.0 ? shape(i0, a, b) : vec4(0.0);
+  vec4 tintA = gTint;
+  gTint = vec4(0.0);
   vec4 B = t > 0.0 ? shape(i1, a, b) : A;
-  if (t >= 1.0) A = B;
+  vec4 tintB = t > 0.0 ? gTint : tintA;
+  if (t >= 1.0) { A = B; tintA = tintB; }
+  vTint = mix(tintA, tintB, t);
   vec3 p = mix(A.xyz, B.xyz, t);
   float alpha = mix(A.w, B.w, t);
 
@@ -275,12 +274,15 @@ uniform vec3 uHot;
 uniform float uOpacity;
 in float vHeat;
 in float vAlpha;
+in vec4 vTint;
 void main(){
   float d = length(gl_PointCoord - 0.5);
   float m = smoothstep(0.5, 0.0, d);
   m *= m;
   vec3 col = mix(uCold, uWarm, smoothstep(0.0, 0.55, vHeat));
   col = mix(col, uHot, smoothstep(0.6, 1.0, vHeat));
+  // 形 3・5 の粒は形の中の色（陸の瑠璃・街明かりの琥珀・車の白と赤など）
+  col = mix(col, vTint.rgb * 1.3, vTint.a);
   fragColor = vec4(col, m * vAlpha * uOpacity);
 }
 `;
@@ -508,7 +510,7 @@ export function createWebGL2(canvas: HTMLCanvasElement, small: boolean): StageRe
   try {
     ember = compile(EMBER_VERT, EMBER_FRAG, [
       'uTime', 'uState', 'uIgnite', 'uBurst', 'uPixel', 'uSize', 'uSnap', 'uOpacity', 'uPointer', 'uPointerOn', 'uRise', 'uHorizon', 'uAspect',
-      'uModel', 'uViewProj', 'uCold', 'uWarm', 'uHot',
+      'uModel', 'uViewProj', 'uCold', 'uWarm', 'uHot', 'uEarth', 'uEarthReady',
     ]);
     sky = compile(SKY_VERT, SKY_FRAG, ['uTop', 'uBottom', 'uGlow', 'uGlowAt', 'uAspect', 'uTime', 'uScroll', 'uRise', 'uHorizon']);
     star = compile(STAR_VERT, STAR_FRAG, ['uTime', 'uScroll', 'uPixel', 'uViewProj', 'uRise']);
@@ -587,6 +589,14 @@ export function createWebGL2(canvas: HTMLCanvasElement, small: boolean): StageRe
     targets.length = 0;
   };
 
+  /* 形 3 夜の地球の点の表。読み込むまでは 1 × 1 の空のテクスチャを結んでおく（シェーダーは uEarthReady で読まない） */
+  const earthTex = gl.createTexture()!;
+  gl.bindTexture(gl.TEXTURE_2D, earthTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 1, 1, 0, gl.RGBA, gl.FLOAT, new Float32Array(4));
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  let earthReady = 0;
+
   let width = 1;
   let height = 1;
   let ratio = 1;
@@ -632,6 +642,12 @@ export function createWebGL2(canvas: HTMLCanvasElement, small: boolean): StageRe
     },
     setCount(fraction) {
       drawCount = Math.round(COUNT * fraction);
+    },
+    setEarth(data) {
+      if (data.length !== EARTH_N * 4) return;
+      gl.bindTexture(gl.TEXTURE_2D, earthTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 128, EARTH_N / 128, 0, gl.RGBA, gl.FLOAT, data);
+      earthReady = 1;
     },
     render(f: FrameState) {
       if (!scene) return;
@@ -684,6 +700,10 @@ export function createWebGL2(canvas: HTMLCanvasElement, small: boolean): StageRe
       gl.uniform3fv(u.uCold, fire.cold);
       gl.uniform3fv(u.uWarm, fire.warm);
       gl.uniform3fv(u.uHot, fire.hot);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, earthTex);
+      gl.uniform1i(u.uEarth, 0);
+      gl.uniform1f(u.uEarthReady, earthReady);
       gl.bindVertexArray(emberVao);
       gl.drawArrays(gl.POINTS, 0, drawCount);
 
@@ -719,6 +739,7 @@ export function createWebGL2(canvas: HTMLCanvasElement, small: boolean): StageRe
     },
     destroy() {
       freeTargets();
+      gl.deleteTexture(earthTex);
       buffers.forEach((b) => gl.deleteBuffer(b));
       [ember, sky, star, prefilter, down, up, composite].forEach((p) => gl.deleteProgram(p.prog));
       gl.getExtension('WEBGL_lose_context')?.loseContext();
