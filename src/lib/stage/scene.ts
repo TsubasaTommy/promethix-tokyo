@@ -41,21 +41,23 @@ const LAYOUT_WIDE: [number, number, number, number][] = [
   [2.7, 0.4, 0.92, 1.0],
   [2.7, 0.0, 0.9, 0.8],
   [2.3, -0.1, 0.78, 0.75],
-  [2.95, 0.0, 0.8, 0.62],
+  [2.9, 0.1, 0.9, 0.75],
   [3.05, 0.0, 0.82, 0.58],
-  [3.4, 0.0, 1.0, 0.8],
+  [3.2, 0.0, 0.85, 0.8],
   [0.0, 0.0, 1.0, 0.45],
   // フィナーレ（Contact）は形の座標をワールド座標そのままに使う（中心・倍率 1）
   [0.0, 0.0, 1.0, 1.0],
 ];
+/** 形ごとの「回してよい度合い」（1 回す / 0 止める）。3 地球・5 街・7 フィナーレは止める */
+const SPIN = [1, 1, 1, 0, 1, 0, 1, 0];
 const LAYOUT_TALL: [number, number, number, number][] = [
   // Hero は見出しより上の空いた場所に置く（index.astro のモバイル Hero で上部を空けてある）
   [0.0, 1.85, 0.62, 0.9],
   [0.0, 0.4, 0.62, 0.38],
   [0.0, 0.3, 0.5, 0.36],
-  [0.0, 0.0, 0.62, 0.34],
+  [0.0, 0.2, 0.6, 0.32],
   [0.0, 0.2, 0.62, 0.36],
-  [1.25, 0.0, 0.8, 0.3],
+  [0.6, 0.0, 0.55, 0.3],
   [0.0, 0.0, 0.8, 0.32],
   [0.0, 0.0, 1.0, 1.0],
 ];
@@ -515,11 +517,12 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
     // 投げた核のずれ（gimmicks.ts）を足す
     const gx = lerp(L0[0], L1[0], tt) + (gim?.coreOffset[0] ?? 0);
     const gy = lerp(L0[1], L1[1], tt) + (gim?.coreOffset[1] ?? 0);
-    // フィナーレ（最後の形）では回転をほどいて止める（夜空に散らばった形が画面の上を巡らないように）
-    const fin = Math.max(0, Math.min(1, f.state - (LAST_SHAPE - 1)));
+    // 回してよい形だけ回す。地球（日本を正面に保つ）・街（大通りを奥から手前へ保つ）・フィナーレ
+    // （夜空に散らばった形が画面の上を巡らないように）では、回転を近いほうの向きへほどいて止める
+    const free = lerp(SPIN[k0], SPIN[k1], tt);
     const spin = still ? 0 : (f.time * 0.07 + scrollSmooth * 2.2) % (Math.PI * 2);
-    const ry = lerp(spin, spin > Math.PI ? Math.PI * 2 : 0, smooth(fin));
-    const rx = Math.sin(f.time * 0.11) * 0.08 * (1 - fin);
+    const ry = lerp(spin > Math.PI ? Math.PI * 2 : 0, spin, smooth(free));
+    const rx = Math.sin(f.time * 0.11) * 0.08 * free;
     modelMatrix(gx, gy, rx, ry, lerp(L0[2], L1[2], tt), f.model);
     f.opacity = lerp(L0[3], L1[3], tt);
 
