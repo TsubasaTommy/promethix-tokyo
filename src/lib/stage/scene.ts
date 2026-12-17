@@ -470,6 +470,7 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
       const el = e.currentTarget as HTMLElement;
       const r = el.getBoundingClientRect();
       f.mascot = el.dataset.mascot ?? '';
+      mascotAt = f.time;
       f.mascotFrom[0] = (r.left + r.width / 2) / innerWidth;
       f.mascotFrom[1] = 1 - (r.top + r.height / 2) / innerHeight;
     };
@@ -501,6 +502,7 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
   // 形の y 軸まわりの回転（状態を持つ。回さない形へ移るあいだは、近いほうの1周の切れ目へ少しずつ戻す）
   let spinY = 0;
   let mascotDim = 0;
+  let mascotAt = 0;
   let spinScroll = 0;
   let lastScrollY = scrollY;
   let scrollVel = 0;
@@ -572,7 +574,9 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
     modelMatrix(gx, gy, rx, ry, lerp(L0[2], L1[2], tt), f.model);
     f.opacity = lerp(L0[3], L1[3], tt);
     // 技術のマスコット（mascots.ts）が出ている間は、核を少し暗くして形を読みやすくする
-    mascotDim = damp(mascotDim, f.mascot ? 1 : 0, f.mascot ? 4 : 1.2, dt);
+    // （形は組み上がってから崩れて消えるので、乗せたままでも 3.5 秒で戻す。'any' は次々と出るので乗せている間ずっと）
+    const showing = f.mascot === 'any' || (f.mascot !== '' && f.time - mascotAt < 3.5);
+    mascotDim = damp(mascotDim, showing ? 1 : 0, showing ? 4 : 1.2, dt);
     f.opacity *= 1 - 0.55 * mascotDim;
 
     skyAt(scrollSmooth, f);

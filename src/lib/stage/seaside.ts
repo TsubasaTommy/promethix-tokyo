@@ -14,7 +14,7 @@
  * 起きた出来事の名前は <html data-sea-event> に出る。動きを減らす設定では起きない。
  */
 
-import { linear, type FrameState } from './scene';
+import type { FrameState } from './scene';
 import type { StageWorld } from './world';
 import { ellipse, line, poly, rasterize, rects, type SpriteDef } from './sprites';
 

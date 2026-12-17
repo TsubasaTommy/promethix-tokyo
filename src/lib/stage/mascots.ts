@@ -345,24 +345,11 @@ interface SlotState {
 export function createMascots(o: MascotsOptions) {
   const { device, common, frameBuf, hdr } = o;
 
-  // 形を粒にして 1 本のバッファに並べる
-  const ranges = {} as Record<Exclude<MascotKey, 'any'>, { first: number; count: number; step: number }>;
-  const allPts: number[] = [];
-  const allCols: number[] = [];
-  for (const [name, def] of Object.entries(MASCOT_SPRITES) as [Exclude<MascotKey, 'any'>, SpriteDef][]) {
-    const { pts, cols } = rasterize(def);
-    ranges[name] = { first: allPts.length / 4, count: pts.length / 4, step: def.step };
-    for (const v of pts) allPts.push(v);
-    for (const v of cols) allCols.push(v);
-  }
-  const buf = (data: Float32Array) => {
+  const buf = (data: Float32Array<ArrayBuffer>) => {
     const b = device.createBuffer({ size: Math.max(16, data.byteLength), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(b, 0, data);
     return b;
   };
-  const ptsBuf = buf(new Float32Array(allPts));
-  const colsBuf = buf(new Float32Array(allCols));
-
   const mod = device.createShaderModule({ code: MASCOT_WGSL(common) });
   const blend = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' } as const;
   const pipe = device.createRenderPipeline({
@@ -374,17 +361,35 @@ export function createMascots(o: MascotsOptions) {
   const slotBufs = Array.from({ length: SLOTS }, () =>
     device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }),
   );
-  const groups = slotBufs.map((b) =>
-    device.createBindGroup({
-      layout: pipe.getBindGroupLayout(0),
-      entries: [
-        { binding: 0, resource: { buffer: frameBuf } },
-        { binding: 1, resource: { buffer: b } },
-        { binding: 2, resource: { buffer: ptsBuf } },
-        { binding: 3, resource: { buffer: colsBuf } },
-      ],
-    }),
-  );
+  /** 形を粒にして 1 本のバッファに並べる。触れられるまで作らない（タッチ端末などでは使われないので） */
+  let gpu: { ranges: Record<Exclude<MascotKey, 'any'>, { first: number; count: number; step: number }>; bufs: GPUBuffer[]; groups: GPUBindGroup[] } | null = null;
+  const ensure = () => {
+    if (gpu) return gpu;
+    const ranges = {} as Record<Exclude<MascotKey, 'any'>, { first: number; count: number; step: number }>;
+    const allPts: number[] = [];
+    const allCols: number[] = [];
+    for (const [name, def] of Object.entries(MASCOT_SPRITES) as [Exclude<MascotKey, 'any'>, SpriteDef][]) {
+      const { pts, cols } = rasterize(def);
+      ranges[name] = { first: allPts.length / 4, count: pts.length / 4, step: def.step };
+      for (const v of pts) allPts.push(v);
+      for (const v of cols) allCols.push(v);
+    }
+    const ptsBuf = buf(new Float32Array(allPts));
+    const colsBuf = buf(new Float32Array(allCols));
+    const groups = slotBufs.map((b) =>
+      device.createBindGroup({
+        layout: pipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: frameBuf } },
+          { binding: 1, resource: { buffer: b } },
+          { binding: 2, resource: { buffer: ptsBuf } },
+          { binding: 3, resource: { buffer: colsBuf } },
+        ],
+      }),
+    );
+    gpu = { ranges, bufs: [ptsBuf, colsBuf], groups };
+    return gpu;
+  };
 
   const slots: (SlotState | null)[] = new Array(SLOTS).fill(null);
   /** 空きが無ければいちばん古いものを奪う */
@@ -421,7 +426,7 @@ export function createMascots(o: MascotsOptions) {
         dissolveAll();
         lastKey = key;
         anyClock = 0;
-        if (key && key !== 'any' && key in MASCOT_SPRITES) spawn(key as Exclude<MascotKey, 'any'>, f.mascotFrom, size, hold, [0, 0]);
+        if (key && key !== 'any' && Object.hasOwn(MASCOT_SPRITES, key)) spawn(key as Exclude<MascotKey, 'any'>, f.mascotFrom, size, hold, [0, 0]);
       }
       if (key === 'any') {
         anyClock -= dt;
@@ -436,6 +441,8 @@ export function createMascots(o: MascotsOptions) {
       // 到着点: 火の核の中心（画面の外や端に寄りすぎないように）
       const toX = Math.min(0.88, Math.max(0.12, f.glowAt[0]));
       const toY = Math.min(0.85, Math.max(0.15, f.glowAt[1]));
+      if (slots.every((s) => !s)) return;
+      const { ranges } = ensure();
       for (let k = 0; k < SLOTS; k++) {
         const s = slots[k];
         if (!s) continue;
@@ -454,6 +461,8 @@ export function createMascots(o: MascotsOptions) {
       }
     },
     draw(rp: GPURenderPassEncoder) {
+      if (!gpu) return;
+      const { ranges, groups } = gpu;
       let set = false;
       for (let k = 0; k < SLOTS; k++) {
         const s = slots[k];
@@ -469,7 +478,7 @@ export function createMascots(o: MascotsOptions) {
     },
     destroy() {
       slots.fill(null);
-      [ptsBuf, colsBuf, ...slotBufs].forEach((b) => b.destroy());
+      [...(gpu?.bufs ?? []), ...slotBufs].forEach((b) => b.destroy());
     },
   };
 }
