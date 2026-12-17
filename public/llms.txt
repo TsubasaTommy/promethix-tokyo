@@ -28,8 +28,8 @@
 
 ## 対応技術スタック
 
-- 言語: Go, PHP, Python, TypeScript, C# / .NET
-- フレームワーク: Laravel, Laravel Octane (FrankenPHP), Echo, FastAPI, React, Next.js, Vue / Nuxt, Svelte, Inertia.js
+- 言語: Go, PHP, Python, TypeScript, Rust, C# / .NET
+- フレームワーク: Laravel, Laravel Octane (FrankenPHP), Echo, FastAPI, Svelte, React, Vue, Astro（ほか各種フレームワークに対応可能）
 - インフラ・クラウド: GCP (Cloud Run / Cloud SQL), AWS (ECS / Lambda / Aurora / Cognito), Terraform, AWS CDK, Docker, gRPC
 - データ基盤・その他: MySQL, PostgreSQL, DynamoDB, BigQuery, Snowflake, OpenAPI (TypeSpec), Google Apps Script
 
