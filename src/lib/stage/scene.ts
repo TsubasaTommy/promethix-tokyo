@@ -140,6 +140,10 @@ export interface FrameState {
   horizon: number;
   /** Works の星座線を引く進み具合 0〜1 */
   constellation: number;
+  /** Tech の技術タグに触れているときのマスコットの名前（src/lib/mascot-keys.ts の MascotKey。触れていなければ空文字。WebGPU 版だけが描く） */
+  mascot: string;
+  /** そのタグの中心（画面の割合。左下が 0,0）。マスコットの粒はここから飛んでくる */
+  mascotFrom: [number, number];
 }
 
 export interface StageRenderer {
@@ -279,6 +283,8 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
     sunrise: 0,
     horizon: 0.15,
     constellation: 0,
+    mascot: '',
+    mascotFrom: [0, 0],
   };
 
   // 404 ページ: 火の消えた夜から始め、クリックかキー入力で灯す
@@ -456,6 +462,28 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
       partEls.forEach((el) => io.observe(el));
       partCleanup.push(() => io.disconnect());
     }
+  }
+  /* Tech の技術タグ（[data-mascot]）に触れると、背面にその技術のマスコットが粒で組み上がる（mascots.ts。マウスのときだけ）。
+     タグの位置は触れたときだけ測る */
+  if (gim && canHover()) {
+    const enter = (e: Event) => {
+      const el = e.currentTarget as HTMLElement;
+      const r = el.getBoundingClientRect();
+      f.mascot = el.dataset.mascot ?? '';
+      f.mascotFrom[0] = (r.left + r.width / 2) / innerWidth;
+      f.mascotFrom[1] = 1 - (r.top + r.height / 2) / innerHeight;
+    };
+    const leave = (e: Event) => {
+      if (f.mascot === (e.currentTarget as HTMLElement).dataset.mascot) f.mascot = '';
+    };
+    document.querySelectorAll<HTMLElement>('[data-mascot]').forEach((el) => {
+      el.addEventListener('pointerenter', enter);
+      el.addEventListener('pointerleave', leave);
+      partCleanup.push(() => {
+        el.removeEventListener('pointerenter', enter);
+        el.removeEventListener('pointerleave', leave);
+      });
+    });
   }
 
   // 見出しの点火し直し（motion.ts が知らせる）で、火の核も燃え直す

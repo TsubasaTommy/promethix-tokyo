@@ -21,7 +21,7 @@ Tech の章（対応技術スタック）の「言語」「フレームワーク
   - 言語: Go = Gopher / PHP = 象 / Python = 2匹のヘビの印 / TypeScript = 「TS」の角丸の四角 / Rust = かに（Ferris）/ C# / .NET = 紫のロボット
   - フレームワーク: Laravel = 立方体を折った印 / Laravel Octane = Laravel の印＋スピード線 / Echo = E と音の波 / FastAPI = 円に稲妻 / Svelte = S の帯 / React = 原子 / Vue = 2色の V / Astro = 尖塔と炎
 - 色は各技術のイメージカラーを夜の地に合わせて少しくすませる。暗い部分（目など）も出せるよう、半透明の上塗り（`seaside.ts` と同じ合成）で描く。
-- Go の Gopher は CC BY 4.0（Renée French）なので、Tech の章の下に小さくクレジットを出す。
+- Go の Gopher は CC BY 4.0（Renee French。é はフォントのサブセットに無いので ASCII で書く）なので、Tech の章の下に小さくクレジットを出す。
 
 ## 方式の比較
 
