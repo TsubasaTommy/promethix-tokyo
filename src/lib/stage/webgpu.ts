@@ -23,6 +23,7 @@ import { createFluid, gridFor, GRID_WGSL, trilinear } from './fluid';
 import { BLOOM } from './webgl2';
 import { createWorld } from './world';
 import { createSeaside } from './seaside';
+import { createMascots } from './mascots';
 
 /** 炎の粒の割合（シードの b.w がこれ未満の粒が炎になる） */
 const FLAME = 0.4;
@@ -966,10 +967,13 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
   const world = createWorld({ device, common: COMMON, frameBuf, hdr: HDR, small });
   // 海辺でときどき起こる出来事（seaside.ts）
   const seaside = createSeaside({ device, common: COMMON, frameBuf, hdr: HDR, world });
+  // Tech の技術タグに触れると組み上がるマスコット（mascots.ts）
+  const mascots = createMascots({ device, common: COMMON, frameBuf, hdr: HDR });
   const err = await device.popErrorScope();
   if (err) {
     console.warn('[stage] WebGPU のパイプライン作成に失敗', err.message);
     seaside.destroy();
+    mascots.destroy();
     world.destroy();
     device.destroy();
     return null;
@@ -978,6 +982,7 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
   const ctx = canvas.getContext('webgpu');
   if (!ctx) {
     seaside.destroy();
+    mascots.destroy();
     world.destroy();
     device.destroy();
     return null;
@@ -1166,6 +1171,7 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
       device.queue.writeBuffer(strengthBuf, 0, bloomStrength);
       device.queue.writeBuffer(frameBuf, 0, frame);
       seaside.update(f, width, height);
+      mascots.update(f, width, height);
       world.update(f, width, height);
 
       const enc = device.createCommandEncoder();
@@ -1204,6 +1210,7 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
       }
       world.drawFront(rp, f);
       seaside.draw(rp);
+      mascots.draw(rp);
       rp.end();
 
       for (const p of passes) {
@@ -1230,6 +1237,7 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
       freeTargets();
       fluid.destroy();
       seaside.destroy();
+      mascots.destroy();
       world.destroy();
       device.destroy();
     },

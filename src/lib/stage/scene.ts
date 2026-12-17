@@ -500,6 +500,7 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
   let scrollSmooth = 0;
   // 形の y 軸まわりの回転（状態を持つ。回さない形へ移るあいだは、近いほうの1周の切れ目へ少しずつ戻す）
   let spinY = 0;
+  let mascotDim = 0;
   let spinScroll = 0;
   let lastScrollY = scrollY;
   let scrollVel = 0;
@@ -570,6 +571,9 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
     const rx = Math.sin(f.time * 0.11) * 0.08 * free;
     modelMatrix(gx, gy, rx, ry, lerp(L0[2], L1[2], tt), f.model);
     f.opacity = lerp(L0[3], L1[3], tt);
+    // 技術のマスコット（mascots.ts）が出ている間は、核を少し暗くして形を読みやすくする
+    mascotDim = damp(mascotDim, f.mascot ? 1 : 0, f.mascot ? 4 : 1.2, dt);
+    f.opacity *= 1 - 0.55 * mascotDim;
 
     skyAt(scrollSmooth, f);
     // 地平線: 画面に出ているフッターの割合（出ていなければ 0）。日の出の地平線と海の水平線を兼ねる
