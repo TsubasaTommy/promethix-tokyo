@@ -140,6 +140,10 @@ export interface FrameState {
   horizon: number;
   /** Works の星座線を引く進み具合 0〜1 */
   constellation: number;
+  /** Tech の技術タグに触れているときのマスコットの名前（src/lib/mascot-keys.ts の MascotKey。触れていなければ空文字。WebGPU 版だけが描く） */
+  mascot: string;
+  /** そのタグの中心（画面の割合。左下が 0,0）。マスコットの粒はここから飛んでくる */
+  mascotFrom: [number, number];
 }
 
 export interface StageRenderer {
@@ -279,6 +283,8 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
     sunrise: 0,
     horizon: 0.15,
     constellation: 0,
+    mascot: '',
+    mascotFrom: [0, 0],
   };
 
   // 404 ページ: 火の消えた夜から始め、クリックかキー入力で灯す
@@ -457,6 +463,29 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
       partCleanup.push(() => io.disconnect());
     }
   }
+  /* Tech の技術タグ（[data-mascot]）に触れると、背面にその技術のマスコットが粒で組み上がる（mascots.ts。マウスのときだけ）。
+     タグの位置は触れたときだけ測る */
+  if (gim && canHover()) {
+    const enter = (e: Event) => {
+      const el = e.currentTarget as HTMLElement;
+      const r = el.getBoundingClientRect();
+      f.mascot = el.dataset.mascot ?? '';
+      mascotAt = f.time;
+      f.mascotFrom[0] = (r.left + r.width / 2) / innerWidth;
+      f.mascotFrom[1] = 1 - (r.top + r.height / 2) / innerHeight;
+    };
+    const leave = (e: Event) => {
+      if (f.mascot === (e.currentTarget as HTMLElement).dataset.mascot) f.mascot = '';
+    };
+    document.querySelectorAll<HTMLElement>('[data-mascot]').forEach((el) => {
+      el.addEventListener('pointerenter', enter);
+      el.addEventListener('pointerleave', leave);
+      partCleanup.push(() => {
+        el.removeEventListener('pointerenter', enter);
+        el.removeEventListener('pointerleave', leave);
+      });
+    });
+  }
 
   // 見出しの点火し直し（motion.ts が知らせる）で、火の核も燃え直す
   const onReignite = () => gim?.rekindle();
@@ -472,6 +501,8 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
   let scrollSmooth = 0;
   // 形の y 軸まわりの回転（状態を持つ。回さない形へ移るあいだは、近いほうの1周の切れ目へ少しずつ戻す）
   let spinY = 0;
+  let mascotDim = 0;
+  let mascotAt = 0;
   let spinScroll = 0;
   let lastScrollY = scrollY;
   let scrollVel = 0;
@@ -542,6 +573,11 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
     const rx = Math.sin(f.time * 0.11) * 0.08 * free;
     modelMatrix(gx, gy, rx, ry, lerp(L0[2], L1[2], tt), f.model);
     f.opacity = lerp(L0[3], L1[3], tt);
+    // 技術のマスコット（mascots.ts）が出ている間は、核を少し暗くして形を読みやすくする
+    // （形は組み上がってから崩れて消えるので、乗せたままでも 3.5 秒で戻す。'any' は次々と出るので乗せている間ずっと）
+    const showing = aspect >= 0.95 && (f.mascot === 'any' || (f.mascot !== '' && f.time - mascotAt < 3.5));
+    mascotDim = damp(mascotDim, showing ? 1 : 0, showing ? 4 : 1.2, dt);
+    f.opacity *= 1 - 0.55 * mascotDim;
 
     skyAt(scrollSmooth, f);
     // 地平線: 画面に出ているフッターの割合（出ていなければ 0）。日の出の地平線と海の水平線を兼ねる

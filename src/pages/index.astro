@@ -3,6 +3,7 @@ import Base from '../layouts/Base.astro';
 import ChapterTitle from '@/components/ChapterTitle.astro';
 import Ignite from '@/components/Ignite.astro';
 import { SHAPES, WORKS_ARC_COLORS } from '@/lib/ember-shapes';
+import { MASCOT_OF } from '@/lib/mascot-keys';
 import { addressLine, company, companyFullName, milestones, yearsSince } from '@/data/site';
 
 // 「◯年」は起点（src/data/site.ts の milestones）から算出する。ここで出すのは
@@ -392,11 +393,12 @@ const jsonLd = {
             <div class="stack__row" data-reveal="1" data-reveal-delay={i * 70} data-ember-part={i}>
               <h3 class="stack__label">{group.category}</h3>
               <ul class="tags" role="list">
-                {group.items.map((t) => <li>{t}</li>)}
+                {group.items.map((t) => <li data-mascot={MASCOT_OF[t]}>{t}</li>)}
               </ul>
             </div>
           ))}
         </div>
+        <p class="stack__credit">The Go gopher was designed by Renee French (CC BY 4.0)</p>
       </div>
     </div>
   </section>
@@ -719,6 +721,7 @@ const jsonLd = {
 
   /* ── Tech ── */
   .stack { margin-top: clamp(36px, 4vw, 56px); border-top: var(--rule); }
+  .stack__credit { margin-top: 14px; font-family: var(--font-ui); font-size: 0.72rem; letter-spacing: 0.02em; color: var(--smoke-dim); }
   .stack__row {
     display: grid;
     grid-template-columns: minmax(0, 11em) minmax(0, 1fr);
