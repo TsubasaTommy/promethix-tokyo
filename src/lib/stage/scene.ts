@@ -575,7 +575,7 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
     f.opacity = lerp(L0[3], L1[3], tt);
     // 技術のマスコット（mascots.ts）が出ている間は、核を少し暗くして形を読みやすくする
     // （形は組み上がってから崩れて消えるので、乗せたままでも 3.5 秒で戻す。'any' は次々と出るので乗せている間ずっと）
-    const showing = f.mascot === 'any' || (f.mascot !== '' && f.time - mascotAt < 3.5);
+    const showing = aspect >= 0.95 && (f.mascot === 'any' || (f.mascot !== '' && f.time - mascotAt < 3.5));
     mascotDim = damp(mascotDim, showing ? 1 : 0, showing ? 4 : 1.2, dt);
     f.opacity *= 1 - 0.55 * mascotDim;
 

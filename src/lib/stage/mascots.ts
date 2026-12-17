@@ -1,6 +1,7 @@
 /// <reference types="@webgpu/types" />
 /**
- * Tech の技術タグに触れると、その技術のマスコット / ロゴの形が光の粒で組み上がる（WebGPU 版だけ。マウスのときだけ）。
+ * Tech の技術タグに触れると、その技術のマスコット / ロゴの形が光の粒で組み上がる（WebGPU 版だけ。マウスのときだけ。
+ * 横長の画面だけ。縦長では核が本文の後ろに来るので出さない）。
  *
  *   タグ（FrameState.mascotFrom）から火の色の粒が弧を描いて飛び、火の核の中心（FrameState.glowAt）で形に組み上がる。
  *   組み上がった形はゆっくり揺れて灯りの粒が瞬き、2.4 秒たつかタグから離れると火の粉になって立ちのぼり消える。
@@ -420,7 +421,8 @@ export function createMascots(o: MascotsOptions) {
       const dt = Math.min(f.dt, 0.1);
       // 形の高さ（CSS px）。画面の高さに合わせ、小さすぎ・大きすぎないように
       const size = Math.min(220, Math.max(120, cssH * 0.28)) / 120;
-      const key = f.mascot || forced;
+      // 縦長の画面（scene.ts の LAYOUT_TALL）では核が本文の後ろに来るので出さない
+      const key = cssW / cssH < 0.95 ? '' : f.mascot || forced;
       const hold = key === forced && !f.mascot ? 1e9 : HOLD;
       if (key !== lastKey) {
         dissolveAll();
