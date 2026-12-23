@@ -1,59 +1,35 @@
 ---
 import Base from '@/layouts/Base.astro';
+import Ignite from '@/components/Ignite.astro';
 import { SHAPES } from '@/lib/ember-shapes';
 
-// 火の消えた夜から始まり、クリック（かキー入力）で火の核が灯る（data-ember-out。src/lib/stage/scene.ts）。
-// 灯ると「トップへ戻る」が明るくなる。ステージが使えない環境では最初から明るいまま
+// 月の出ていない海に、船の灯だけがある。画面のどこかを押す（かキー入力）と、水平線から月が昇る
+// （data-moonless。src/lib/stage/scene.ts が <html data-moon="below" → "up"> を付ける）。
+// 組み方は Hero と同じ（global.css の .hero）。動きを減らす設定と、ステージが使えない環境では、仕掛けの案内を出さない
 ---
 
 <Base title="ページが見つかりません" description="お探しのページは見つかりませんでした。" noindex>
-  <section class="notfound" data-ember={SHAPES.flame} data-ember-out>
-    <div class="container notfound__inner">
-      <p class="notfound__code" lang="en">404</p>
-      <h1 class="notfound__title">灯りの消えた場所に<br />来てしまったようです。</h1>
-      <p class="notfound__lead">
-        お探しのページは、移動したか削除された可能性があります。
-        <span class="notfound__hint">画面のどこかをクリックすると、もう一度火が灯ります。</span>
-      </p>
-      <a href="/" class="btn btn--solid notfound__home" data-magnetic>トップへ戻る</a>
+  <section class="hero" data-ember={SHAPES.dust} data-voyage data-moonless>
+    <h1 class="hero__title">
+      <span class="hero__line"><Ignite text="この海は、" now delay={500} /></span>
+      <span class="hero__line"><Ignite text="海図にありません。" start={5} now delay={500} /></span>
+    </h1>
+    <div class="hero__pitch">
+      <p>お探しのページは見つかりませんでした。<br />移動したか、削除された可能性があります。</p>
+      <p class="lost__hint">画面のどこかを押すと、月が昇ります。</p>
+      <div class="hero__actions">
+        <a href="/" class="btn btn--solid" data-magnetic>トップへ戻る</a>
+      </div>
     </div>
   </section>
 </Base>
 
 <style>
-  .notfound {
-    min-height: 100vh;
-    min-height: 100svh;
-    display: flex;
-    align-items: center;
-    padding: calc(var(--header-h) + 48px) 0 96px;
-  }
-  .notfound__inner { max-width: var(--container); }
-  .notfound__code {
-    font-family: var(--font-ui);
-    font-size: 0.9rem;
-    font-weight: 700;
-    letter-spacing: 0.08em;
+  .lost__hint {
+    display: none;
     color: var(--gold);
-    margin-bottom: 20px;
+    transition: opacity 1.6s ease;
   }
-  .notfound__title {
-    font-family: var(--font-display);
-    font-size: clamp(2rem, 5.4vw, 4.2rem);
-    line-height: 1.3;
-    margin-bottom: 28px;
-  }
-  .notfound__lead {
-    max-width: 30em;
-    color: var(--smoke);
-    line-height: 1.9;
-    margin-bottom: 40px;
-  }
-  .notfound__hint { display: none; }
-
-  /* 火の消えている間は「戻る道」を暗くしておき、灯ったら明るくする */
-  .notfound__home { transition: opacity 1.2s ease, box-shadow 1.2s ease; }
-  :global(html.has-ember[data-ember-out]) .notfound__home { opacity: 0.5; }
-  :global(html.has-ember[data-ember-out]) .notfound__hint { display: block; }
-  :global(html.has-ember:not([data-ember-out])) .notfound__home { box-shadow: 0 0 40px rgba(255, 138, 61, 0.45); }
+  :global(html[data-moon]) .lost__hint { display: block; }
+  :global(html[data-moon='up']) .lost__hint { opacity: 0; }
 </style>
