@@ -11,6 +11,7 @@
     "astro": "astro",
     "gen:images": "node scripts/generate-images.mjs",
     "gen:earth": "node scripts/generate-earth.mjs",
+    "gen:globes": "node scripts/generate-globes.mjs",
     "subset:fonts": "python3 scripts/subset-fonts.py"
   },
   "dependencies": {

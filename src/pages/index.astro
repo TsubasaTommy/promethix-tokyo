@@ -1,8 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
-import ChapterTitle from '@/components/ChapterTitle.astro';
 import Ignite from '@/components/Ignite.astro';
-import { SHAPES, WORKS_ARC_COLORS } from '@/lib/ember-shapes';
+import { SHAPES } from '@/lib/ember-shapes';
 import { MASCOT_OF } from '@/lib/mascot-keys';
 import { addressLine, company, companyFullName, milestones, yearsSince } from '@/data/site';
 
@@ -26,24 +25,25 @@ const strengths = [
   },
 ];
 
-// 開発系サービスで共通のタグセット（Webアプリ開発 / 業務システム開発で共有）
-const devStackTags = ['GCP', 'Go', 'PHP', 'Echo', 'Laravel', 'Laravel Octane (FrankenPHP)', 'gRPC', 'MySQL', 'PostgreSQL', 'BigQuery'];
-
+// links … そのサービスに対応する実績の分類・ご依頼の形へのページ内リンク（技術の一覧は Tech の章にまとめてある）
 const services = [
   {
-    title: 'Webアプリ開発, API構築',
+    title: 'Webアプリ開発・API構築',
     body: 'マイクロサービス・SaaS・社内ツール・LPまで、要件に合わせた最適なスタックで構築します。自社プロダクトで磨いた設計力をそのまま提供します。',
-    tags: devStackTags,
+    linkLabel: '関連する実績',
+    links: [{ href: '#works-group-0', text: 'Webアプリ・SaaS' }, { href: '#works-group-2', text: 'API・マイクロサービス・共通基盤' }],
   },
   {
     title: '業務システム開発',
     body: '請求・記録・スケジューリングなど、複雑な業務プロセスを長期運用に耐える設計でシステム化します。要件整理から実装・運用までワンストップ。',
-    tags: devStackTags,
+    linkLabel: '関連する実績',
+    links: [{ href: '#works-group-1', text: '業務システム・社内基盤' }, { href: '#works-group-3', text: '業務自動化・データ基盤' }],
   },
   {
     title: '運用・保守',
     body: 'リリース後の改善・保守運用を月額契約で安定して継続できます。システムやDBのパフォーマンス改善もお任せください。',
-    tags: ['GCP', 'Go', 'PHP', 'PostgreSQL', 'MySQL'],
+    linkLabel: 'ご依頼の形',
+    links: [{ href: '#plans', text: '月額保守・運用' }],
   },
 ];
 
@@ -124,6 +124,8 @@ const works = [
   },
 ];
 
+// 大きく見せる代表の実績。残りは分類ごとの一覧に並べる
+const featured = [works[0].items[0], works[0].items[1]];
 
 // 対応技術スタック（公開技術のみ。守秘義務に無関係）。技術指定KW（Laravel/Go/FastAPI 受託開発 等）の回収用
 const techStack = [
@@ -143,11 +145,11 @@ const techStack = [
 ];
 
 const flowSteps = [
-  { no: '01', title: 'ヒアリング・ご相談', body: '課題・目的・ご予算をうかがい、最適な進め方をご提案します。' },
-  { no: '02', title: '要件定義・設計', body: 'やるべきことを整理し、長期運用を見据えた設計に落とし込みます。' },
-  { no: '03', title: '開発・実装', body: '自社プロダクトで磨いた設計力で、品質を保ちながら構築します。' },
-  { no: '04', title: 'テスト・リリース', body: 'テスト自動化とレビューで品質を担保し、安全にリリースします。' },
-  { no: '05', title: '運用・保守', body: 'リリース後の改善・保守も継続的にご支援します。' },
+  { title: 'ヒアリング・ご相談', body: '課題・目的・ご予算をうかがい、最適な進め方をご提案します。' },
+  { title: '要件定義・設計', body: 'やるべきことを整理し、長期運用を見据えた設計に落とし込みます。' },
+  { title: '開発・実装', body: '自社プロダクトで磨いた設計力で、品質を保ちながら構築します。' },
+  { title: 'テスト・リリース', body: 'テスト自動化とレビューで品質を担保し、安全にリリースします。' },
+  { title: '運用・保守', body: 'リリース後の改善・保守も継続的にご支援します。' },
 ];
 
 const plans = [
@@ -207,7 +209,7 @@ const jsonLd = {
       legalName: company.legalName,
       url: SITE,
       logo: `${SITE}/logo.png`,
-      image: `${SITE}/og.png`,
+      image: `${SITE}/og.jpg`,
       email: company.email,
       foundingDate: company.founded.iso,
       founder: { '@type': 'Person', name: company.founder },
@@ -254,239 +256,203 @@ const jsonLd = {
   jsonLd={jsonLd}
 >
 
-  <!-- ── Hero ──
-       背面の火の核（src/lib/stage/）が画面下の一点から燃え広がり、見出しが一字ずつ灯る。
-       data-ember はスクロールに応じて火の核がとる形の番号（src/lib/ember-shapes.ts） -->
-  <section id="hero" class="hero" data-ember={SHAPES.core}>
-    <div class="container hero__inner">
-      <h1 class="hero__title">
-        <span class="hero__line"><Ignite text="自社開発で磨かれた" now delay={500} /></span>
-        <span class="hero__line"><Ignite text="技術力をあなたへ。" start={9} now delay={500} /></span>
-      </h1>
-
-      <div class="hero__foot">
-        <div class="hero__pitch">
-          <p class="lead hero__lead">
-            多くの自社プロダクトを支える現役エンジニアチームが、<br class="hero__br" />
-            最新AIと要件に合わせた設計で、長く使えるシステムを構築します。
-          </p>
-          <div class="hero__actions">
-            <a href={`mailto:${company.email}`} class="btn btn--solid" data-magnetic>お問い合わせはこちら</a>
-            <a href="#services" class="btn btn--ghost" data-magnetic>サービスを見る</a>
-          </div>
-        </div>
-
-        <dl class="stats hero__stats">
-          <!-- HTML には実数を入れる（JS が動かない環境やクローラに「0+」と読まれないため）。
-               カウントアップ時は JS が 0 から描き直す -->
-          <div class="stats__item">
-            <dt>開発プロジェクト</dt>
-            <dd><span data-count="30">30</span><small>+</small></dd>
-          </div>
-          <div class="stats__item">
-            <dt>継続運用中システム</dt>
-            <dd><span data-count="5">5</span><small>+</small></dd>
-          </div>
-        </dl>
+  <!-- ページ全体がひと続きの旅（src/lib/stage/journey.ts）。月夜の海から月へ昇り、地球へ戻り、雲海を抜けて、最後の海へ降りる。
+       data-journey … 旅の位置（0〜7）。data-interlude … 文字を置かず、景色だけを見せる区間
+       data-ember={SHAPES.dust} … 火の核を出さない章。最後の Contact だけがフィナーレと日の出 -->
+  <!-- ── Hero ── -->
+  <section id="hero" data-journey="0" class="hero" data-ember={SHAPES.dust} data-voyage>
+    <h1 class="hero__title">
+      <span class="hero__line"><Ignite text="自社開発で磨かれた" now delay={500} /></span>
+      <span class="hero__line"><Ignite text="技術力をあなたへ。" start={9} now delay={500} /></span>
+    </h1>
+    <div class="hero__pitch">
+      <p>多くの自社プロダクトを支える現役エンジニアチームが、<br class="hero__br" />最新AIと要件に合わせた設計で、長く使えるシステムを構築します。</p>
+      <div class="hero__actions">
+        <a href={`mailto:${company.email}`} class="btn btn--solid">お問い合わせはこちら</a>
+        <a href="#services" class="link">サービスを見る</a>
       </div>
     </div>
-
-    <a href="#about" class="hero__scroll" aria-label="次の章へ"><span lang="en">Scroll</span><i aria-hidden="true"></i></a>
   </section>
 
   <!-- ── About ── -->
-  <section id="about" class="section" aria-labelledby="about-title" data-ember={SHAPES.halo}>
-    <div class="container chapter">
-      <ChapterTitle id="about-title" title="私たちについて" en="About" />
-      <div class="chapter__body">
-        <p class="statement" data-reveal="1">プロダクトを動かすチームが、<br />システムをつくる。</p>
-        <p class="lead" data-reveal="1">
-          私たちは、自社プロダクトを企画・開発・運用しているエンジニアチームです。
-          日々ユーザーに使われるサービスを改善し続けてきた経験をベースに、
-          受託案件でも「長期運用を見据えた設計と品質」を徹底します。
-        </p>
+  <section id="about" data-journey="1" class="sec" aria-labelledby="about-title" data-ember={SHAPES.dust}>
+    <div class="container">
+      <h2 id="about-title" class="about__title">プロダクトを<br />動かすチームが、<br /><span>システムをつくる。</span></h2>
+      <p class="about__lead">
+        私たちは、自社プロダクトを企画・開発・運用しているエンジニアチームです。日々ユーザーに使われるサービスを改善し続けてきた経験をベースに、受託案件でも「長期運用を見据えた設計と品質」を徹底します。
+      </p>
 
-        <dl class="stats about__stats" data-reveal="1">
-          <div class="stats__item">
-            <dt>チームでの活動年数</dt>
-            <dd><span data-count={teamYears} data-years-since={milestones.teamSince}>{teamYears}</span><small>年</small></dd>
-          </div>
-        </dl>
-        <p class="about__note" data-reveal="1">
-          Promethix を立ち上げる以前から、同じチームで<span data-years-since={milestones.teamSince}>{teamYears}</span>年間ひとつの会社のプロダクトを開発・運用してきました。
-        </p>
+      <!-- HTML には実数を入れる（JS が動かない環境やクローラのため）。カウントアップ時は JS が 0 から描き直す -->
+      <p class="record">
+        <span><b data-count={teamYears} data-years-since={milestones.teamSince}>{teamYears}</b>年間、同じチームで。</span>
+        <span><b data-count="30">30</b>以上のプロジェクトを開発し、</span>
+        <span><b data-count="5">5</b>つ以上のシステムを運用中。</span>
+      </p>
+      <p class="record__note">Promethix を立ち上げる以前から、同じチームでひとつの会社のプロダクトを開発・運用してきました。</p>
 
-        <ul class="pillars" role="list">
-          {strengths.map((s, i) => (
-            <li class="pillar" data-glow data-reveal="1" data-reveal-delay={i * 90}>
-              <h3>{s.title}</h3>
-              <p>{s.body}</p>
-            </li>
-          ))}
-        </ul>
-      </div>
+      <ul class="pillars" role="list">
+        {strengths.map((s) => (
+          <li class="pillar">
+            <h3>{s.title}</h3>
+            <p>{s.body}</p>
+          </li>
+        ))}
+      </ul>
     </div>
   </section>
 
-  <!-- data-ember-part … 本文の項目と火の部分（3つの火・地球の4本の弧・4本の軌道・街の5つの塔）の対応。
-       触れると対応する火が燃え、クリックで弾ける（src/lib/stage/gimmicks.ts）。項目の数と形の数は一致させる -->
-  <!-- ── Services ── -->
-  <section id="services" class="section" aria-labelledby="services-title" data-ember={SHAPES.trio}>
-    <div class="container chapter">
-      <ChapterTitle id="services-title" title="提供するサービス" en="Services" />
-      <div class="chapter__body">
-        <p class="lead services__lead" data-reveal="1">プロダクト開発のフェーズや課題に応じて、最適な体制でご支援します。</p>
-        <div class="services">
-          {services.map((s, i) => (
-            <article class="service" data-glow data-reveal="1" data-reveal-delay={i * 90} data-ember-part={i}>
-              <h3 class="service__title">{s.title}</h3>
-              <p class="service__body">{s.body}</p>
-              <ul class="tags" role="list">
-                {s.tags.map((t) => <li>{t}</li>)}
-              </ul>
-            </article>
-          ))}
-        </div>
-      </div>
-    </div>
-  </section>
+  <!-- 月をかすめて飛び、地球が昇る（文字のない区間。背面の景色だけを見せる） -->
+  <div class="interlude" data-interlude="moon" aria-hidden="true"></div>
 
-  <!-- ── Works ── -->
-  <section id="works" class="section" aria-labelledby="works-title" data-ember={SHAPES.earth}>
-    <div class="container chapter">
-      <ChapterTitle id="works-title" title="開発実績" en="Works" />
-      <div class="chapter__body">
-        <p class="lead" data-reveal="1">自社グループで設計から運用まで手がけた主なシステムです。守秘義務のため、クライアント名・業界は伏せています。</p>
-
-        {works.map((w, i) => (
-          <!-- 見出しの印は、背面の地球の「渡す火の弧」と同じ色（分類ごと） -->
-          <section class="work" aria-labelledby={`works-group-${i}`} data-ember-part={i} style={`--mark: ${WORKS_ARC_COLORS[i]}`}>
-            <header class="work__head" data-reveal="1">
-              <h3 id={`works-group-${i}`} class="work__title">{w.category}</h3>
-              <p class="work__intro">{w.intro}</p>
-            </header>
-            <ul class="work__list" role="list">
-              {w.items.map((item, j) => (
-                <li class="work__item" data-glow data-reveal="1" data-reveal-delay={(j % 2) * 80}>
-                  <h4 class="work__name">{item.name}</h4>
-                  <p class="work__desc">{item.desc}</p>
-                  <ul class="tags" role="list">
-                    {item.tech.map((t) => <li>{t}</li>)}
-                  </ul>
-                </li>
-              ))}
-            </ul>
-          </section>
+  <!-- ── Services ── 1つずつ右へずらし、寄せる波のように並べる -->
+  <section id="services" data-journey="2" class="sec" aria-labelledby="services-title" data-ember={SHAPES.dust}>
+    <div class="container">
+      <h2 id="services-title" class="sec__title">提供するサービス</h2>
+      <div class="services">
+        {services.map((s, i) => (
+          <article class="service" style={`--shift:${i}`}>
+            <h3 class="service__title">{s.title}</h3>
+            <p class="service__body">{s.body}</p>
+            <p class="service__links">
+              <span>{s.linkLabel}</span>
+              {s.links.map((l) => <a class="link" href={l.href}>{l.text}</a>)}
+            </p>
+          </article>
         ))}
       </div>
     </div>
   </section>
 
-  <!-- ── Tech Stack ── -->
-  <section id="tech" class="section" aria-labelledby="tech-title" data-ember={SHAPES.orbits}>
-    <div class="container chapter">
-      <ChapterTitle id="tech-title" title="対応技術スタック" en="Tech" />
-      <div class="chapter__body">
-        <p class="lead" data-reveal="1">要件に最適な技術を選定します。受託開発で実際に採用している主な技術です。</p>
-        <div class="stack">
-          {techStack.map((group, i) => (
-            <div class="stack__row" data-reveal="1" data-reveal-delay={i * 70} data-ember-part={i}>
-              <h3 class="stack__label">{group.category}</h3>
-              <ul class="tags" role="list">
-                {group.items.map((t) => <li data-mascot={MASCOT_OF[t]}>{t}</li>)}
-              </ul>
-            </div>
-          ))}
-        </div>
-        <p class="stack__credit">The Go gopher was designed by Renee French (CC BY 4.0)</p>
+  <!-- ── Works ── 代表の2件を大きく、残りは分類ごとの一覧にする -->
+  <section id="works" data-journey="3" class="sec" aria-labelledby="works-title" data-ember={SHAPES.dust}>
+    <div class="container">
+      <div class="sec__head">
+        <h2 id="works-title" class="sec__title">開発実績</h2>
+        <p>自社グループで設計から運用まで手がけた主なシステムです。守秘義務のため、クライアント名・業界は伏せています。</p>
       </div>
+
+      <div class="features">
+        {featured.map((item) => (
+          <article class="feature">
+            <h3 set:html={item.name.replace(/(向け|支援|マッチング)|(?=（)/g, '$1<wbr>')} />
+            <p class="feature__desc">{item.desc}</p>
+            <p class="feature__tech">{item.tech.join('、')}</p>
+          </article>
+        ))}
+      </div>
+
+      {works.map((w, i) => (
+        <section class="work" aria-labelledby={`works-group-${i}`}>
+          <header class="work__head">
+            <h3 id={`works-group-${i}`}>{w.category}</h3>
+            <p>{w.intro}</p>
+          </header>
+          <ul class="work__list" role="list">
+            {w.items.filter((item) => !featured.includes(item)).map((item) => (
+              <li>
+                <h4>{item.name}</h4>
+                <p>{item.desc}</p>
+                <p class="work__tech">{item.tech.join('、')}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  </section>
+
+  <!-- 夜の地球へ降り、大気圏へ突入する -->
+  <div class="interlude" data-interlude="entry" aria-hidden="true"></div>
+
+  <!-- ── Tech ── 右の空いた海の上に、触れた技術のマスコットが組み上がる（src/lib/stage/mascots.ts） -->
+  <section id="tech" data-journey="4" class="sec" aria-labelledby="tech-title" data-ember={SHAPES.dust}>
+    <div class="container">
+      <h2 id="tech-title" class="sec__title">対応技術スタック</h2>
+      <div class="stack">
+        {techStack.map((group) => (
+          <div class="stack__row">
+            <h3>{group.category}</h3>
+            <ul role="list">
+              {group.items.map((t) => {
+                const [, name, detail] = t.match(/^(.*?)(?: \((.+)\))?$/)!;
+                return <li data-mascot={MASCOT_OF[t]}>{name}{detail && <small>{detail}</small>}</li>;
+              })}
+            </ul>
+          </div>
+        ))}
+      </div>
+      <p class="stack__credit">The Go gopher was designed by Renee French (CC BY 4.0)</p>
     </div>
   </section>
 
   <!-- ── Process ── -->
-  <section id="process" class="section" aria-labelledby="process-title" data-ember={SHAPES.city}>
-    <div class="container chapter">
-      <ChapterTitle id="process-title" title="進め方とご依頼" en="Process" />
-      <div class="chapter__body">
-        <p class="lead" data-reveal="1">要件整理から運用まで、無理のない進め方でご一緒します。</p>
-
-        <!-- 工程に沿って火が降りていく（--p と .is-reached は src/lib/motion.ts が更新する） -->
-        <ol class="flow" role="list" data-flow>
-          {flowSteps.map((s, i) => (
-            <li class="flow__step" data-flow-step data-ember-part={i}>
-              <span class="num" aria-hidden="true">{s.no}</span>
-              <h3>{s.title}</h3>
-              <p>{s.body}</p>
-            </li>
-          ))}
-        </ol>
-        <p class="lead flow__note" data-reveal="1">
-          アジャイル開発を基本に、案件の規模やフェーズに応じて、最適な進め方を選びます。
-        </p>
-
-        <h3 class="process__subtitle" data-reveal="1">ご依頼の形</h3>
-        <ul class="plans" role="list">
-          {plans.map((p, i) => (
-            <li class="plan" data-glow data-reveal="1" data-reveal-delay={i * 90}>
-              <h4>{p.title}</h4>
-              <p>{p.body}</p>
-            </li>
-          ))}
-        </ul>
-
-        <div class="notes">
-          {processNotes.map((n, i) => (
-            <article class="note" data-reveal="1" data-reveal-delay={i * 90}>
-              <h4>{n.title}</h4>
-              <p set:html={n.body} />
-            </article>
-          ))}
-        </div>
+  <section id="process" data-journey="5" class="sec" aria-labelledby="process-title" data-ember={SHAPES.dust}>
+    <div class="container">
+      <div class="sec__head">
+        <h2 id="process-title" class="sec__title">進め方とご依頼</h2>
+        <p>アジャイル開発を基本に、案件の規模やフェーズに応じて、最適な進め方を選びます。</p>
       </div>
+
+      <!-- 工程を航路に見立てる（--p と .is-reached は src/lib/motion.ts が更新する） -->
+      <ol class="flow" role="list" data-flow>
+        {flowSteps.map((s) => (
+          <li class="flow__step" data-flow-step>
+            <h3>{s.title}</h3>
+            <p>{s.body}</p>
+          </li>
+        ))}
+      </ol>
+
+      <h3 id="plans" class="plans__title">ご依頼の形</h3>
+      <dl class="rows">
+        {plans.map((p) => (
+          <div><dt>{p.title}</dt><dd>{p.body}</dd></div>
+        ))}
+        {processNotes.map((n) => (
+          <div><dt>{n.title}</dt><dd set:html={n.body} /></div>
+        ))}
+      </dl>
     </div>
   </section>
 
+  <!-- 雲海を抜けると、はるか下に海と船の灯が見える -->
+  <div class="interlude" data-interlude="clouds" aria-hidden="true"></div>
+
   <!-- ── FAQ ── -->
-  <section id="faq" class="section" aria-labelledby="faq-title" data-ember={SHAPES.dust}>
-    <div class="container chapter">
-      <ChapterTitle id="faq-title" title="よくあるご質問" en="FAQ" />
-      <div class="chapter__body">
-        <p class="lead" data-reveal="1">受託開発のご依頼・費用・契約形態について、よくいただく質問をまとめました。</p>
-        <div class="faq">
-          {faqs.map((f) => (
-            <details class="faq__item" data-reveal="1">
-              <summary class="faq__q"><span>{f.q}</span><i aria-hidden="true"></i></summary>
-              <p class="faq__a">{f.a}</p>
-            </details>
-          ))}
-        </div>
+  <section id="faq" data-journey="6" class="sec" aria-labelledby="faq-title" data-ember={SHAPES.dust}>
+    <div class="container split">
+      <h2 id="faq-title" class="sec__title">よくあるご質問</h2>
+      <div class="faq">
+        {faqs.map((f) => (
+          <details class="faq__item">
+            <summary class="faq__q"><span>{f.q}</span><i aria-hidden="true"></i></summary>
+            <p class="faq__a">{f.a}</p>
+          </details>
+        ))}
       </div>
     </div>
   </section>
 
   <!-- ── Company ── -->
-  <section id="company" class="section" aria-labelledby="company-title" data-ember={SHAPES.dust}>
-    <div class="container chapter">
-      <ChapterTitle id="company-title" title="会社概要" en="Company" />
-      <div class="chapter__body">
-        <dl class="overview">
-          {overview.map((row) => (
-            <div class="overview__row" data-reveal="1">
-              <dt>{row.label}</dt>
-              <dd>{row.datetime ? <time datetime={row.datetime}>{row.value}</time> : row.value}</dd>
-            </div>
-          ))}
-        </dl>
-      </div>
+  <section id="company" data-journey="6.4" class="sec" aria-labelledby="company-title" data-ember={SHAPES.dust}>
+    <div class="container split">
+      <h2 id="company-title" class="sec__title">会社概要</h2>
+      <dl class="rows rows--plain">
+        {overview.map((row) => (
+          <div>
+            <dt>{row.label}</dt>
+            <dd>{row.datetime ? <time datetime={row.datetime}>{row.value}</time> : row.value}</dd>
+          </div>
+        ))}
+      </dl>
     </div>
   </section>
 
   <!-- ── Contact ── 火の核は炎になって立ちのぼる。
        data-sunrise … ページの最後まで読むと、背面の空に日の出が来る（src/lib/stage/scene.ts）
        data-torch-target … 火の核から受け取った火を運んでくると、このボタンに灯る（src/lib/stage/gimmicks.ts） -->
-  <section id="contact" class="section contact" aria-labelledby="contact-title" data-ember={SHAPES.flame} data-sunrise>
+  <section id="contact" data-journey="7" class="section contact" aria-labelledby="contact-title" data-ember={SHAPES.flame} data-sunrise>
     <div class="container">
-      <p class="contact__en" lang="en" aria-hidden="true">Contact</p>
       <h2 id="contact-title" class="contact__title">
         <span class="contact__line"><Ignite text="一緒に、" /></span>
         <span class="contact__line"><Ignite text="いいものを" start={4} /></span>
@@ -499,7 +465,7 @@ const jsonLd = {
       <div class="contact__actions" data-reveal="1" data-reveal-delay="200">
         <button class="copy" type="button" data-copy={company.email} data-magnetic data-torch-target>
           <span class="copy__mail">{company.email}</span>
-          <span class="copy__badge" data-copy-badge data-state="idle" role="status" aria-live="polite">Click to copy</span>
+          <span class="copy__badge" data-copy-badge data-state="idle" role="status" aria-live="polite">コピーする</span>
         </button>
         <!-- コピーボタンは JS と navigator.clipboard に依存する（非セキュアなオリジンや
              一部の WebView では使えない）ため、常に機能する mailto も併置する -->
@@ -513,325 +479,121 @@ const jsonLd = {
 </Base>
 
 <style>
-  /* ── Hero ── */
-  .hero {
-    position: relative;
-    min-height: 100vh;
-    min-height: 100svh;
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
-    padding: calc(var(--header-h) + 40px) 0 clamp(28px, 5vh, 56px);
-  }
-
-  .hero__title {
-    /* 1行9文字が狭い画面でも途中で折れない大きさ（8.4vw × 9字 ≒ 画面幅の 76%） */
-    font-size: clamp(1.9rem, 8.4vw, 5.4rem);
-    font-weight: 900;
-    line-height: 1.22;
-    letter-spacing: 0.02em;
-    margin-bottom: clamp(28px, 4vh, 48px);
-  }
-  .hero__line { display: block; }
-  @media (max-height: 760px) and (min-width: 761px) {
-    .hero__title { font-size: clamp(2.2rem, 5vw, 4rem); }
-  }
-
-  .hero__foot {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 36px 48px;
-    animation: rise 1.2s var(--ease-out) 1.5s both;
-  }
-  .hero__pitch { flex: 1 1 440px; max-width: 640px; }
-  .hero__lead { color: var(--ash); opacity: 0.86; }
-  .hero__br { display: none; }
-  @media (min-width: 700px) { .hero__br { display: inline; } }
-
-  .hero__actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    margin-top: 30px;
-  }
-
-  .stats {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 20px clamp(32px, 5vw, 64px);
-    margin: 0;
-  }
-  .stats dt {
-    font-size: 0.78rem;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    color: var(--smoke);
-    margin-bottom: 8px;
-  }
-  .stats dd {
-    margin: 0;
-    font-family: var(--font-ui);
-    font-size: clamp(2.6rem, 5vw, 4rem);
-    font-weight: 800;
-    letter-spacing: -0.04em;
-    line-height: 1;
-    font-variant-numeric: tabular-nums;
-    background: linear-gradient(180deg, var(--ash) 30%, var(--gold) 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-  }
-  .stats dd small {
-    font-size: 0.42em;
-    margin-left: 3px;
-    vertical-align: 0.5em;
-  }
-
-  .hero__scroll {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 10px;
-    margin: clamp(24px, 4vh, 52px) auto 0;
-    font-family: var(--font-ui);
-    font-size: 0.7rem;
-    font-weight: 600;
-    letter-spacing: 0.18em;
-    color: var(--smoke);
-    animation: rise 1s var(--ease-out) 2.1s both;
-  }
-  @media (max-width: 760px) {
-    .hero { padding-bottom: 32px; }
-    .hero__title { margin-bottom: 22px; }
-    .hero__lead { font-size: 0.88rem; line-height: 1.95; }
-    .hero__actions { gap: 10px; margin-top: 22px; }
-    .hero__actions .btn { padding: 13px 20px; font-size: 0.84rem; }
-    .hero__foot { gap: 28px; }
-    .hero__scroll { display: none; }
-  }
-
-  .hero__scroll i {
-    display: block;
-    width: 1px;
-    height: 44px;
-    background: linear-gradient(var(--gold), transparent);
-    transform-origin: top;
-    animation: breathe 2.4s ease-in-out infinite;
+  /* ── 章の共通 ── */
+  .sec { padding: clamp(110px, 19vh, 210px) 0; }
+  .sec__title { font-size: clamp(2rem, 4.6vw, 4.1rem); line-height: 1.3; letter-spacing: 0.03em; }
+  .sec__head { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 24px 48px; align-items: end; }
+  .sec__head p { color: var(--smoke); line-height: 2; max-width: 30em; }
+  .split { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 40px 48px; }
+  .split .sec__title { position: sticky; top: 110px; align-self: start; font-size: clamp(1.9rem, 3.1vw, 2.8rem); }
+  @media (max-width: 860px) {
+    .sec__head, .split { grid-template-columns: minmax(0, 1fr); }
+    .split .sec__title { position: static; }
   }
 
   /* ── About ── */
-  .about__stats { margin: clamp(40px, 5vw, 60px) 0 0; }
-  .about__note {
-    margin: 18px 0 0;
-    max-width: 40em;
-    font-size: 0.88rem;
-    line-height: 2;
-    color: var(--smoke-dim);
+  .about__title { font-size: clamp(1.95rem, 6.6vw, 6.1rem); line-height: 1.36; letter-spacing: 0.02em; }
+  .about__title span { display: inline-block; padding-left: 1em; }
+  .about__lead { margin: clamp(48px, 8vh, 88px) 0 0 auto; width: min(100%, 35em); line-height: 2.2; color: var(--ash); }
+  .record {
+    margin-top: clamp(110px, 19vh, 200px);
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: clamp(1.15rem, 2.5vw, 2.2rem);
+    line-height: 1.25;
   }
+  .record span { display: block; }
+  .record span:nth-child(2) { padding-left: clamp(0px, 10vw, 150px); }
+  .record span:nth-child(3) { padding-left: clamp(0px, 20vw, 300px); }
+  .record b {
+    margin-right: 0.06em;
+    font-size: clamp(4.6rem, 11.5vw, 10.4rem);
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -0.03em;
+    font-variant-numeric: lining-nums tabular-nums;
+  }
+  .record__note { margin: 34px 0 0 auto; width: min(100%, 35em); font-size: 0.92rem; line-height: 2; color: var(--smoke); }
 
-  .pillars {
-    list-style: none;
-    margin: clamp(56px, 7vw, 96px) 0 0;
-    padding: 0;
-    border-top: var(--rule);
-  }
-  .pillar {
-    display: grid;
-    grid-template-columns: minmax(0, 15em) minmax(0, 1fr);
-    gap: 10px clamp(24px, 4vw, 56px);
-    padding: clamp(26px, 3vw, 38px) 0;
-    border-bottom: var(--rule);
-  }
-  .pillar h3 { font-size: 1.15rem; line-height: 1.6; }
-  .pillar p { font-size: 0.9rem; line-height: 2; color: var(--smoke); }
-  @media (max-width: 640px) { .pillar { grid-template-columns: minmax(0, 1fr); } }
+  /* 強みは縦書きの題と横書きの本文を組にする */
+  .pillars { list-style: none; margin: clamp(110px, 18vh, 190px) 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 56px clamp(28px, 4vw, 64px); }
+  .pillar { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 22px; }
+  .pillar h3 { writing-mode: vertical-rl; height: 9.4em; font-size: clamp(1.3rem, 1.9vw, 1.65rem); line-height: 1.55; letter-spacing: 0.08em; }
+  .pillar p, .flow__step p { word-break: normal; }
+  .pillar p { padding-top: 0.3em; font-size: 0.95rem; line-height: 2.05; color: var(--smoke); }
+  @media (max-width: 960px) { .pillars { grid-template-columns: minmax(0, 1fr); } .pillar h3 { min-width: 3.1em; } }
 
   /* ── Services ── */
-  .services__lead { margin-bottom: clamp(36px, 4vw, 56px); }
-  .services { display: grid; gap: 14px; }
-  .service {
-    padding: clamp(26px, 3vw, 40px);
-    border: var(--rule);
-    border-radius: 20px;
-    background: linear-gradient(160deg, rgba(27, 33, 96, 0.6), rgba(11, 16, 48, 0.45));
-    overflow: hidden;
-    transition: border-color 0.4s ease, transform 0.6s var(--ease-out);
-  }
-  .service:hover { border-color: rgba(255, 138, 61, 0.45); }
-  .service__title {
-    font-size: clamp(1.3rem, 2.2vw, 1.75rem);
-    line-height: 1.45;
-    margin-bottom: 14px;
-  }
-  .service__body {
-    font-size: 0.92rem;
-    line-height: 2;
-    color: var(--smoke);
-    margin-bottom: 22px;
-    max-width: 36em;
-  }
+  .services { margin-top: clamp(60px, 10vh, 110px); display: grid; gap: clamp(72px, 12vh, 124px); }
+  .service { margin-left: calc(var(--shift) * 15%); max-width: 44rem; }
+  .service__title { font-size: clamp(1.7rem, 3.7vw, 3.2rem); line-height: 1.4; }
+  .service__body { margin-top: 18px; max-width: 34em; line-height: 2.1; color: var(--smoke); }
+  .service__links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 22px; margin-top: 18px; font-size: 0.92rem; }
+  .service__links span { color: var(--smoke-dim); }
+  @media (max-width: 760px) { .service { margin-left: 0; } }
 
   /* ── Works ── */
-  .work { margin-top: clamp(56px, 7vw, 92px); }
-  .work__head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 6px 22px;
-    padding-bottom: 18px;
-    border-bottom: var(--rule-ember);
-    margin-bottom: 8px;
+  .features { margin-top: clamp(64px, 11vh, 120px); display: grid; gap: clamp(64px, 10vh, 104px); }
+  .feature { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 14px 48px; align-items: start; }
+  .feature h3 { grid-row: span 2; font-size: clamp(1.75rem, 3.9vw, 3.4rem); line-height: 1.42; word-break: keep-all; }
+  .feature__desc { padding-top: 0.7em; line-height: 2; }
+  .feature__tech, .work__tech { font-size: 0.88rem; line-height: 1.9; color: var(--smoke-dim); }
+  .work { margin-top: clamp(80px, 13vh, 130px); display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 24px 48px; }
+  .work__head { position: sticky; top: 110px; align-self: start; }
+  .work__head h3 { font-size: 1.35rem; line-height: 1.6; scroll-margin-top: 120px; }
+  .work__head p { margin-top: 10px; max-width: 20em; font-size: 0.92rem; line-height: 1.95; color: var(--smoke); }
+  .work__list { list-style: none; margin: 0; padding: 0; }
+  .work__list li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 32px; padding: 22px 0; border-top: var(--rule); }
+  .work__list li:last-child { border-bottom: var(--rule); }
+  .work__list h4 { grid-row: span 2; font-size: 1.12rem; line-height: 1.7; }
+  .work__list p { line-height: 1.9; font-size: 0.94rem; }
+  .work__list .work__tech { font-size: 0.86rem; }
+  @media (max-width: 860px) {
+    .feature, .work, .work__list li { grid-template-columns: minmax(0, 1fr); }
+    .work__head { position: static; }
   }
-  .work__title { position: relative; padding-left: 20px; font-size: clamp(1.2rem, 2vw, 1.55rem); line-height: 1.5; }
-  /* 背面の地球から伸びる、その分類の弧の灯。触れると少し明るくなる */
-  .work__title::before {
-    content: '';
-    position: absolute;
-    left: 0;
-    top: 0.62em;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--mark, var(--gold));
-    box-shadow: 0 0 10px var(--mark, var(--gold));
-    opacity: 0.75;
-    transition: opacity 0.4s ease, transform 0.4s var(--ease-out);
-  }
-  .work:hover .work__title::before,
-  .work:focus-within .work__title::before { opacity: 1; transform: scale(1.35); }
-  .work__intro { font-size: 0.88rem; line-height: 1.9; color: var(--smoke); }
 
-  .work__list {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
-    gap: 0 clamp(24px, 3vw, 40px);
-  }
-  .work__item {
-    padding: 22px 0;
-    border-bottom: var(--rule-soft);
-  }
-  .work__name { font-size: 1.02rem; line-height: 1.6; margin-bottom: 6px; }
-  .work__desc { font-size: 0.86rem; line-height: 1.85; color: var(--smoke); margin-bottom: 12px; }
+  /* ── Tech ── 名前そのものを大きく組む。右の 3 割はマスコットのために空けておく */
+  .stack { margin-top: clamp(60px, 10vh, 110px); max-width: 68%; display: grid; gap: clamp(44px, 7vh, 72px); }
+  .stack__row h3 { font-family: var(--font-body); font-size: 0.92rem; color: var(--smoke); margin-bottom: 12px; }
+  .stack__row ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.18em 0.95em; font-family: var(--font-display); font-weight: 700; font-size: clamp(1.45rem, 2.9vw, 2.55rem); line-height: 1.5; }
+  .stack__row li { transition: color 0.3s ease; }
+  .stack__row li:hover { color: var(--gold); }
+  .stack__row small { margin-left: 0.6em; font-family: var(--font-body); font-weight: 400; font-size: 0.86rem; color: var(--smoke); }
+  .stack__credit { margin-top: 40px; font-size: 0.76rem; color: var(--smoke-dim); }
+  @media (max-width: 860px) { .stack { max-width: none; } }
 
-  /* ── Tech ── */
-  .stack { margin-top: clamp(36px, 4vw, 56px); border-top: var(--rule); }
-  .stack__credit { margin-top: 14px; font-family: var(--font-ui); font-size: 0.72rem; letter-spacing: 0.02em; color: var(--smoke-dim); }
-  .stack__row {
-    display: grid;
-    grid-template-columns: minmax(0, 11em) minmax(0, 1fr);
-    gap: 12px clamp(20px, 3vw, 44px);
-    align-items: baseline;
-    padding: clamp(22px, 2.6vw, 32px) 0;
-    border-bottom: var(--rule);
+  /* ── Process ── 1本の航路。通り過ぎた寄港地に灯がともる */
+  .flow { --p: 0; --n: 5; position: relative; list-style: none; margin: clamp(76px, 12vh, 130px) 0 0; padding: 0; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 0 28px; }
+  .flow::before, .flow::after { content: ''; position: absolute; top: 5px; left: 0; right: 0; height: 1px; background: rgba(236, 230, 218, 0.26); }
+  .flow::after { background: var(--ember); transform: scaleX(var(--p)); transform-origin: left; }
+  .flow__step { position: relative; padding-top: 38px; }
+  .flow__step::before { content: ''; position: absolute; z-index: 1; left: 0; top: 0; width: 11px; height: 11px; border-radius: 50%; border: 1px solid rgba(236, 230, 218, 0.6); background: var(--night-deep); transition: background 0.5s ease, border-color 0.5s ease, box-shadow 0.5s ease; }
+  .flow__step.is-reached::before { background: var(--gold); border-color: var(--gold); box-shadow: 0 0 20px 3px rgba(255, 138, 61, 0.7); }
+  .flow__step h3 { font-size: 1.22rem; line-height: 1.6; }
+  .flow__step p { margin-top: 10px; font-size: 0.93rem; line-height: 1.95; color: var(--smoke); }
+  @media (max-width: 960px) {
+    .flow { grid-template-columns: minmax(0, 1fr); gap: 34px; padding-left: 34px; }
+    .flow::before, .flow::after { top: 8px; bottom: 8px; left: 5px; right: auto; width: 1px; height: auto; }
+    .flow::after { transform: scaleY(var(--p)); transform-origin: top; }
+    .flow__step { padding-top: 0; }
+    .flow__step::before { left: -34px; top: 9px; }
   }
-  .stack__label { font-size: 1.05rem; }
-  @media (max-width: 640px) { .stack__row { grid-template-columns: minmax(0, 1fr); } }
+  .plans__title { margin-top: clamp(110px, 18vh, 180px); font-size: clamp(1.6rem, 2.9vw, 2.5rem); scroll-margin-top: 110px; }
 
-  /* ── Process ──
-     縦の罫線を「導火線」に見立て、スクロールに合わせて火が上から降りる。
-     --p（0〜1）と .is-reached は src/lib/motion.ts が更新する */
-  .flow {
-    --p: 0;
-    position: relative;
-    list-style: none;
-    margin: clamp(40px, 5vw, 64px) 0 36px;
-    padding: 0 0 0 42px;
-  }
-  .flow::before,
-  .flow::after {
-    content: '';
-    position: absolute;
-    left: 6px;
-    top: 6px;
-    bottom: 6px;
-    width: 1px;
-  }
-  .flow::before { background: rgba(236, 230, 218, 0.16); }
-  /* 導火線は背面の街の大通りの光に見立てる: 奥（上）は白いヘッドライト、手前（下）ほど火の色 */
-  .flow::after {
-    background: linear-gradient(#f4f1ff, var(--gold) 45%, var(--ember));
-    box-shadow: 0 0 12px var(--ember);
-    transform-origin: top;
-    transform: scaleY(var(--p));
-  }
-  .flow__step {
-    position: relative;
-    padding: 0 0 clamp(30px, 4vw, 44px);
-    opacity: 0.38;
-    transition: opacity 0.6s ease;
-  }
-  .flow__step::before {
-    content: '';
-    position: absolute;
-    left: -41px;
-    top: 4px;
-    /* 工程の印は窓の灯。火が届くと灯る */
-    width: 11px;
-    height: 11px;
-    margin: 1px;
-    border-radius: 2px;
-    border: 1px solid rgba(236, 230, 218, 0.4);
-    background: var(--night);
-    transition: background 0.5s ease, border-color 0.5s ease, box-shadow 0.5s ease, transform 0.5s var(--ease-out);
-  }
-  .flow__step.is-reached { opacity: 1; }
-  .flow__step.is-reached::before {
-    background: #ffc778;
-    border-color: #ffc778;
-    box-shadow: 0 0 0 5px rgba(255, 138, 61, 0.18), 0 0 18px 2px var(--ember);
-    transform: scale(1.1);
-  }
-  .flow__step h3 { font-size: 1.2rem; line-height: 1.5; margin: 6px 0 8px; }
-  .flow__step p { font-size: 0.9rem; line-height: 1.9; color: var(--smoke); }
-  html:not([data-js]) .flow__step { opacity: 1; }
-
-  .flow__note { margin-bottom: clamp(64px, 8vw, 104px); }
-
-  .process__subtitle {
-    font-size: clamp(1.4rem, 2.4vw, 1.9rem);
-    font-weight: 900;
-    margin-bottom: clamp(22px, 3vw, 32px);
-  }
-  .plans {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
-    gap: 14px;
-  }
-  .plan {
-    padding: 26px 24px 28px;
-    border: var(--rule);
-    border-radius: 18px;
-    background: rgba(11, 16, 48, 0.35);
-    overflow: hidden;
-    transition: border-color 0.4s ease;
-  }
-  .plan:hover { border-color: rgba(255, 138, 61, 0.45); }
-  .plan h4 { font-size: 1.05rem; line-height: 1.55; margin-bottom: 10px; }
-  .plan p { font-size: 0.86rem; line-height: 1.9; color: var(--smoke); }
-
-  .notes {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
-    gap: 28px clamp(28px, 4vw, 48px);
-    margin-top: clamp(48px, 6vw, 72px);
-  }
-  .note { border-top: var(--rule-ember); padding-top: 18px; }
-  .note h4 { font-size: 1.05rem; margin-bottom: 10px; }
-  .note p { font-size: 0.88rem; line-height: 2; color: var(--smoke); }
-  /* body は set:html で描画するためスコープ属性が付かない。:global で当てる */
-  .note :global(strong) { color: var(--gold); font-weight: 700; }
+  .rows { margin: 34px 0 0; border-top: var(--rule); }
+  .rows > div { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 6px 48px; padding: 26px 0; border-bottom: var(--rule); }
+  .rows dt { font-family: var(--font-display); font-weight: 700; font-size: 1.15rem; line-height: 1.8; }
+  .rows dd { margin: 0; max-width: 40em; line-height: 2; color: var(--smoke); }
+  .rows dd :global(strong) { color: var(--ash); }
+  .rows--plain { margin-top: 0; }
+  .rows--plain > div { grid-template-columns: 8em minmax(0, 1fr); }
+  .rows--plain dt { font-family: var(--font-body); font-size: 0.94rem; color: var(--smoke); }
+  .rows--plain dd { color: var(--ash); }
+  @media (max-width: 760px) { .rows > div { grid-template-columns: minmax(0, 1fr); } }
 
   /* ── FAQ ── 開閉は <details>。対応ブラウザでは高さをなめらかに補間する */
-  .faq { margin-top: clamp(32px, 4vw, 48px); border-top: var(--rule); interpolate-size: allow-keywords; }
+  .faq { border-top: var(--rule); interpolate-size: allow-keywords; }
   .faq__item { border-bottom: var(--rule); }
   .faq__item::details-content {
     block-size: 0;
@@ -884,23 +646,10 @@ const jsonLd = {
   }
   .faq__a {
     padding: 0 56px 26px 0;
-    font-size: 0.92rem;
+    font-size: 1rem;
     line-height: 2.05;
     color: var(--smoke);
   }
-
-  /* ── Company ── */
-  .overview { margin: 0; border-top: var(--rule); }
-  .overview__row {
-    display: grid;
-    grid-template-columns: minmax(0, 9em) minmax(0, 1fr);
-    gap: 6px 24px;
-    padding: 22px 0;
-    border-bottom: var(--rule);
-  }
-  .overview dt { font-size: 0.86rem; font-weight: 700; color: var(--smoke); }
-  .overview dd { margin: 0; font-size: 0.96rem; line-height: 1.8; }
-  @media (max-width: 520px) { .overview__row { grid-template-columns: minmax(0, 1fr); } }
 
   /* ── Contact ── */
   /* 一番下までスクロールすると、Contact とフッターがちょうど1画面に収まる（見出しが上で途切れない）。
@@ -911,14 +660,6 @@ const jsonLd = {
     display: flex;
     align-items: center;
     padding: clamp(40px, 7vh, 96px) 0;
-  }
-  .contact__en {
-    font-family: var(--font-ui);
-    font-size: 0.8rem;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    color: var(--gold);
-    margin-bottom: 18px;
   }
   /* 見出しは幅だけでなく「フッターを除いた画面の高さ」でも縮める（3行 × 行送り 1.16 ≒ 3.6 文字分。
      --contact-rest は見出し以外（ラベル・リード・ボタン・住所・余白）の高さの目安） */
@@ -951,7 +692,7 @@ const jsonLd = {
     gap: 12px 20px;
     background: rgba(11, 16, 48, 0.65);
     border: 1px solid rgba(255, 213, 138, 0.4);
-    border-radius: 999px;
+    border-radius: 3px;
     padding: 16px 28px;
     cursor: pointer;
     font-family: inherit;
@@ -985,7 +726,7 @@ const jsonLd = {
       flex-direction: column;
       align-items: flex-start;
       gap: 6px;
-      border-radius: 24px;
+      border-radius: 3px;
       padding: 16px 22px;
     }
     .copy__mail { font-size: 1rem; }

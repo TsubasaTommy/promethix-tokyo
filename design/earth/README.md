@@ -19,4 +19,6 @@ pnpm gen:earth                          # 画像 → public/stage/earth-mesh.bin
 node scripts/generate-earth.mjs --check # 検証だけ
 ```
 
+同じ画像から、旅の地球 `public/stage/earth.webp` も作る（`pnpm gen:globes`。`scripts/generate-globes.mjs`）。
+
 形式・点の数・東京の向きは `scripts/generate-earth.mjs` の冒頭と `src/lib/stage/geo.ts` に書いてある（両方を一致させること）。

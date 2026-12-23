@@ -11,6 +11,7 @@
  * 魚やイルカが海に落ちると、world.ts の海に波紋を立てる。
  *
  * 調整用: URL に ?sea を付けると 1.5〜3 秒おきに起き、?sea=fish のように名前を付けるとそればかり起きる。
+ * ?sea=none では何も起きない（OGP 画像の撮影用。scripts/generate-images.mjs）。
  * 起きた出来事の名前は <html data-sea-event> に出る。動きを減らす設定では起きない。
  */
 
@@ -31,6 +32,19 @@ const ENVELOPE = (c: OffscreenCanvasRenderingContext2D) => {
 };
 
 const SPRITES: Record<string, SpriteDef> = {
+  // 航海する帆船（右へ進む。二本マストと、船尾の灯）
+  voyager: {
+    w: 150, h: 150, ox: 75, oy: 138, step: 0.8,
+    layers: [
+      { color: '#6b5a50', draw: (c) => line(c, 1.6, () => { c.moveTo(82, 10); c.lineTo(80, 124); c.moveTo(45, 36); c.lineTo(43, 124); c.moveTo(118, 121); c.lineTo(146, 108); }) },
+      { color: '#f3ead6', draw: (c) => { c.beginPath(); c.moveTo(78, 22); c.quadraticCurveTo(46, 66, 49, 112); c.quadraticCurveTo(66, 117, 78, 113); c.closePath(); c.fill(); } },
+      { color: '#d9ceb8', draw: (c) => { c.beginPath(); c.moveTo(85, 14); c.quadraticCurveTo(118, 62, 142, 107); c.quadraticCurveTo(112, 114, 85, 111); c.closePath(); c.fill(); } },
+      { color: '#cabfa9', draw: (c) => { c.beginPath(); c.moveTo(41, 44); c.quadraticCurveTo(18, 80, 17, 110); c.quadraticCurveTo(30, 115, 41, 112); c.closePath(); c.fill(); } },
+      { color: '#3a2f33', draw: (c) => { c.beginPath(); c.moveTo(12, 119); c.quadraticCurveTo(70, 128, 128, 118); c.quadraticCurveTo(118, 138, 100, 141); c.lineTo(30, 141); c.quadraticCurveTo(16, 134, 12, 119); c.closePath(); c.fill(); } },
+      { color: '#e9b36a', draw: (c) => line(c, 1, () => { c.moveTo(14, 122); c.quadraticCurveTo(70, 131, 126, 121); }) },
+      { color: '#ff9a45', cls: 1, draw: (c) => { ellipse(c, 13, 112, 3, 3.6); ellipse(c, 56, 121, 1.6, 1.4); ellipse(c, 68, 122, 1.6, 1.4); } },
+    ],
+  },
   // 豪華客船（左へ進む。船首が左）
   ship: {
     w: 224, h: 62, ox: 112, oy: 58, step: 1,
@@ -200,7 +214,8 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut 
   let time = S.d.z;
   let rise = S.d.w;
   // 朝の光の当たり具合（夜は暗く沈む）
-  let lit = mix(0.22, 0.7, rise);
+  // 月夜は月明かりで少し明るい
+  let lit = mix(0.22 + F.world.y * 0.2, 0.7, rise);
   let seed = u32(S.c.z * 1000.0);
   var lp = vec2f(0.0);
   var col = vec3f(1.0);
@@ -273,7 +288,7 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut 
   let q = S.a.xy + lp / S.d.xy;
   // 水面より下（潜っている部分）は見せない
   if (q.y < S.c.x) { return o; }
-  a *= S.a.w * F.skyGlow.w;
+  a *= S.a.w * F.look.w;
   if (a < 0.003) { return o; }
   let corner = vec2f(f32(vi & 1u) * 2.0 - 1.0, f32((vi >> 1u) & 1u) * 2.0 - 1.0);
   o.pos = vec4f(q * 2.0 - 1.0 + corner * size * S.a.z * (F.res.x / S.d.x) / F.res.xy, 0.0, 1.0);
@@ -684,6 +699,8 @@ export function createSeaside(o: SeasideOptions) {
   };
 
   const active: Happening[] = [];
+  // 帆船は出来事とは別に、いつも海にいる（位置と大きさは scene.ts の voyage が決める）
+  let boat = -1;
   const running = (name: string) => active.some((h) => h.name === name || h.name.startsWith(name));
   const params = new URLSearchParams(location.search);
   const debug = params.has('sea');
@@ -692,6 +709,7 @@ export function createSeaside(o: SeasideOptions) {
   let clock = 0;
 
   const spawn = (env: Env) => {
+    if (forced === 'none') return;
     const names = forced && MAKERS[forced] ? [forced] : Object.keys(MAKERS).filter((n) => MAKERS[n].ok(env));
     if (!names.length) return;
     const total = names.reduce((s, n) => s + MAKERS[n].weight, 0);
@@ -718,13 +736,17 @@ export function createSeaside(o: SeasideOptions) {
     extra.splice(0).forEach((h) => h.slots.forEach(free));
   };
 
+  const write = (f: FrameState, cssW: number, cssH: number) => {
+    for (let k = 0; k < SLOTS; k++) {
+      if (!used[k]) continue;
+      const s = slots[k];
+      data.set([s.x, s.y, s.scale, s.alpha, s.rot, s.flip, s.kind, s.t, s.water, s.size, s.seed, 0, cssW, cssH, f.time, f.sunrise]);
+      device.queue.writeBuffer(slotBufs[k], 0, data);
+    }
+  };
+
   return {
     update(f: FrameState, cssW: number, cssH: number) {
-      if (f.snap || f.horizon < 0.04) {
-        if (active.length) clear();
-        next = 0;
-        return;
-      }
       const env: Env = {
         w: cssW,
         h: cssH,
@@ -733,6 +755,25 @@ export function createSeaside(o: SeasideOptions) {
         wide: cssW / cssH > 1,
         gutter,
       };
+      if (f.boat[1] <= 0 && boat >= 0) {
+        free(boat);
+        boat = -1;
+      }
+      if (f.boat[1] > 0) {
+        if (boat < 0) boat = take();
+        const s = slots[boat];
+        const sway = f.snap ? 0 : f.time;
+        Object.assign(s, { sprite: 'voyager', kind: KIND.sprite, x: f.boat[0], scale: f.boat[1], alpha: f.sea * Math.min(1, f.horizon / 0.1), size: 1.6 });
+        s.y = seaY(env, 0.1) + (Math.sin(sway * 0.9) * 1.6 * s.scale) / cssH;
+        s.water = seaY(env, 0.1) - 1 / cssH;
+        s.rot = Math.sin(sway * 0.7) * 0.022;
+      }
+      if (f.snap || f.horizon < 0.04 || f.sea < 0.9) {
+        if (active.length) clear();
+        next = 0;
+        write(f, cssW, cssH);
+        return;
+      }
       clock += f.dt;
       if (!next) next = clock + (debug ? 1 : 2.5);
       // 同時に起きるのは 3 つまで（長い出来事が続いていても、ほかが起きる余地を残す）
@@ -748,12 +789,7 @@ export function createSeaside(o: SeasideOptions) {
           }
         }
       }
-      for (let k = 0; k < SLOTS; k++) {
-        if (!used[k]) continue;
-        const s = slots[k];
-        data.set([s.x, s.y, s.scale, s.alpha, s.rot, s.flip, s.kind, s.t, s.water, s.size, s.seed, 0, cssW, cssH, f.time, f.sunrise]);
-        device.queue.writeBuffer(slotBufs[k], 0, data);
-      }
+      write(f, cssW, cssH);
     },
     draw(rp: GPURenderPassEncoder) {
       let set = false;

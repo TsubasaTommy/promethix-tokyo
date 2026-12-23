@@ -304,7 +304,7 @@ function initCopy(cleanup: Cleanup[]): void {
 
     const reset = () => {
       if (!badge) return;
-      badge.textContent = 'Click to copy';
+      badge.textContent = 'コピーする';
       badge.dataset.state = 'idle';
     };
 

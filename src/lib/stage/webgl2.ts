@@ -7,6 +7,7 @@
  * 共通の状態（スクロール・配置・入力・品質）は scene.ts が持つ。
  */
 
+import { createJourneyGl } from './journey-gl';
 import { CAMERA_Z, FIRE, FOV, LAST_SHAPE, SUN, type FrameState, type StageRenderer } from './scene';
 import { EARTH_N, GEO_GLSL, SHAPES_GLSL } from './geo';
 
@@ -306,6 +307,7 @@ uniform float uTime;
 uniform float uScroll;
 uniform float uRise;
 uniform float uHorizon;
+uniform float uMoon;
 in vec2 vUv;
 out vec4 fragColor;
 ${NOISE}
@@ -348,7 +350,7 @@ void main(){
   // ゆっくり流れる薄い雲
   vec3 q = vec3(vUv * vec2(uAspect, 1.0) * 1.6, uTime * 0.02) + vec3(0.0, uScroll * 1.2, 0.0);
   float n = snoise(q) * 0.6;
-  col += vec3(0.05, 0.05, 0.11) * smoothstep(0.0, 0.8, n);
+  col += mix(vec3(0.05, 0.05, 0.11), vec3(0.006, 0.016, 0.026), smoothstep(0.0, 0.3, uMoon)) * smoothstep(0.0, 0.8, n);
   col = sunrise(col, vUv, uAspect, uRise, uHorizon);
   fragColor = vec4(col, 1.0);
 }
@@ -451,13 +453,21 @@ uniform sampler2D uScene;
 uniform sampler2D uBloom;
 uniform float uStrength;
 uniform float uAspect;
+uniform vec2 uBody;
+uniform vec2 uGap;
 in vec2 vUv;
 out vec4 fragColor;
 // 本文の列の背面を少し暗くし、強い光を押さえる（webgpu.ts の readable() と同じ式）
-vec3 readable(vec3 c, float x, float aspect){
-  float m = mix(0.75, 1.0 - smoothstep(0.42, 0.66, x), smoothstep(0.85, 1.1, aspect));
+vec3 readable(vec3 c, vec2 uv, float aspect, vec2 body, vec2 gap){
+  float x = uv.x;
+  float open = smoothstep(gap.x - 0.02, gap.x + 0.16, uv.y) * (1.0 - smoothstep(gap.y - 0.16, gap.y + 0.02, uv.y));
+  float m = mix(0.75, 1.0 - smoothstep(0.42, 0.66, x), smoothstep(0.85, 1.1, aspect)) * (1.0 - open);
   vec3 soft = c / (1.0 + c * 0.9);
-  return mix(c, soft * 0.82, m);
+  vec3 base = mix(c, soft * 0.82, m);
+  float lum = dot(base, vec3(0.2126, 0.7152, 0.0722));
+  float cut = lum / (0.07 + lum);
+  vec3 capped = mix(base * (0.07 / (0.07 + lum)), vec3(0.62, 1.0, 1.62) * 0.07 * cut, 0.85 * cut * cut);
+  return mix(base, capped, body.y * (1.0 - open) * (1.0 - smoothstep(body.x, body.x + 0.1, x)));
 }
 vec3 toSrgb(vec3 c){
   c = clamp(c, 0.0, 1.0);
@@ -465,7 +475,7 @@ vec3 toSrgb(vec3 c){
 }
 void main(){
   vec3 c = texture(uScene, vUv).rgb + texture(uBloom, vUv).rgb * uStrength;
-  fragColor = vec4(toSrgb(readable(c, vUv.x, uAspect)), 1.0);
+  fragColor = vec4(toSrgb(readable(c, vUv, uAspect, uBody, uGap)), 1.0);
 }
 `;
 
@@ -507,18 +517,21 @@ export function createWebGL2(canvas: HTMLCanvasElement, small: boolean): StageRe
   };
 
   let ember: Program, sky: Program, star: Program, prefilter: Program, down: Program, up: Program, composite: Program;
+  let journey: ReturnType<typeof createJourneyGl>;
   try {
     ember = compile(EMBER_VERT, EMBER_FRAG, [
       'uTime', 'uState', 'uIgnite', 'uBurst', 'uPixel', 'uSize', 'uSnap', 'uOpacity', 'uPointer', 'uPointerOn', 'uRise', 'uHorizon', 'uAspect',
       'uModel', 'uViewProj', 'uCold', 'uWarm', 'uHot', 'uEarth', 'uEarthReady',
     ]);
-    sky = compile(SKY_VERT, SKY_FRAG, ['uTop', 'uBottom', 'uGlow', 'uGlowAt', 'uAspect', 'uTime', 'uScroll', 'uRise', 'uHorizon']);
+    sky = compile(SKY_VERT, SKY_FRAG, ['uTop', 'uBottom', 'uGlow', 'uGlowAt', 'uAspect', 'uTime', 'uScroll', 'uRise', 'uHorizon', 'uMoon']);
     star = compile(STAR_VERT, STAR_FRAG, ['uTime', 'uScroll', 'uPixel', 'uViewProj', 'uRise']);
     prefilter = compile(FULLSCREEN_VERT, PREFILTER_FRAG, ['uSrc', 'uTexel', 'uThreshold']);
     down = compile(FULLSCREEN_VERT, DOWN_FRAG, ['uSrc', 'uTexel']);
     up = compile(FULLSCREEN_VERT, UP_FRAG, ['uSrc', 'uTexel', 'uRadius']);
-    composite = compile(FULLSCREEN_VERT, COMPOSITE_FRAG, ['uScene', 'uBloom', 'uStrength', 'uAspect']);
-  } catch {
+    composite = compile(FULLSCREEN_VERT, COMPOSITE_FRAG, ['uScene', 'uBloom', 'uStrength', 'uAspect', 'uBody', 'uGap']);
+    journey = createJourneyGl(gl, small, half);
+  } catch (e) {
+    console.warn('[stage] WebGL2 のシェーダーを作れません', e);
     return null;
   }
 
@@ -627,6 +640,7 @@ export function createWebGL2(canvas: HTMLCanvasElement, small: boolean): StageRe
       canvas.width = Math.max(1, Math.round(w * r));
       canvas.height = Math.max(1, Math.round(h * r));
       freeTargets();
+      journey.resize(canvas.width, canvas.height);
       scene = makeTarget(canvas.width, canvas.height);
       targets.push(scene);
       mips = [];
@@ -640,6 +654,7 @@ export function createWebGL2(canvas: HTMLCanvasElement, small: boolean): StageRe
         targets.push(t);
       }
     },
+    loadJourney: (changed) => void journey.load(changed),
     setCount(fraction) {
       drawCount = Math.round(COUNT * fraction);
     },
@@ -653,7 +668,8 @@ export function createWebGL2(canvas: HTMLCanvasElement, small: boolean): StageRe
       if (!scene) return;
       const pixel = ratio * (height / 900);
 
-      /* 1. 空・星・火の核 */
+      /* 1. 空・星・旅の景色・火の核 */
+      journey.drawClouds(f.journey, triVao);
       bindTarget(scene);
       gl.disable(gl.BLEND);
       gl.useProgram(sky.prog);
@@ -662,6 +678,7 @@ export function createWebGL2(canvas: HTMLCanvasElement, small: boolean): StageRe
       gl.uniform3fv(sky.u.uGlow, f.skyGlow);
       gl.uniform2fv(sky.u.uGlowAt, f.glowAt);
       gl.uniform1f(sky.u.uAspect, width / height);
+      gl.uniform1f(sky.u.uMoon, f.calm);
       gl.uniform1f(sky.u.uTime, f.time);
       gl.uniform1f(sky.u.uScroll, f.scroll);
       gl.uniform1f(sky.u.uRise, f.sunrise);
@@ -679,6 +696,8 @@ export function createWebGL2(canvas: HTMLCanvasElement, small: boolean): StageRe
       gl.uniformMatrix4fv(star.u.uViewProj, false, f.viewProj);
       gl.bindVertexArray(starVao);
       gl.drawArrays(gl.POINTS, 0, STARS);
+      journey.draw(f.journey, triVao);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
 
       const u = ember.u;
       gl.useProgram(ember.prog);
@@ -734,11 +753,14 @@ export function createWebGL2(canvas: HTMLCanvasElement, small: boolean): StageRe
       gl.uniform1i(composite.u.uBloom, 1);
       gl.uniform1f(composite.u.uStrength, small ? BLOOM.strengthSmall : BLOOM.strength);
       gl.uniform1f(composite.u.uAspect, width / height);
+      gl.uniform2f(composite.u.uBody, f.bodyMask[0], f.bodyMask[1]);
+      gl.uniform2f(composite.u.uGap, f.gap[0], f.gap[1]);
       gl.bindVertexArray(triVao);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
     destroy() {
       freeTargets();
+      journey.destroy();
       gl.deleteTexture(earthTex);
       buffers.forEach((b) => gl.deleteBuffer(b));
       [ember, sky, star, prefilter, down, up, composite].forEach((p) => gl.deleteProgram(p.prog));

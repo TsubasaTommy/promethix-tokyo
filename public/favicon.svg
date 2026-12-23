@@ -1,9 +1,21 @@
-<!-- ブラウザのタブのアイコン。本体のヘッダーの印と同じ「夜の地に火の色の輪＋金の PX」。
-     16px でも読めるよう、輪は太く、PX は輪いっぱいに大きくしている -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="12" fill="#0b1030"/>
-  <circle cx="32" cy="32" r="26" fill="none" stroke="#ff8a3d" stroke-width="3"/>
-  <text x="32" y="41" text-anchor="middle"
-        font-family="-apple-system, system-ui, 'Helvetica Neue', Helvetica, Arial, sans-serif"
-        font-size="25" font-weight="800" fill="#ffd58a" letter-spacing="-1">PX</text>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#050b18"/><stop offset="1" stop-color="#1d4266"/></linearGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#12294a"/><stop offset="1" stop-color="#081426"/></linearGradient>
+    <radialGradient id="halo"><stop offset=".62" stop-color="#9fc0de" stop-opacity=".55"/><stop offset="1" stop-color="#9fc0de" stop-opacity="0"/></radialGradient>
+    <clipPath id="frame"><rect width="64" height="64" rx="14"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="64" height="64" fill="url(#sky)"/>
+    <circle cx="32" cy="29" r="33" fill="url(#halo)"/>
+    <circle id="moon" cx="32" cy="29" r="21.5" fill="#f3ead3"/>
+    <rect y="49" width="64" height="15" fill="url(#sea)"/>
+    <g id="ship">
+      <path d="M25.4 7.5V43" stroke="#0b1a32" stroke-width="3.2" stroke-linecap="round"/>
+      <path d="M25 9.5C40 8.5 50 19 49 31.5C41 31.5 33 33 25 36.5Z" fill="#0b1a32"/>
+      <path d="M12.5 41.5C24 44 39 44 51 41C49 46 46 49 42 49H21C16.5 49 13.8 46 12.5 41.5Z" fill="#0b1a32"/>
+      <circle cx="13" cy="38" r="5.5" fill="#ff8a3d" opacity=".28"/>
+      <circle cx="13" cy="38" r="2.9" fill="#ff8a3d"/>
+    </g>
+  </g>
 </svg>

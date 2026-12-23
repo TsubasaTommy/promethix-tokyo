@@ -1,16 +1,14 @@
 /* ── デザイントークン ──
-   コンセプトは「火を渡す」。社名の由来であるプロメテウス（人に火を渡した神）と、
-   コピー「技術力をあなたへ」を重ねている。ページは夜から暁へ向かう1本のスクロール体験で、
-   背面の WebGPU / WebGL2 ステージ（src/lib/stage/）が空の色と火の核を描く。
-   DOM 側の背景色はステージが描けなかったとき（WebGL 非対応など）のフォールバック。
+   コンセプトは「夜の航海」。ページ全体がひと続きの海で、月夜に出た船がスクロールとともに進み、
+   最後の章で夜明けに着く（描画は src/lib/stage/）。船の灯が、社名の由来であるプロメテウスの火。
+   DOM は静かな組版に徹し、火の色は灯（リンクの下線・通り過ぎた工程・ホバー）にだけ使う。
 
-   書体は3つで役割を分ける。見出しは明朝（Zen Old Mincho、章題は縦組み）、
-   本文は Zen Kaku Gothic New、ラテン文字・数字は Syne。
+   書体は2つ。見出し・数字・技術名は明朝（Zen Old Mincho）、本文と UI は Zen Kaku Gothic New。
    フォントは public/fonts.css で自己ホスト（Base.astro が <link> で読み込む）。 */
 :root {
   /* 夜の地。背面のステージが描けないときの背景 */
-  --night:       #0b1030;
-  --night-deep:  #050822;
+  --night:       #0d1d30;
+  --night-deep:  #050b18;
   /* 面を分けるときの一段明るい藍 */
   --indigo:      #1b2160;
 
@@ -21,8 +19,8 @@
 
   /* 文字 */
   --ash:         #ece6da;  /* 本文・見出し（14.6:1） */
-  --smoke:       #aeb2d4;  /* リード文・補足（8.6:1） */
-  --smoke-dim:   #868cb8;  /* 最弱の文字（5.3:1） */
+  --smoke:       #c3cddb;  /* リード文・補足 */
+  --smoke-dim:   #abb9cb;  /* 最弱の文字 */
 
   --rule:        1px solid rgba(236, 230, 218, 0.16);
   --rule-soft:   1px solid rgba(236, 230, 218, 0.09);
@@ -31,13 +29,12 @@
   --container: 1240px;
   --pad-x: clamp(20px, 5vw, 56px);
   --header-h: 72px;
-  --rail: clamp(84px, 9vw, 132px);
 
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 
   --font-display: 'Zen Old Mincho', serif;
   --font-body: 'Zen Kaku Gothic New', sans-serif;
-  --font-ui: 'Syne', sans-serif;
+  --font-ui: var(--font-body);
 
   color-scheme: dark;
 }
@@ -54,7 +51,7 @@ html {
 body {
   margin: 0;
   /* WebGL が無いときは CSS のグラデーションで夜→暁を表す */
-  background: linear-gradient(180deg, var(--night-deep) 0%, var(--night) 45%, #22174a 80%, #3d1a44 100%);
+  background: linear-gradient(180deg, var(--night-deep) 0%, var(--night) 45%, #1a1c42 85%, #3d1a44 100%);
   color: var(--ash);
   font-family: var(--font-body);
   -webkit-font-smoothing: antialiased;
@@ -66,7 +63,7 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 10px); }
 
 a { color: inherit; text-decoration: none; transition: color 0.25s ease; }
 a:hover { color: var(--gold); }
-::selection { background: var(--ember); color: var(--night-deep); }
+::selection { background: rgba(255, 138, 61, 0.42); color: #fff8ec; }
 img { max-width: 100%; display: block; }
 
 :focus-visible {
@@ -83,7 +80,8 @@ h1, h2, h3, h4 {
   word-break: auto-phrase;
 }
 
-p { margin: 0; }
+/* 文節で折り返し、最後の行に1〜2文字だけ残るのを防ぐ（未対応のブラウザでは通常の折り返し） */
+p { margin: 0; line-break: strict; word-break: auto-phrase; text-wrap: pretty; }
 
 .sr-only {
   position: absolute;
@@ -156,95 +154,46 @@ main, .site-footer { position: relative; z-index: 1; }
   padding: 0 var(--pad-x);
 }
 
-.section {
-  padding: clamp(110px, 16vh, 200px) 0;
-}
+.lead { font-size: 1rem; line-height: 2.1; color: var(--smoke); max-width: 36em; }
 
-/* 章: 左に縦組みの章題（sticky）、右に本文の列。
-   本文の列は画面の左寄り 60% ほどに収め、右側を背面の火の核に空けておく */
-.chapter {
-  display: grid;
-  grid-template-columns: var(--rail) minmax(0, 1fr);
-  gap: 0 clamp(20px, 3vw, 48px);
+/* ── 月夜の海の1枚（トップの Hero と 404 が共有）。月・水平線・帆船の絵の上に、見出しを縦に2行立てる ── */
+.hero {
+  position: relative;
+  height: 100vh;
+  height: 100svh;
+  min-height: 600px;
+  max-width: 1560px;
+  margin: 0 auto;
 }
-.chapter__body { max-width: 44rem; min-width: 0; }
-.chapter__body--wide { max-width: 50rem; }
-
-.chapter__title {
-  position: sticky;
-  top: calc(var(--header-h) + 36px);
-  align-self: start;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 18px;
-}
-.chapter__title h2 {
+.hero__title {
+  position: absolute;
+  top: calc(var(--header-h) + 3.5vh);
+  right: clamp(28px, 8.5vw, 150px);
   writing-mode: vertical-rl;
-  font-size: clamp(1.9rem, 3.2vw, 3rem);
-  font-weight: 900;
-  letter-spacing: 0.14em;
-  line-height: 1.25;
-}
-/* ナビの英語表記と章を対応づける小さな欧文。縦組みの中で横倒しになる */
-.chapter__en {
-  writing-mode: vertical-rl;
-  font-family: var(--font-ui);
-  font-size: 0.74rem;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  color: var(--gold);
-}
-.chapter__title::after {
-  content: '';
-  width: 1px;
-  height: clamp(48px, 8vh, 96px);
-  background: linear-gradient(var(--ember), transparent);
-}
-
-@media (max-width: 860px) {
-  .chapter { grid-template-columns: minmax(0, 1fr); }
-  .chapter__title {
-    position: static;
-    flex-direction: row;
-    align-items: baseline;
-    justify-content: flex-start;
-    gap: 14px;
-    margin-bottom: 36px;
-  }
-  .chapter__title h2,
-  .chapter__en { writing-mode: horizontal-tb; }
-  .chapter__title h2 { letter-spacing: 0.04em; font-size: clamp(1.8rem, 7vw, 2.4rem); }
-  .chapter__title::after { display: none; }
-}
-
-/* 章の冒頭の一文（見出しに準じる明朝の大きなリード） */
-.statement {
-  font-family: var(--font-display);
-  font-size: clamp(1.45rem, 2.6vw, 2.2rem);
+  /* 1行9文字。画面の高さの 7 割に収まる大きさ */
+  font-size: min(7.7vh, 7.2vw);
   font-weight: 700;
-  line-height: 1.6;
-  letter-spacing: 0.02em;
-  margin-bottom: clamp(26px, 3vw, 40px);
-}
-
-.lead {
-  font-size: 0.95rem;
-  line-height: 2.1;
-  color: var(--smoke);
-  /* 行長は em で指定する（ch はラテン「0」の字幅基準で、和文だと半分程度の幅になる） */
-  max-width: 36em;
-}
-
-/* 連番マーカー。中身が順序を持つもの（工程・契約形態の並び）にだけ使う */
-.num {
-  display: block;
-  font-family: var(--font-ui);
-  font-size: 0.8rem;
-  font-weight: 700;
+  line-height: 1.62;
   letter-spacing: 0.06em;
-  color: var(--gold);
-  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.hero__line { display: block; }
+.hero__line + .hero__line { padding-top: 1.1em; }
+.hero__pitch {
+  position: absolute;
+  left: clamp(24px, 6vw, 96px);
+  bottom: clamp(28px, 5.5vh, 60px);
+  width: min(33em, 46vw);
+  animation: rise 1.4s var(--ease-out) 1.6s both;
+}
+.hero__pitch p { font-size: 0.98rem; line-height: 2; color: var(--ash); }
+.hero__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 30px; margin-top: 22px; }
+/* 幅が狭いときは、中央の月の道に文字がかからないように細くする */
+@media (max-width: 1100px) { .hero__br { display: none; } .hero__pitch { width: 35vw; } }
+@media (max-width: 760px) {
+  .hero__title { top: calc(var(--header-h) + 2vh); right: 22px; font-size: min(5.9vh, 12vw); line-height: 1.55; }
+  .hero__pitch { left: 20px; right: 20px; width: auto; bottom: 26px; }
+  .hero__pitch p { font-size: 0.92rem; line-height: 1.85; }
 }
 
 /* ── ボタン ── */
@@ -257,9 +206,9 @@ main, .site-footer { position: relative; z-index: 1; }
   font-size: 0.9rem;
   font-weight: 700;
   letter-spacing: 0.06em;
-  padding: 16px 30px;
+  padding: 15px 28px;
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-radius: 3px;
   cursor: pointer;
   overflow: hidden;
   isolation: isolate;
@@ -289,28 +238,15 @@ main, .site-footer { position: relative; z-index: 1; }
 }
 .btn--ghost:hover { color: var(--night-deep); border-color: var(--ember); }
 
-/* ── タグ列（技術名の列挙） ── */
-.tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 8px;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  font-family: var(--font-ui);
-  font-size: 0.76rem;
-  font-weight: 500;
-  line-height: 1.5;
-  color: var(--smoke);
+/* ── 文中のリンク（灯の色の下線） ── */
+.link {
+  padding: 4px 0;
+  color: var(--ash);
+  text-decoration: underline;
+  text-decoration-color: var(--ember);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.45em;
 }
-.tags li {
-  white-space: nowrap;
-  padding: 4px 11px;
-  border: var(--rule);
-  border-radius: 999px;
-  transition: color 0.25s ease, border-color 0.25s ease, background 0.25s ease;
-}
-.tags li:hover { color: var(--gold); border-color: rgba(255, 213, 138, 0.5); background: rgba(255, 138, 61, 0.08); }
 
 /* ── ポインタに追従する火影（[data-glow]。--mx / --my は motion.ts が更新する） ── */
 [data-glow] { position: relative; }
@@ -481,5 +417,9 @@ html [data-torch-target].is-lit {
 /* 火で線を描く・火の核をつかんでいる間は文字を選択しない（src/lib/stage/gimmicks.ts が <html data-no-select> を付ける） */
 html[data-no-select] { user-select: none; -webkit-user-select: none; }
 
-/* 文字を選ぶと火の色に */
-::selection { background: rgba(255, 138, 61, 0.42); color: #fff8ec; }
+/* 章のあいだの、文字のない区間。背面のステージが見せ場を描く（使えない環境では詰める） */
+.interlude { height: 30svh; }
+html.has-ember .interlude { height: 135svh; }
+html.has-ember .interlude[data-interlude='clouds'] { height: 190svh; }
+@media (max-width: 760px) { html.has-ember .interlude { height: 105svh; } html.has-ember .interlude[data-interlude='clouds'] { height: 150svh; } }
+@media (prefers-reduced-motion: reduce) { html.has-ember .interlude[data-interlude] { height: 70svh; } }

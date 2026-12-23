@@ -3,14 +3,14 @@
 
 /** グローバルナビ。href は index.astro の各 <section id> と一致させる（Header と Footer が共有） */
 export const siteNav = [
-  { href: '#about',    label: 'About' },
-  { href: '#services', label: 'Services' },
-  { href: '#works',    label: 'Works' },
-  { href: '#tech',     label: 'Tech' },
-  { href: '#process',  label: 'Process' },
-  { href: '#faq',      label: 'FAQ' },
-  { href: '#company',  label: 'Company' },
-  { href: '#contact',  label: 'Contact' },
+  { href: '#about',    label: '私たち' },
+  { href: '#services', label: 'サービス' },
+  { href: '#works',    label: '実績' },
+  { href: '#tech',     label: '技術' },
+  { href: '#process',  label: '進め方' },
+  { href: '#faq',      label: 'ご質問' },
+  { href: '#company',  label: '会社概要' },
+  { href: '#contact',  label: 'お問い合わせ' },
 ];
 
 /** 会社情報。画面表示と JSON-LD（schema.org）の両方をここから組み立てる */

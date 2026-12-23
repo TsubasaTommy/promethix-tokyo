@@ -441,8 +441,8 @@ export function createMascots(o: MascotsOptions) {
         }
       }
       // 到着点: 火の核の中心（画面の外や端に寄りすぎないように）
-      const toX = Math.min(0.88, Math.max(0.12, f.glowAt[0]));
-      const toY = Math.min(0.85, Math.max(0.15, f.glowAt[1]));
+      const toX = Math.min(0.88, Math.max(0.12, f.mascotTo[0]));
+      const toY = Math.min(0.85, Math.max(0.15, f.mascotTo[1]));
       if (slots.every((s) => !s)) return;
       const { ranges } = ensure();
       for (let k = 0; k < SLOTS; k++) {

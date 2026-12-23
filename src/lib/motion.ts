@@ -116,8 +116,13 @@ function initFlow(cleanup: Cleanup[]): void {
     lists.forEach((item) => {
       if (!item.visible) return;
       const r = item.list.getBoundingClientRect();
-      const reached = item.steps.map((s) => s.getBoundingClientRect().top + 12 < tip);
-      item.list.style.setProperty('--p', clamp01((tip - r.top) / Math.max(1, r.height)).toFixed(4));
+      const p = clamp01((tip + innerHeight * 0.15 - r.top) / Math.max(1, r.height));
+      const rects = item.steps.map((s) => s.getBoundingClientRect());
+      // 横並び（広い画面）は進み具合で、縦並びは火の先端の高さで届いたかを決める
+      const inRow = rects.length > 1 && Math.abs(rects[0].top - rects[1].top) < 2;
+      const across = clamp01((innerHeight * 0.85 - r.top) / (innerHeight * 0.45));
+      const reached = rects.map((b, i) => (inRow ? across > i / rects.length + 0.02 : b.top + 12 < tip + innerHeight * 0.15));
+      item.list.style.setProperty('--p', (inRow ? across : p).toFixed(4));
       item.steps.forEach((s, i) => s.classList.toggle('is-reached', reached[i]));
     });
   };
