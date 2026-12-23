@@ -22,8 +22,9 @@ const W = {
   sea: 8, //    地平線の高さ, 日の出, 太陽の x, y（画面の割合）
   step: 12, //  dt, 動きを減らすか, 火の核の x, y（画面の割合）
   counts: 16, // 空の粒の数, 海の格子の横, 縦, フィナーレ 0〜1
-  drop: 20, //   海に落ちたものの波紋: u, v（海の座標）, 強さ, -
-  length: 24,
+  drop: 20, //   海に落ちたものの波紋: u, v（海の座標）, 強さ, 海の見える度合い
+  moon: 24, //   月の明るさ, 帆船の x（画面の割合）, 帆船の灯の強さ, 月の道の手前への減り方（縦長では本文が乗るので早く消す）
+  length: 28,
 };
 
 const WORLD_WGSL = /* wgsl */ `
@@ -34,6 +35,7 @@ struct World {
   step: vec4f,
   counts: vec4f,
   drop: vec4f,
+  moon: vec4f,
 }
 @group(0) @binding(1) var<uniform> W: World;
 
@@ -126,7 +128,9 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut 
     a = 0.22 * tw * (1.0 - rise * 0.85) * (1.0 + W.counts.w * 0.8 * (1.0 - rise));
   } else if (kind < 1.5) {
     // 星雲: 菫と藍、ところどころ紅。日の出では下から照らされた朝焼けの雲になる
-    let night = mix(vec3f(0.24, 0.16, 0.7), vec3f(0.62, 0.2, 0.5), fract(s.vel.z * 7.3));
+    // フィナーレ以外は、月夜の薄い雲のような青に留める
+    let calm = mix(vec3f(0.1, 0.2, 0.34), vec3f(0.2, 0.28, 0.4), fract(s.vel.z * 7.3)) * 0.7;
+    let night = mix(calm, mix(vec3f(0.24, 0.16, 0.7), vec3f(0.62, 0.2, 0.5), fract(s.vel.z * 7.3)), W.counts.w);
     let dawn = mix(vec3f(1.0, 0.5, 0.32), vec3f(0.62, 0.32, 0.62), smoothstep(0.2, 0.9, q.y));
     col = mix(night, dawn, rise);
     size = 3.0 + s.vel.w * 5.0;
@@ -136,14 +140,16 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut 
     size = 1.8 + s.vel.w * 1.6;
     a = 0.85 * tw * tw * (1.0 - rise * 0.9) * (1.0 + W.counts.w * 1.2 * (1.0 - rise));
   }
-  a *= aboveSea(q.y) * F.skyGlow.w;
+  a *= aboveSea(q.y) * F.look.w;
   if (a < 0.002) {
     o.pos = vec4f(2.0, 2.0, 2.0, 1.0);
     return o;
   }
   let corner = vec2f(f32(vi & 1u) * 2.0 - 1.0, f32((vi >> 1u) & 1u) * 2.0 - 1.0);
   var clip = uvClip(q);
-  clip = vec4f(clip.xy + pxOffset(corner, size), 0.0, 1.0);
+  // 速くスクロールすると、星は進む向きに伸びて流れる
+  let streak = 1.0 + min(abs(F.world.z), 5.0) * select(3.2, 0.6, kind > 0.5 && kind < 1.5) * (0.4 + s.pos.z);
+  clip = vec4f(clip.xy + pxOffset(corner * vec2f(1.0, streak), size), 0.0, 1.0);
   o.pos = clip;
   o.uv = corner;
   o.col = vec4f(col, a);
@@ -296,7 +302,7 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut 
     size = 1.9;
   }
   // 日の出の空は前のまま見せるので、流れ星と花火は夜明けとともに止める
-  a *= fin * (1.0 - W.sea.y) * aboveSea(q.y) * F.skyGlow.w;
+  a *= fin * (1.0 - W.sea.y) * aboveSea(q.y) * F.look.w;
   if (a < 0.003) { return o; }
   let corner = vec2f(f32(vi & 1u) * 2.0 - 1.0, f32((vi >> 1u) & 1u) * 2.0 - 1.0);
   o.pos = vec4f(uvClip(q).xy + pxOffset(corner, size), 0.0, 1.0);
@@ -433,7 +439,7 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut 
   let sparkle = pow(clamp(0.5 + 0.5 * sin(slope * 4.0 + hash1(ii) * 6.2832 + t * (1.5 + hash1(ii * 9u) * 2.0)), 0.0, 1.0), 8.0);
   // 夜の海は空を映した藍、朝は茜。地平に近いほど空を映して明るい
   let near = 1.0 - v;
-  var col = mix(vec3f(0.06, 0.09, 0.28), vec3f(0.2, 0.22, 0.58), near * near);
+  var col = mix(mix(vec3f(0.03, 0.1, 0.18), vec3f(0.12, 0.26, 0.4), near * near), mix(vec3f(0.06, 0.09, 0.28), vec3f(0.2, 0.22, 0.58), near * near), W.counts.w);
   col = mix(col, mix(vec3f(0.32, 0.12, 0.2), vec3f(1.0, 0.5, 0.26), near * near), rise);
   // 手前（フッターの文字が乗るあたり）は控えめにして、文字を読みやすくする
   var a = (0.05 + 0.1 * near * near) * (0.4 + wv.x * 0.5) + crest * (0.1 + 0.08 * near) + sparkle * 0.1 * near;
@@ -445,14 +451,21 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut 
   let sunCol = exp(-xs * xs) * rise;
   let xc = (u - W.step.z) * aspect / (0.02 + v * 0.14);
   let coreCol = exp(-xc * xc) * (1.0 - rise) * 0.6;
-  let path = (sunCol + coreCol) * exp(-v * 2.0);
+  // 月の道は手前まで長く伸び、帆船の灯は短く落ちる
+  let mc = (u - W.step.z) * aspect / (0.03 + v * 0.2);
+  let moonCol = exp(-mc * mc) * W.moon.x * (1.0 - rise);
+  let lc = (u - W.moon.y) * aspect / (0.008 + v * 0.05);
+  let lampCol = exp(-lc * lc) * exp(-v * 5.0) * W.moon.z * (1.0 - rise);
+  let path = (sunCol + coreCol * (1.0 - W.moon.x)) * exp(-v * 2.0) + moonCol * 0.8 * exp(-v * W.moon.w) + lampCol;
   col += (vec3f(1.0, 0.72, 0.38) * sunCol + F.skyGlow.rgb * 2.4 * coreCol) * (0.3 + sparkle * 3.0 + crest) * exp(-v * 2.0);
+  let moonLow = 1.0 - smoothstep(0.02, 0.36, W.step.w - h);
+  col += (mix(vec3f(0.62, 0.72, 0.82), vec3f(0.95, 0.45, 0.2), moonLow) * moonCol * exp(-v * (W.moon.w - 0.9)) + vec3f(1.0, 0.5, 0.16) * lampCol * 1.6) * (0.25 + sparkle * 2.4 + crest);
   a += path * (0.25 + sparkle * 0.8 + crest * 0.3);
   // ポインタの航跡はうっすら金に光る
   let ring = clamp(abs(rip) * 5.0, 0.0, 0.8);
   col = mix(col, vec3f(1.0, 0.7, 0.4), ring * 0.35);
   a += ring * 0.35;
-  a *= smoothstep(0.0, 0.03, v) * F.skyGlow.w;
+  a *= smoothstep(0.0, 0.03, v) * F.look.w * W.drop.w;
   if (h < 0.002 || a < 0.002) {
     o.pos = vec4f(2.0, 2.0, 2.0, 1.0);
     return o;
@@ -579,11 +592,12 @@ export function createWorld(o: WorldOptions) {
       // フィナーレ: 最後の形に近づくほど強く
       fin = Math.max(0, Math.min(1, (f.state - (LAST_SHAPE - 0.6)) / 0.6));
       uniform.set([SKY_N, SEA_X, SEA_Y, fin], W.counts);
+      uniform.set([f.moon, f.boat[0], f.boat[1] > 0 ? 1 : 0, aspect < 0.95 ? 3.6 : 0.9], W.moon);
       // 波紋は 1 フレームに 1 つ（溜まっていれば次のフレームへ）
       const d = drops.shift();
       if (d && f.horizon > 0.002) {
-        uniform.set([d[0], Math.pow(Math.max(0, Math.min(1, 1 - d[1] / f.horizon)), 1 / 1.7), d[2], 0], W.drop);
-      } else uniform.set([0, 0, 0, 0], W.drop);
+        uniform.set([d[0], Math.pow(Math.max(0, Math.min(1, 1 - d[1] / f.horizon)), 1 / 1.7), d[2], f.sea], W.drop);
+      } else uniform.set([0, 0, 0, f.sea], W.drop);
       device.queue.writeBuffer(worldBuf, 0, uniform);
     },
     /** 海に波紋を立てる（x, y は画面の割合。左下が 0,0）。次のフレームの海に反映する */
@@ -624,7 +638,7 @@ export function createWorld(o: WorldOptions) {
     },
     /** 海（炎より手前） */
     drawFront(rp: GPURenderPassEncoder, f: FrameState) {
-      if (f.horizon <= 0.002) return;
+      if (f.horizon <= 0.002 || f.sea < 0.004) return;
       rp.setPipeline(seaDraw);
       rp.setBindGroup(0, seaDrawA);
       rp.draw(4, SEA_N);

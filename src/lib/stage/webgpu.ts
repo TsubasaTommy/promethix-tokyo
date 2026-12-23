@@ -21,6 +21,7 @@ import { createFlares } from './flares';
 import { EV_ENV, EV_FLASH, EV_STRIDE, EV_TOTAL } from './events';
 import { createFluid, gridFor, GRID_WGSL, trilinear } from './fluid';
 import { BLOOM } from './webgl2';
+import { createJourneyGpu } from './journey-gpu';
 import { createWorld } from './world';
 import { createSeaside } from './seaside';
 import { createMascots } from './mascots';
@@ -648,7 +649,8 @@ fn fs(in: VOut) -> @location(0) vec4f {
   col += F.skyGlow.rgb * 0.32 * exp(-dot(g, g) * 3.2);
   let q = vec3f(uv * vec2f(aspect, 1.0) * 1.6, F.skyTop.w * 0.02) + vec3f(0.0, F.skyBottom.w * 1.2, 0.0);
   let n = snoise(q) * 0.6;
-  col += vec3f(0.05, 0.05, 0.11) * smoothstep(0.0, 0.8, n);
+  // 月夜の雲は青く、ごく薄く
+  col += mix(vec3f(0.05, 0.05, 0.11), vec3f(0.006, 0.016, 0.026), smoothstep(0.0, 0.3, F.cold.w)) * smoothstep(0.0, 0.8, n);
   // 熱源の閃光: その色の光が夜空に差す
   for (var k = 0u; k < min(u32(F.world.x), EV_COUNT); k++) {
     let e = F.ev[k];
@@ -862,12 +864,21 @@ fn up(in: VOut) -> @location(0) vec4f {
 `;
 
 /* 本文の列（横長の画面では左寄り、縦長では全幅）の背面を少し暗くし、強い光を押さえる。
-   見せ場や炎が文字に重なっても読めるようにする（WebGL2 版の合成も同じ式） */
+   見せ場や炎が文字に重なっても読めるようにする（WebGL2 版の合成も同じ式）。
+   body = 本文の列の右端（画面の割合）と効き。章では実際の右端まで、光の色味を残したまま明るさに上限（輝度 0.07。--smoke の文字が 4.5:1 を保つ値）をかける */
 const READABLE_WGSL = /* wgsl */ `
-fn readable(c: vec3f, x: f32, aspect: f32) -> vec3f {
-  let m = mix(0.75, 1.0 - smoothstep(0.42, 0.66, x), smoothstep(0.85, 1.1, aspect));
+fn readable(c: vec3f, uv: vec2f, aspect: f32, body: vec2f, gap: vec2f) -> vec3f {
+  let x = uv.x;
+  // 文字のない区間（[data-interlude]）が画面に出ているあいだは、その帯だけ抑えずに景色をそのまま見せる
+  let open = smoothstep(gap.x - 0.02, gap.x + 0.16, uv.y) * (1.0 - smoothstep(gap.y - 0.16, gap.y + 0.02, uv.y));
+  let m = mix(0.75, 1.0 - smoothstep(0.42, 0.66, x), smoothstep(0.85, 1.1, aspect)) * (1.0 - open);
   let soft = c / (1.0 + c * 0.9);
-  return mix(c, soft * 0.82, m);
+  let base = mix(c, soft * 0.82, m);
+  let lum = dot(base, vec3f(0.2126, 0.7152, 0.0722));
+  // 強く抑えたところ（文字の裏の月や雲）は、茶色く濁らないよう青い影の色へ寄せる
+  let cut = lum / (0.07 + lum);
+  let capped = mix(base * (0.07 / (0.07 + lum)), vec3f(0.62, 1.0, 1.62) * 0.07 * cut, 0.85 * cut * cut);
+  return mix(base, capped, body.y * (1.0 - open) * (1.0 - smoothstep(body.x, body.x + 0.1, x)));
 }
 `;
 
@@ -876,7 +887,8 @@ ${POST_VS}
 @group(0) @binding(0) var scene: texture_2d<f32>;
 @group(0) @binding(1) var bloom: texture_2d<f32>;
 @group(0) @binding(2) var smp: sampler;
-@group(0) @binding(3) var<uniform> strength: vec4f;
+struct Comp { strength: vec4f, gap: vec4f }
+@group(0) @binding(3) var<uniform> C: Comp;
 fn toSrgb(x: vec3f) -> vec3f {
   let c = clamp(x, vec3f(0.0), vec3f(1.0));
   return select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c < vec3f(0.0031308));
@@ -884,8 +896,8 @@ fn toSrgb(x: vec3f) -> vec3f {
 ${READABLE_WGSL}
 @fragment
 fn fs(in: VOut) -> @location(0) vec4f {
-  var c = textureSample(scene, smp, in.uv).rgb + textureSample(bloom, smp, in.uv).rgb * strength.x;
-  return vec4f(toSrgb(readable(c, in.uv.x, strength.y)), 1.0);
+  var c = textureSample(scene, smp, in.uv).rgb + textureSample(bloom, smp, in.uv).rgb * C.strength.x;
+  return vec4f(toSrgb(readable(c, vec2f(in.uv.x, 1.0 - in.uv.y), C.strength.y, C.strength.zw, C.gap.xy)), 1.0);
 }
 `;
 
@@ -969,11 +981,14 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
   const seaside = createSeaside({ device, common: COMMON, frameBuf, hdr: HDR, world });
   // Tech の技術タグに触れると組み上がるマスコット（mascots.ts）
   const mascots = createMascots({ device, common: COMMON, frameBuf, hdr: HDR });
+  // 月・地球・雲海（journey.ts。トップページの旅）
+  const journey = createJourneyGpu({ device, hdr: HDR, small });
   const err = await device.popErrorScope();
   if (err) {
     console.warn('[stage] WebGPU のパイプライン作成に失敗', err.message);
     seaside.destroy();
     mascots.destroy();
+    journey.destroy();
     world.destroy();
     device.destroy();
     return null;
@@ -983,6 +998,7 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
   if (!ctx) {
     seaside.destroy();
     mascots.destroy();
+    journey.destroy();
     world.destroy();
     device.destroy();
     return null;
@@ -1040,9 +1056,9 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
   /* 描画先（リサイズのたびに作り直す） */
   const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
   const volGroup = group(volPipe, [{ buffer: frameBuf }, fluid.temperature.createView(), sampler]);
-  const strengthBuf = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const strengthBuf = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const baseStrength = small ? BLOOM.strengthSmall : BLOOM.strength;
-  const bloomStrength = new Float32Array([baseStrength, 0, 0, 0]);
+  const bloomStrength = new Float32Array([baseStrength, 0, 0, 0, 2, 2, 0, 0]);
   device.queue.writeBuffer(strengthBuf, 0, bloomStrength);
 
   type Pass = { view: GPUTextureView; group: GPUBindGroup; pipe: GPURenderPipeline; load: GPULoadOp };
@@ -1094,6 +1110,7 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
       canvas.width = Math.max(1, Math.round(w * r));
       canvas.height = Math.max(1, Math.round(h * r));
       freeTargets();
+      journey.resize(canvas.width, canvas.height);
       scene = hdr(canvas.width, canvas.height);
       let mw = canvas.width;
       let mh = canvas.height;
@@ -1112,6 +1129,7 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
       device.queue.writeBuffer(earthBuf, 0, data);
       earthReady = 1;
     },
+    loadJourney: (changed) => void journey.load(changed),
     setCount(fraction) {
       drawCount = Math.max(256, Math.round(COUNT * fraction));
     },
@@ -1127,8 +1145,8 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
       frame.set([f.state, f.ignite, f.dt, f.snap ? 1 : 0], U.params);
       frame.set([f.glowAt[0], f.glowAt[1], drawCount, small ? 3.4 : 2.9], U.misc);
       // 眠っている（熾火の）ときは、粒を淡く・炎の体を暗く・熱源を弱くする
-      frame.set([alphaScale * (1 - f.sleep * 0.4), sizeScale, VOLUME * (1 - f.sleep * 0.5), 0], U.look);
-      frame.set([...FIRE.cold, 0], U.cold);
+      frame.set([alphaScale * (1 - f.sleep * 0.4), sizeScale, VOLUME * (1 - f.sleep * 0.5), 1], U.look);
+      frame.set([...FIRE.cold, f.calm], U.cold);
       frame.set([...FIRE.warm, 0], U.warm);
       frame.set([...FIRE.hot, 0], U.hot);
       if (f.dt > 0) {
@@ -1153,12 +1171,12 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
       for (let k = 0; k < 20; k++) frame[U.mood0 + k] = m0[k] + (m1[k] - m0[k]) * mt;
       // 日の出はページの締めくくりなので、その間は見せ場を起こさない
       // フィナーレ（形 7）には核がないので見せ場も起こさない
-      flares.update(f.dt, f.time, f.state, f.model, !f.snap && f.ignite >= 1 && f.sunrise < 0.05 && f.state < LAST_SHAPE - 0.5, frame, U.ev);
+      flares.update(f.dt, f.time, f.state, f.model, !f.snap && f.ignite >= 1 && f.sunrise < 0.05 && f.state < LAST_SHAPE - 0.5 && f.opacity > 0.05, frame, U.ev);
       frame.set(f.events, U.ev + EV_STRIDE);
       // 熱源ごとのループ（シェーダー）は、燃えている最後の熱源までで打ち切る
       let evN = 0;
       for (let k = 0; k < EVENTS; k++) if (frame[U.ev + k * EV_STRIDE + EV_ENV] > 0) evN = k + 1;
-      frame.set([evN, 0, f.wind, f.sleep], U.world);
+      frame.set([evN, f.moon, f.wind, f.sleep], U.world);
       frame.set([f.sunrise, f.constellation, f.horizon, earthReady], U.extra);
       // 熱源が燃えている間はブルームを強める（強さ × 閃光の、いちばん大きいもの）
       let flash = 0;
@@ -1168,6 +1186,10 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
       }
       bloomStrength[0] = baseStrength * (1 + flash * 0.7);
       bloomStrength[1] = width / height;
+      bloomStrength[2] = f.bodyMask[0];
+      bloomStrength[3] = f.bodyMask[1];
+      bloomStrength[4] = f.gap[0];
+      bloomStrength[5] = f.gap[1];
       device.queue.writeBuffer(strengthBuf, 0, bloomStrength);
       device.queue.writeBuffer(frameBuf, 0, frame);
       seaside.update(f, width, height);
@@ -1177,14 +1199,20 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
       const enc = device.createCommandEncoder();
 
       const cp = enc.beginComputePass();
-      cp.setPipeline(simPipe);
-      cp.setBindGroup(0, simGroup);
-      cp.dispatchWorkgroups(Math.ceil(drawCount / 256));
+      // 核も仕掛けの熱源も出ていない間（夜の海の章）は、流体と形の粒をまるごと休ませる
+      const quiet = f.opacity < 0.004 && evN === 0;
+      if (!quiet) {
+        cp.setPipeline(simPipe);
+        cp.setBindGroup(0, simGroup);
+        cp.dispatchWorkgroups(Math.ceil(drawCount / 256));
+      }
       // 動きを減らす設定では流体を進めない（炎は出さない）
-      if (!f.snap) fluid.encode(cp);
+      if (!f.snap && !quiet) fluid.encode(cp);
       world.compute(cp, f);
       cp.end();
 
+      journey.update(f.journey);
+      journey.encodeClouds(enc, f.journey);
       const rp = enc.beginRenderPass({
         colorAttachments: [{ view: scene.createView(), loadOp: 'clear', storeOp: 'store', clearValue: clearBlack }],
       });
@@ -1195,14 +1223,17 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
       rp.setBindGroup(0, starGroup);
       rp.draw(4, STARS);
       world.drawBack(rp, f);
-      if (!f.snap) {
+      journey.draw(rp, f.journey);
+      if (!f.snap && !quiet) {
         rp.setPipeline(volPipe);
         rp.setBindGroup(0, volGroup);
         rp.draw(3);
       }
-      rp.setPipeline(partPipe);
-      rp.setBindGroup(0, partGroup);
-      rp.draw(4, drawCount);
+      if (!quiet) {
+        rp.setPipeline(partPipe);
+        rp.setBindGroup(0, partGroup);
+        rp.draw(4, drawCount);
+      }
       if (f.constellation > 0.001) {
         rp.setPipeline(linesPipe);
         rp.setBindGroup(0, linesGroup);
@@ -1238,6 +1269,7 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean): P
       fluid.destroy();
       seaside.destroy();
       mascots.destroy();
+      journey.destroy();
       world.destroy();
       device.destroy();
     },

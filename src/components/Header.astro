@@ -44,7 +44,7 @@ const base = Astro.url.pathname === '/' ? '' : '/';
     transition: transform 0.6s var(--ease-out), background 0.4s ease, border-color 0.4s ease;
   }
   .site-header[data-scrolled='true'] {
-    background: rgba(5, 8, 34, 0.86);
+    background: rgba(5, 11, 24, 0.86);
     border-bottom-color: rgba(236, 230, 218, 0.1);
   }
   .site-header[data-hidden='true'] { transform: translateY(-100%); }
@@ -112,14 +112,14 @@ const base = Astro.url.pathname === '/' ? '' : '/';
     .site-header__cta { display: none; }
     .site-header__toggle { display: inline-flex; }
 
-    .site-header[data-open='true'] { background: rgba(5, 8, 34, 0.97); }
+    .site-header[data-open='true'] { background: rgba(5, 11, 24, 0.97); }
     .site-header[data-open='true'] .site-nav {
       display: block;
       position: fixed;
       top: var(--header-h);
       inset-inline: 0;
       bottom: 0;
-      background: rgba(5, 8, 34, 0.97);
+      background: rgba(5, 11, 24, 0.97);
       padding: 24px 0 32px;
       overflow-y: auto;
     }

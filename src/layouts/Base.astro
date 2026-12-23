@@ -15,7 +15,7 @@ interface Props {
 const {
   title,
   description = '受託開発会社 Promethix LLC — Webアプリ・業務システムの設計から運用までワンストップで支援します。',
-  ogImage = '/og.png',
+  ogImage = '/og.jpg',
   jsonLd,
   noindex = false,
 } = Astro.props;
@@ -35,7 +35,7 @@ const ogImageUrl = Astro.site ? new URL(ogImage, Astro.site).href : ogImage;
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content={description} />
-    <meta name="theme-color" content="#050822" />
+    <meta name="theme-color" content="#050b18" />
     <meta
       name="robots"
       content={noindex
@@ -47,10 +47,8 @@ const ogImageUrl = Astro.site ? new URL(ogImage, Astro.site).href : ogImage;
          描画前に実行される必要があるため <head> のインラインで置く -->
     <script is:inline>document.documentElement.dataset.js = '';</script>
 
-    <!-- 自己ホストフォント（Syne / Zen Kaku Gothic New / Zen Old Mincho）。
-         @font-face が 251 サブセット分あり 144KB になるため、HTML へのインライン化を避けて
-         public/ の静的スタイルシートとして別キャッシュで配る。実体は public/fonts/。
-         さらに描画をブロックしないよう media="print" で読み込み、下のモジュールスクリプトが
+    <!-- 自己ホストフォント（Zen Kaku Gothic New / Zen Old Mincho）。実体は public/fonts/。
+         描画をブロックしないよう media="print" で読み込み、下のモジュールスクリプトが
          media を all に切り替える（font-display: swap なのでフォント到着前もフォールバックで
          本文が読める）。onload 属性を使わないのは、インラインイベントハンドラだと
          CSP を厳しくした際に動かなくなるため -->
@@ -77,6 +75,7 @@ const ogImageUrl = Astro.site ? new URL(ogImage, Astro.site).href : ogImage;
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={ogImageUrl} />
 
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>{pageTitle}</title>
