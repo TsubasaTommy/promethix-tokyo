@@ -11,5 +11,5 @@ export default defineConfig({
     inlineStylesheets: 'always',
   },
   // フォントは astro:fonts を使わず public/fonts.css で自己ホストしている
-  // （Syne / Zen Kaku Gothic New / Zen Old Mincho の 251 サブセット。実体は public/fonts/）
+  // （Zen Kaku Gothic New / Zen Old Mincho。サイトに出る文字だけのサブセット。実体は public/fonts/）
 });

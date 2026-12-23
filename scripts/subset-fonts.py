@@ -19,6 +19,7 @@ fontTools / pyftsubset は不要（Python 標準ライブラリのみ）。た�
 ------
     python3 scripts/subset-fonts.py            # 確認のみ（ファイルは書き換えない）
     python3 scripts/subset-fonts.py --apply    # public/fonts.css と public/fonts/ を差し替える
+    python3 scripts/subset-fonts.py --check    # いまのフォントに足りない文字がないかだけ調べる（通信しない）
 
 --apply は古いサブセット群を削除してから書き込む。git で差分を確認できる状態で実行すること。
 """
@@ -40,14 +41,9 @@ FONTS_CSS = ROOT / 'public' / 'fonts.css'
 
 # 取得する書体と wght の指定（Google Fonts CSS2 API の記法をそのまま渡す）。
 # マークアップが実際に要求する組み合わせだけを並べる。
-#   Syne               … ラベル・数字・タグ・nav・マーキー。可変フォントなので
-#                         `400..800` の範囲指定にして1ファイルで全ウェイトを賄う
-#                         （`400;500;600;700;800` と書くと静的インスタンスが5個返り、
-#                          同じ内容のファイルを5回ダウンロードすることになる）
-#   Zen Kaku Gothic New … 本文（400）とラベル強調（700）
-#   Zen Old Mincho      … 見出し（700 / 900）
+#   Zen Kaku Gothic New … 本文（400）とボタン・nav（700）
+#   Zen Old Mincho      … 見出し（700）と、最後の章の題（900）
 FAMILIES: list[tuple[str, str]] = [
-    ('Syne', '400..800'),
     ('Zen Kaku Gothic New', '400;700'),
     ('Zen Old Mincho', '700;900'),
 ]
@@ -61,12 +57,20 @@ UA = (
 # 文字を収集する対象。画面に出る文字列が含まれるファイル
 SOURCES = [
     ROOT / 'src' / 'pages' / 'index.astro',
+    ROOT / 'src' / 'pages' / '404.astro',
     ROOT / 'src' / 'data' / 'site.ts',
     ROOT / 'src' / 'components' / 'Header.astro',
     ROOT / 'src' / 'components' / 'Footer.astro',
     ROOT / 'src' / 'components' / 'Brand.astro',
     ROOT / 'src' / 'layouts' / 'Base.astro',
     ROOT / 'src' / 'lib' / 'ui-chrome.ts',  # 「コピーしました」等の動的な文字列
+]
+
+# ファイルの一部だけが画面に出るもの（ステージの知らせと、CSS の content）
+SNIPPETS: list[tuple[Path, str]] = [
+    (ROOT / 'src' / 'lib' / 'stage' / 'scene.ts', r"notify\('([^']*)'"),
+    (ROOT / 'src' / 'lib' / 'stage' / 'gimmicks.ts', r"notify\('([^']*)'"),
+    (ROOT / 'src' / 'styles' / 'global.css', r"content:\s*'([^']*)'"),
 ]
 
 
@@ -101,6 +105,8 @@ def collect_chars() -> set[str]:
             print(f'  ! ソースが見つかりません（スキップ）: {path.relative_to(ROOT)}')
             continue
         chars.update(strip_comments(path.read_text(encoding='utf-8')))
+    for path, pattern in SNIPPETS:
+        chars.update(''.join(re.findall(pattern, path.read_text(encoding='utf-8'))))
 
     # 制御文字は除く
     return {c for c in chars if c.isprintable() and c not in '\n\r\t'}
@@ -131,12 +137,38 @@ def slug(name: str) -> str:
     return re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')
 
 
+def missing_chars(chars: set[str]) -> dict[str, str]:
+    """いまの public/fonts.css に無い文字を、書体ごとに返す（unicode-range と突き合わせるだけ）。"""
+    out: dict[str, str] = {}
+    for face in re.findall(r'@font-face\s*\{(.*?)\}', FONTS_CSS.read_text(encoding='utf-8'), re.S):
+        family = re.search(r"font-family:\s*'([^']+)'", face)
+        weight = re.search(r'font-weight:\s*([^;]+);', face)
+        ranges = re.search(r'unicode-range:\s*([^;]+);', face)
+        if not family or not ranges:
+            continue
+        have: set[int] = set()
+        for part in ranges.group(1).split(','):
+            lo, _, hi = part.strip()[2:].partition('-')
+            have.update(range(int(lo, 16), int(hi or lo, 16) + 1))
+        lack = ''.join(sorted(c for c in chars if ord(c) not in have and ord(c) >= 0x4E00))
+        if lack:
+            out[f'{family.group(1)} {weight.group(1) if weight else ""}'] = lack
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument('--apply', action='store_true', help='public/fonts.css と public/fonts/ を実際に差し替える')
+    ap.add_argument('--check', action='store_true', help='いまのフォントに足りない漢字がないかだけ調べる（通信しない）')
     args = ap.parse_args()
 
     chars = collect_chars()
+    if args.check:
+        lack = missing_chars(chars)
+        for face, missing in lack.items():
+            print(f'  ✗ {face}: {missing}')
+        print('足りない漢字があります。--apply で作り直してください。' if lack else '足りない漢字はありません。')
+        return 1 if lack else 0
     text = ''.join(sorted(chars))
     print(f'対象文字数: {len(chars)}（うち漢字 {sum(1 for c in chars if 0x4E00 <= ord(c) <= 0x9FFF)}）')
 
