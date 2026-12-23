@@ -1,0 +1,19 @@
+<!-- public/og.jpg（1200×630）に重ねる文字。pnpm gen:images がビルド済みのトップページを開き、
+     本文を隠してこれを差し込み、背面のステージ（月夜の海）ごと撮る。書体は本体と同じ。
+     正方形に切り抜かれても、まん中の月と海が残る -->
+<style>
+  html { scroll-behavior: auto !important; }
+  main, .site-header, .site-footer, .skip-link, [data-cursor], [data-stage-toast] { visibility: hidden !important; }
+  #og { position: fixed; inset: 0; z-index: 999; color: #ece6da; font-family: 'Zen Old Mincho', serif; font-weight: 700; }
+  #og p { position: absolute; white-space: nowrap; }
+  #og .title { top: 38px; right: 74px; writing-mode: vertical-rl; font-size: 55px; line-height: 1.62; letter-spacing: 0.05em; }
+  #og .title span { display: block; }
+  #og .title span + span { padding-top: 0.75em; }
+  #og .name { left: 62px; top: 52px; font-size: 46px; line-height: 1; letter-spacing: 0.02em; }
+  #og .what { left: 62px; bottom: 34px; font: 700 27px/1 'Zen Kaku Gothic New', sans-serif; letter-spacing: 0.04em; }
+</style>
+<div id="og">
+  <p class="name">Promethix LLC</p>
+  <p class="title"><span>自社開発で磨かれた</span><span>技術力をあなたへ。</span></p>
+  <p class="what">Webアプリ・業務システムの受託開発</p>
+</div>

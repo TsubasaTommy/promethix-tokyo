@@ -1,0 +1,29 @@
+<!-- public/logo.png（512×512。構造化データの logo）の元データ。icon.svg の月と船を大きく置き、海に社名を入れる。
+     pnpm gen:images が dist/ と同じサーバーで開いて撮る（本体の書体を使うため） -->
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="stylesheet" href="/fonts.css" />
+    <style>
+      body { margin: 0; }
+      svg { display: block; }
+      text { font: 700 80px 'Zen Old Mincho', serif; letter-spacing: 0.02em; fill: #ece6da; }
+    </style>
+  </head>
+  <body>
+    <svg width="512" height="512" viewBox="0 0 512 512">
+      <defs>
+        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#050b18" /><stop offset="1" stop-color="#1b3f62" /></linearGradient>
+        <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#12294a" /><stop offset="1" stop-color="#071120" /></linearGradient>
+        <radialGradient id="halo"><stop offset=".55" stop-color="#9fc0de" stop-opacity=".5" /><stop offset="1" stop-color="#9fc0de" stop-opacity="0" /></radialGradient>
+      </defs>
+      <rect width="512" height="345" fill="url(#sky)" />
+      <circle cx="256" cy="207" r="250" fill="url(#halo)" />
+      <g transform="translate(48 18) scale(6.5)"><use href="/__design/icon.svg#moon" /></g>
+      <rect y="336" width="512" height="176" fill="url(#sea)" />
+      <g transform="translate(48 18) scale(6.5)"><use href="/__design/icon.svg#ship" /></g>
+      <text x="256" y="452" text-anchor="middle">Promethix</text>
+    </svg>
+  </body>
+</html>
