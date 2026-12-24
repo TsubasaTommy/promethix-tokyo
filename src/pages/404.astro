@@ -51,6 +51,7 @@ import Ignite from '@/components/Ignite.astro';
   };
   const seen = new MutationObserver(() => { if (root.dataset.hole === 'open') { seen.disconnect(); title(); } });
   seen.observe(root, { attributes: true, attributeFilter: ['data-hole'] });
+  if (root.dataset.hole === 'open') { seen.disconnect(); title(); }
   // 調整用: ?depths=town のように場所を付けると、そこから始まる
   const from = new URLSearchParams(location.search).get('depths');
   if (from !== null) void open(from || undefined);

@@ -344,9 +344,9 @@ export interface Omen {
   /** 小舟の x, 倍率, 水面の高さ, 濃さ */
   boat: [number, number, number, number];
 }
-/** still（動きを減らす設定）では、はじめから穴が開いていて動かない */
+/** 穴は、はじめから開いている（落ちてくる場面はない。動きを減らす設定では、動かないまま） */
 export function createAbyss(still: boolean) {
-  let since = still ? 60 : -1;
+  let since = HOLLOW + 2;
   /** 奥の灯りが消えてからの秒 */
   let dark = 99;
   /** 奥にいるものの、近さと見えている度合い。1 まで近づくと、穴からいなくなる */

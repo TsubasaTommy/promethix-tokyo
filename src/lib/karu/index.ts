@@ -62,7 +62,7 @@ const write = (s: Save) => { s.at = Date.now(); try { localStorage.setItem(KEY, 
 export async function start() {
   const root = $('[data-karu]'), calm = matchMedia('(prefers-reduced-motion: reduce)').matches, enter = $<HTMLButtonElement>('[data-enter]'), resume = $<HTMLButtonElement>('[data-resume]'), load = $('[data-load]');
   const saved = read(), sim = createSim(saved ?? fresh()); sim.step(0); sim.events.length = 0;
-  if (saved) $('[data-again]').textContent = `${FORMS[sim.form].name[0]}・${sim.save.night + 1}度目の夜の続き`;
+  if (saved) $('[data-again]').textContent = `Night ${sim.save.night + 1}`;
   let sound: ReturnType<typeof createSound> | null = null, scene: Scene | null = null;
   const plain = (why: string) => { console.warn('[karu]', why); scene = null; root.dataset.plain = ''; };
   let wire = (_: Scene) => {}, retry = 0;
@@ -77,7 +77,7 @@ export async function start() {
   };
   await raise();
   // 景色を描けない環境でも、強化と進み方はそのまま遊べる
-  load.textContent = scene ? '' : 'この環境では夜の景色を描けない。新しい Chrome か Edge で開くと見える。進めることはできる。';
+  load.textContent = scene ? '' : 'The night cannot be drawn in this browser. Open it in a recent Chrome or Edge to see it. You can still play.';
   const html = document.documentElement, replay = $<HTMLButtonElement>('[data-replay]'); let tune: Overture | null = null, veiled = false;
   /** 音を起こす。ブラウザは、押される前には音を鳴らさせないので、題の釦から呼ぶ */
   const wake = () => { if (sound) return; try { sound = createSound(); sound.form = Math.min(2, sim.form); volume(); } catch { sound = null; } };
@@ -242,7 +242,7 @@ export async function start() {
   // はじめから。記録があるときは2回押させ、前の記録は控えに移してから、新しい夜にする
   enter.addEventListener('click', () => {
     if (playing) return;
-    if (saved && enter.dataset.sure === undefined) { enter.dataset.sure = ''; enter.textContent = 'いまの記録を消して始める'; after(4500, () => { if (root.dataset.state !== 'ready') return; delete enter.dataset.sure; enter.textContent = 'はじめから'; }); return; }
+    if (saved && enter.dataset.sure === undefined) { enter.dataset.sure = ''; enter.textContent = 'Erase the save and start'; after(4500, () => { if (root.dataset.state !== 'ready') return; delete enter.dataset.sure; enter.textContent = 'NEW GAME'; }); return; }
     if (saved) { try { localStorage.setItem(`${KEY}-old`, localStorage.getItem(KEY) ?? ''); localStorage.removeItem(KEY); } catch { /* 消せない環境では、上書きになる */ } sim.renew(); shownForm = -1; scene?.anew(); }
     void story().then(card);
   });
