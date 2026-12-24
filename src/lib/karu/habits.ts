@@ -1,7 +1,7 @@
 /**
  * 夜のあいだにひとりでに増えるもの（data.ts の GAINS）が、画面でどう見えるか。番号は GAINS の並びと同じ。
  * 品は体に下がり、癖は戦いの合間に出て、血脈は斬り口を変え、識閾はまわりの見え方を変える。強さには関わらない。
- * 絵は public/karu/relic.webp（4×4、1マス256。design/yoru/art/relic.py）。
+ * 絵は public/karu/relic.webp（4×4、1マス256）。
  */
 import { mixPose, type Pose } from './pose';
 import { rnd, tinted, type P } from './art';

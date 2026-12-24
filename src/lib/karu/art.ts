@@ -1,4 +1,4 @@
-/** 絵の読み込みと、Canvas 2D の小さな道具。絵は public/karu/（design/yoru/art/ から作る） */
+/** 絵の読み込みと、Canvas 2D の小さな道具。絵は public/karu/ に置く */
 import { sorted } from './crowd-worker';
 export type P = [number, number];
 /** public/karu/ の絵。読めなければ1回だけ取り直す */

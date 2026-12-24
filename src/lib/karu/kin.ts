@@ -1,6 +1,6 @@
 /**
  * 主人公の体に棲みつくもの。肩の町（全部の姿の技の段で育つ）と、生き物（転生の回数で増える）。
- * 段と言葉は grain.ts。ここは描くだけで、強さには関わらない。絵は public/karu/kin.webp（4×4、1マス256。design/yoru/art/kin.py）。
+ * 段と言葉は grain.ts。ここは描くだけで、強さには関わらない。絵は public/karu/kin.webp（4×4、1マス256）。
  */
 import { rnd, tinted, type P } from './art';
 

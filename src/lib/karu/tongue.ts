@@ -1,5 +1,5 @@
 /**
- * 悪魔の言葉。意味は読めないが、何か喋っていることはわかる。書体は design/yoru/art/tongue_font.py が作る。
+ * 悪魔の言葉。意味は読めないが、何か喋っていることはわかる。書体は public/karu/tongue.woff2。
  * 縦に続けて書く字で、言葉ごとに頭（角）と終わり（尾）が付く。もとの文は lines.ts に日本語で置き、ここで字に変える。
  */
 export const TONGUE = 'Karu Tongue';

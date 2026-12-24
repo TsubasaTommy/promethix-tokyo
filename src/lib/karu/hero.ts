@@ -1,6 +1,6 @@
 /**
  * 主人公の絵。立体の姿勢（./poses.ts）を横から見た向きで平らに写し、部位ごとに切った絵を骨に沿って置く。
- * 絵は public/karu/hero/（姿ごとに1枚）、部位の場所と関節は hero.json。どちらも design/yoru/art/ から作る。
+ * 絵は public/karu/hero/（姿ごとに1枚）、部位の場所と関節は hero.json。どちらも public/karu/ に置く。
  */
 import type { Pose, V3 } from './pose';
 import { load, type P } from './art';

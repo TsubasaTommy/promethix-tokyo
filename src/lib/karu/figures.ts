@@ -1,4 +1,4 @@
-/** 群れとは別に、1体ずつ立たせる悪魔の絵（public/karu/fiend.webp。4×4、1マス512。design/yoru/art/fiend_pack.py） */
+/** 群れとは別に、1体ずつ立たせる悪魔の絵（public/karu/fiend.webp。4×4、1マス512） */
 import { FX, type Kit, type RGB } from './vfx';
 
 /** 絵の番号 */
