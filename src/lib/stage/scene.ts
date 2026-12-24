@@ -29,7 +29,7 @@ import { COUNT, seaCells, seaPer, type LayerName } from './layers';
 import { createMascots } from './mascots';
 import { createPlay, seaDepth } from './play';
 import { BEACON_LAMP, createSeaside } from './seaside';
-import { createSky, loadStars, nightClock, SUN_AZ, type StarTable } from './sky';
+import { createSky, loadStars, SUN_AZ, type StarTable } from './sky';
 import { createPoints } from './sprites';
 
 /** リンク・ボタンなど、押しても仕掛けを始めない要素 */
@@ -382,17 +382,6 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
     put(frame, S.pick, pick.index, pick.level, canSee ? 1 : 0, 0);
   };
 
-  /* ── 旅の時刻（Base.astro の [data-night-clock]。旅のあるページだけ） ── */
-  const clock = document.querySelector('[data-voyage]') && document.querySelector<HTMLElement>('[data-night-clock]');
-  let shown = '';
-  const showClock = () => {
-    if (!clock) return;
-    // 突入の炎の間は、通信が途切れたように消える
-    clock.classList.toggle('is-on', frame[J.fx * 4] < 0.3);
-    const now = nightClock(travel, sunrise);
-    if (now !== shown) clock.textContent = shown = now;
-  };
-
   /* ── 1枚ぶんの値を進めて描く ── */
   let time = 0;
   let travel = 0;
@@ -444,9 +433,6 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
       parallax[0] = damp(parallax[0], pointer.on * (pointer.x * 2 - 1), 2.5, dt);
       parallax[1] = damp(parallax[1], pointer.on * (pointer.y * 2 - 1), 2.5, dt);
     }
-    // 空が明るくなったら <html data-dawn>（左の余白の時刻を明るい色に切り替える）
-    const dawn = sunrise > 0.45;
-    if (dawn !== ('dawn' in html.dataset)) html.toggleAttribute('data-dawn', dawn);
 
     const fin = clamp01(finale * 1.6);
 
@@ -552,7 +538,6 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
     if (haunt) draws.push({ layer: 'aura', count: 2 }, { layer: 'aura', count: haunt - behind, first: 2 + behind });
     if (mascotEls.length) mascots.update({ width, height, dt, key: mascot.key, from: mascot.from, to: MASCOT_AT }, frame, draws);
     renderer.render(frame, draws, day > 0.003 ? 'dawnSky' : pose.clouds ? 'clouds' : null);
-    showClock();
 
     // 先に使う絵を、近づいてから用意する
     if (travel > 0.35) askEarth();

@@ -257,9 +257,9 @@ const jsonLd = {
 
   <!-- ページ全体がひと続きの旅（src/lib/stage/journey.ts）。月夜の海から月へ昇り、地球へ戻り、雲海を抜けて、最後の海へ降りる。
        data-journey … 旅の位置（0〜7）。data-interlude … 景色を見せる区間（置くのは、前半の2か所の縦書きのひとことだけ）
-       data-voyage … 旅のあるページの印（左の余白に、旅の時刻を出す） -->
+       -->
   <!-- ── Hero ── -->
-  <section id="hero" data-journey="0" class="hero" data-voyage>
+  <section id="hero" data-journey="0" class="hero">
     <h1 class="hero__title">
       <span class="hero__line"><Ignite text="自社開発で磨かれた" now delay={500} /></span>
       <span class="hero__line"><Ignite text="技術力をあなたへ。" start={9} now delay={500} /></span>
@@ -361,7 +361,7 @@ const jsonLd = {
   </section>
 
   <!-- 夜の地球へ降り、大気圏へ突入する -->
-  <div class="interlude" data-interlude="entry"><p class="interlude__line"><Ignite text="それから、現場まで降りていく。" /></p></div>
+  <div class="interlude" data-interlude="entry"></div>
 
   <!-- ── Tech ── 右の空いた海の上に、触れた技術のマスコットが組み上がる（src/lib/stage/mascots.ts） -->
   <section id="tech" data-journey="4" class="sec" aria-labelledby="tech-title">

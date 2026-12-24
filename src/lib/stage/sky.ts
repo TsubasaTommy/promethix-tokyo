@@ -16,8 +16,7 @@ const LAT = 35.6 * RAD;
 /** 23時35分の地方恒星時（度。カタログの 2000 年の座標にそろえてある）と、1時間に回る角度 */
 const SIDEREAL = 305.52;
 const TURN = 15.041;
-/** 出発の時刻と、日の出の時刻（出発からの時間） */
-const START_MIN = 23 * 60 + 35;
+/** 日の出の時刻（出発からの時間） */
 const DAWN = 5.2;
 /** 日の出の方位（度。北から東回り） */
 export const SUN_AZ = 66.4;
@@ -93,19 +92,6 @@ export async function loadStars(): Promise<StarTable | null> {
   } catch {
     return null;
   }
-}
-
-const DIGITS = [...'〇一二三四五六七八九'];
-/** 0〜59 を漢数字にする */
-const kanji = (n: number) => (n >= 20 ? DIGITS[Math.floor(n / 10)] : '') + (n >= 10 ? '十' : '') + (n % 10 || n === 0 ? DIGITS[n % 10] : '');
-/** 旅の時刻。「午後十一時三十五分」から「午前四時四十七分　日の出」まで */
-export function nightClock(v: number, sunrise: number): string {
-  const h = at(HOURS, v);
-  const risen = sunrise > 0.97;
-  const total = Math.floor(START_MIN + (risen ? DAWN : h + (DAWN - h) * sunrise) * 60 + 0.01) % 1440;
-  const hour = Math.floor(total / 60);
-  const name = `${hour < 12 ? '午前' : '午後'}${kanji(hour % 12)}時${kanji(total % 60)}分`;
-  return risen ? `${name}　日の出` : name;
 }
 
 export function createSky(frame: Frame) {

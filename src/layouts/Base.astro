@@ -101,8 +101,6 @@ const ogImageUrl = Astro.site ? new URL(ogImage, Astro.site).href : ogImage;
     <!-- ポインタで指した星座の名前（src/lib/stage/scene.ts が入れて動かす） -->
     <p class="star-name" data-star-name aria-hidden="true"></p>
 
-    <!-- 旅の時刻。出発は午後十一時三十五分、着くのは日の出の午前四時四十七分（src/lib/stage/scene.ts が進める） -->
-    <p class="night-clock" data-night-clock aria-hidden="true"></p>
 
     <!-- 仕掛け（花火・おかえり）の短い知らせ。文言は src/lib/stage/ が入れる -->
     <p class="stage-toast" data-stage-toast role="status" aria-live="polite"></p>

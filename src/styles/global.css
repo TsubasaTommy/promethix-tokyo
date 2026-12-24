@@ -370,29 +370,6 @@ html[data-gather] [data-cursor] {
 }
 .star-name.is-on { opacity: 0.85; }
 
-/* 旅の時刻（Base.astro の [data-night-clock]。文言は scene.ts が入れる）。左の余白が十分にある画面だけ */
-.night-clock {
-  position: fixed;
-  left: 34px;
-  top: 50%;
-  z-index: 2;
-  margin: 0;
-  transform: translateY(-50%);
-  writing-mode: vertical-rl;
-  font-family: var(--font-display);
-  font-size: 0.82rem;
-  letter-spacing: 0.32em;
-  white-space: nowrap;
-  color: var(--smoke);
-  text-shadow: 0 0 8px rgba(2, 6, 16, 0.9), 0 0 2px rgba(2, 6, 16, 0.7);
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 1.2s ease 0.6s;
-}
-.night-clock.is-on { opacity: 0.82; }
-html[data-dawn] .night-clock { color: var(--ash); }
-@media (max-width: 1260px) { .night-clock { display: none; } }
-
 /* 短い知らせ（文言は scene.ts が入れて .is-on を付ける）。backdrop-filter は使わず半透明の塗りにする */
 .stage-toast {
   position: fixed;
@@ -462,7 +439,6 @@ html[data-no-select] { user-select: none; -webkit-user-select: none; }
   -webkit-user-select: none;
   user-select: none;
 }
-.interlude[data-interlude='entry'] .interlude__line { top: 30%; left: 50%; transform: translateX(-50%); }
 html.has-ember .interlude { height: 135svh; }
 html.has-ember .interlude[data-interlude='clouds'] { height: 190svh; }
 html.has-ember .interlude[data-interlude='landfall'] { height: 170svh; }
