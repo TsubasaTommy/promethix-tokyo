@@ -9,9 +9,13 @@ pnpm dev        # 開発サーバー起動 (http://localhost:4321)
 pnpm build      # 静的ファイルを dist/ に出力
 pnpm preview    # ビルド結果をローカルプレビュー
 pnpm gen:images # OGP・ロゴ・アイコンを再生成（先に pnpm build。手元の Google Chrome で本物のステージを撮る）
-pnpm subset:fonts # フォントのサブセットを作り直す（--apply で反映。要ネットワーク。--check で足りない漢字だけを調べる）
-pnpm gen:earth  # design/earth/ の Earth at Night の画像 → 網の地球の表 public/stage/earth-mesh.bin を再生成（--check で検証のみ）
 pnpm gen:globes # design/moon/・design/earth/ の画像 → 旅の月と地球 public/stage/moon.webp / earth.webp を再生成
+pnpm gen:stars  # design/stars/ の星表 → 星空の表 public/stage/stars.bin を再生成（--check で検証のみ）
+pnpm gen:figures # design/depths/figures.mjs → 「海図の外」の石像・左手・子ども public/depths/figures.bin を再生成（要 Sculta。使い方は scripts/generate-figures.mjs の冒頭）
+pnpm check:depths # 「海図の外」（404 の奥のゲーム）を最後まで自動で通し、行き止まりや矛盾がないかを調べる
+pnpm check:karu # 『名を刈る夜』の大群版（/karu）を、いろいろな遊び方で最後まで自動で通す（--only=watch|styles|auto|away|early で分けて走らせられる）
+pnpm subset:fonts --check # 足りない漢字がないかを調べる（通信しない）
+pnpm subset:fonts --apply # フォントを作り直す（先に pnpm build。要ネットワーク・手元の Google Chrome）
 ```
 
 - パッケージマネージャは **pnpm**（`pnpm-lock.yaml` / `pnpm-workspace.yaml` で管理）。
@@ -26,7 +30,7 @@ Astro 6 製の静的コーポレートサイト（受託開発会社 Promethix L
 
 **共有データの単一ソース**: 会社情報（社名・メール・代表者・設立・所在地）とグローバルナビは **`src/data/site.ts`** に集約されており、`Header.astro` / `Footer.astro` / `Base.astro` / `index.astro`（本文・JSON-LD）がすべてここを参照する。社名変更・移転・メール変更・ナビ項目の増減は **このファイルだけを編集すればよい**（表示用の1行表記は `companyFullName` / `addressLine` が組み立てる）。「チームでの活動年数」も同じファイルの `milestones`（起点の年月）に集約し、表示する年数は `yearsSince()` が算出する。
 
-**セクションとアンカーナビの同期**: `index.astro` の各 `<section>` は `id`（`hero` / `about` / `services` / `works` / `tech` / `process` / `faq` / `company` / `contact`）を持ち、`src/data/site.ts` の `siteNav` 配列がその `#id` にリンクする（Header / Footer が同じ配列を共有）。セクションを追加・改名したら `siteNav` を更新し、背面の火の核の形を決める `data-ember` も付ける（`scroll-margin-top` は global.css で設定済みなのでヘッダー被りは自動回避）。
+**セクションとアンカーナビの同期**: `index.astro` の各 `<section>` は `id`（`hero` / `about` / `services` / `works` / `tech` / `process` / `faq` / `company` / `contact`）を持ち、`src/data/site.ts` の `siteNav` 配列がその `#id` にリンクする（Header / Footer が同じ配列を共有）。セクションを追加・改名したら `siteNav` を更新し、背面の旅の位置を決める `data-journey` も付ける（`scroll-margin-top` は global.css で設定済みなのでヘッダー被りは自動回避）。
 
 **レイアウト**: `src/layouts/Base.astro` が全ページ共通の HTML シェル（`<head>`・フォント読み込み・スキップリンク・`Header`/`<slot />`/`Footer`）。Props は `title` / `description?` / `ogImage?` / `jsonLd?` / `noindex?` を受け取る。
 
@@ -36,69 +40,114 @@ Astro 6 製の静的コーポレートサイト（受託開発会社 Promethix L
 
 ## スタイリング
 
-コンセプトは **「夜の航海」**。月夜の海（Hero）から月へ昇り、月をかすめて飛び、昇る地球へ向かい、街の灯のともる夜の側から大気圏へ突入し、雲海を抜けて、最後の章（Contact）の夜明けの海へ降りる、ひと続きの旅。海は最初と最後だけに置き、降りてくる流れを見せる。船の灯が、社名の由来であるプロメテウス（人に火を渡した神）の火にあたる。主役は背面の WebGPU / WebGL2 ステージで、DOM 側は箱・丸タグ・英字ラベルを使わない静かな組版に徹する。**火の色 `--ember` は灯（リンクの下線・通り過ぎた工程・ホバー）と、大気圏突入の炎にだけ使う**。
+コンセプトは **「夜の航海」**。月夜の海（Hero）から月へ昇り、月をかすめて飛び、昇る地球へ向かい、街の灯のともる夜の側から大気圏へ突入し、雲海を抜けて海へ降り、東京の街明かりへ近づいて、最後の章（Contact）で日の出を迎える、ひと続きの旅。海は最初と最後だけに置き、降りてくる流れを見せる。**空は実在の一夜**で、会社を設立した2026年7月の満月の夜（29日 23時35分）から翌朝の日の出（4時47分）まで、東京湾から見える星空を実際の星表から描く。船の灯が、社名の由来であるプロメテウス（人に火を渡した神）の火にあたる。主役は背面の WebGPU / WebGL2 ステージで、DOM 側は箱・丸タグ・英字ラベルを使わない静かな組版に徹する。**火の色 `--ember` は灯（リンクの下線・通り過ぎた工程・ホバー）と、大気圏突入の炎にだけ使う**。
 
-- **旅の仕組み**（`src/lib/stage/journey.ts`）: 各 section の `data-journey`（0 Hero 〜 7 Contact）とスクロール位置から「旅の位置」v を求め（`journeyKeys()` / `journeyAt()`）、`WIDE` / `TALL` / `COMMON_TRACKS` の折れ線を補間して、月・地球・雲・水平線・帆船の配置を決める（`poseAt()`）。Hero に `data-voyage` があるページだけで動く。**構図や見せ場のタイミングを変えるときは、この折れ線だけを直す**。
-  - 月と地球は画面上の円に球の法線を立てて描く（半径を画面の高さより大きくすると地平線になる）。画像は NASA のパブリックドメインの地図から `pnpm gen:globes` で焼く（出典は `design/moon/README.md`）。雲海は半分の解像度のレイマーチ（ノイズは `makeNoise()` が読み込み後に作る）。
-  - シェーダーは WGSL で1つだけ書き、`toGlsl()` で GLSL に直して両方のレンダラー（`journey-gpu.ts` / `journey-gl.ts`）が使う。`CLOUD_CORE` / `GLOBE_CORE` では、変数の型を必ず書く・`select` と行列を使わない・uniform は `J_名前` で読む、を守る。
-  - 章のあいだの `[data-interlude]`（moon / entry / clouds）は文字のない区間で、景色だけを見せる。画面に出ている帯（`FrameState.gap`）では `readable()` の抑えを外す。高さは global.css の `.interlude`。
-  - 帆船の横位置は `scene.ts` の `BOAT_WIDE` / `BOAT_TALL`、絵は `seaside.ts` の `voyager`。海の粒と帆船は WebGPU 版だけ。
-- Contact 以外の章は `data-ember={SHAPES.dust}`（不透明度 0 = 核を描かない）で、核も仕掛けの熱源もない間は流体と形の粒の計算ごと休ませる。海の出来事（`seaside.ts`）は海が見えている間だけ起きる。下の `src/lib/stage/` の説明にある形 0〜5 と `data-ember-part` は、トップページでは現在使っていない（コードは残してある）。
-- **章ごとに組み方を変える**: Hero＝縦書きの見出し / About＝大きな一文と、数字を文章に組み込んだ実績 / Services＝1つずつ右へずらす / Works＝代表2件（`featured`）＋分類ごとの一覧 / Tech＝技術名そのものを大きく組み、右を空けてマスコットを出す（`mascotTo`）/ Process＝横一本の航路。同じ形のカードを並べない。
+- **旅の仕組み**（`src/lib/stage/journey.ts`）: 各 section の `data-journey`（0 Hero 〜 7 Contact。会社概要は 6.4）とスクロール位置から「旅の位置」v を求め（`journeyKeys()` / `journeyAt()`）、`WIDE` / `TALL` / `COMMON_TRACKS` の折れ線を補間して、月・地球・雲・水平線・船の大きさを決める（`poseAt()`）。**構図や見せ場のタイミングを変えるときは、折れ線だけを直す**（夜の時刻とカメラの向きは `sky.ts` の `HOURS` / `AZIMUTH` / `PITCH`、帆船の横位置は `scene.ts` の `BOAT_WIDE` / `BOAT_TALL`、灯台は `BEACON`、夜明けの進み方は `DAWNING` / `SUN_EL` / `EXPOSURE`、街は `CITY_AZ` / `CITY_SCALE` / `CITY_LIGHT`）。
+- **章のあいだの `[data-interlude]`**（moon / entry / clouds / landfall）は景色を見せる区間。moon と entry にだけ、縦書きのひとこと（`.interlude__line`。「まず遠くから、全体を見る。」→「それから、現場まで降りていく。」＝仕事の進め方を旅になぞらえたもの）を置く。clouds と landfall は景色だけにする（気取った言葉を重ねない）。高さは global.css の `.interlude`。
+- **章ごとに組み方を変える**: Hero＝縦書きの見出し / About＝大きな一文と、数字を文章に組み込んだ実績 / Services＝1つずつ右へずらす / Works＝代表2件（`featured`）＋分類ごとの一覧 / Tech＝技術名そのものを大きく組み、右を空けてマスコットを出す（`scene.ts` の `MASCOT_AT`）/ Process＝横一本の航路。同じ形のカードを並べない。
 
 | 用途 | 書体 | CSS 変数 |
 |---|---|---|
 | 見出し・数字・技術名・社名 | Zen Old Mincho（明朝） | `--font-display` |
 | 本文・ボタン・nav | Zen Kaku Gothic New | `--font-body`（`--font-ui` も同じ） |
 
-- フォントは **`public/fonts.css` ＋ `public/fonts/`（4ファイル・約410KB）で自己ホスト**。`astro:fonts` は使っていない（Google Fonts から取得するため、外向き通信のない環境でビルドできない）。サブセットは「サイトに出現する文字を含むものだけ」に絞ってあるので、**本文に新しい漢字を追加したらサブセットを作り直す**こと（`pnpm subset:fonts` で確認、`python3 scripts/subset-fonts.py --apply` で反映）。足りない漢字がないかは `python3 scripts/subset-fonts.py --check`（通信しない）で分かる。画面に文字を出すファイルを増やしたら、スクリプトの `SOURCES`（ファイルの一部だけなら `SNIPPETS`）に足す。スクリプトは Google Fonts CSS API の `text=` で書体×ウェイトごとに1ファイル取得する。
+- フォントは **`src/styles/fonts.css` ＋ `public/fonts/` で自己ホスト**。`astro:fonts` は使っていない（Google Fonts から取得するため、外向き通信のない環境でビルドできない）。書体×太さごとに `X.woff2`（いま画面に出ている文字。4つで約160KB）と `X-more.woff2`（かな・記号・ほかの箇所で使う漢字）の2つに分け、`unicode-range` を重ならないように付けてある。`-more` は、1つ目に無い文字が出たときだけブラウザが取りに行く。最初の画面で使う2つは `Base.astro` が preload する。
+  - **本文を直したら `pnpm subset:fonts --check`**（通信しない）で、足りない漢字がないかを調べる。足りないとき・大きく書き換えたときは、`pnpm build` → `pnpm subset:fonts --apply` → `pnpm build` で作り直す。どの書体・太さで何の文字が出ているかは `scripts/font-usage.mjs` が手元の Chrome で開いて数え、文字だけを Google Fonts に送る。
+  - 画面に文字を出すファイルを増やしたら `scripts/subset-fonts.py` の `SOURCES` に、スクリプトがあとから入れる文言は `DYNAMIC` に足す。
 - `src/styles/global.css` の `:root` にトークンを集約。色は `--night` / `--night-deep` / `--indigo` / `--ember` / `--gold` / `--ash` / `--smoke` / `--smoke-dim`、罫線は `--rule` / `--rule-soft` / `--rule-ember`。DOM の背景色は **WebGPU も WebGL2 も使えないときのフォールバック**（描画に成功すると `<html>` に `has-ember` が付き、body の背景が透明になる）。
 - **夜の地の上の小さな文字にアクセント色を使うときは `--gold`**（12.9:1）。`--ember` は線・発光・大きな面に使う。
 - 共通クラス: `.container` / `.sec`（`__title` / `__head`）/ `.split`（左に章題・右に本文）/ `.rows`（題と説明の表）/ `.link` / `.btn` / `.lead` / `.sr-only` / `.ignite`。
 - 連番・英大文字の eyebrow・英語の章ラベルは使わない。
 - 行長は `ch` ではなく `em` で指定する（`ch` はラテン「0」の字幅基準で、和文だと想定の半分程度の幅になる）。
 
-**クライアントサイドの挙動は3つのモジュールに分離**:
+## 背面のステージ（`src/lib/stage/`）
 
-- **`src/lib/stage/`** — ページ全体の背面に固定する火のステージ（`Base.astro` の `<canvas class="ember-stage" data-ember-canvas>`）。three.js は使わず、**WebGPU を優先し、使えなければ自前の WebGL2 版で描く**（`?stage=webgl2` で WebGL2 版を強制できる。どちらで描いているかは `<html data-stage>`）。`Base.astro` から **動的 import で初回描画後に読み込み**、使う方のレンダラーだけを取りに行く。
-  - `scene.ts` — 共通の駆動部（`initStage()`）。スクロール位置から形の番号・配置・空の色を求め、入力（ポインタ・クリック）・点火・フレーム制御・品質の自動調整を受け持って、毎フレーム `FrameState` をレンダラーに渡す。画面上の配置（位置・大きさ・不透明度）は `LAYOUT_WIDE` / `LAYOUT_TALL`（縦長画面用）、空の色は `SKY`、火の色は `FIRE`。
-  - `webgpu.ts` + `fluid.ts` — **3D 格子の流体シミュレーション（PC 約18万セル / スマホ幅 約4.7万セル）と約24万粒（スマホ幅9万粒）を、すべてコンピュートシェーダーで毎フレーム解く**。
-    - `fluid.ts` は速度と温度を持つ格子を、移流（RK2 のセミラグランジュ法）→ 熱源（ノイズでちらつかせる）→ 冷却（線形＋4乗）→ 浮力 → 渦の閉じ込め → 圧力投影（Jacobi）の順に進める。係数は `PHYS`、格子の範囲と解像度は `gridFor()`。格子はワールド座標に固定してあり、形が移動すると炎はその場に残って消える。
-    - 6割の「形の粒」は形の目標点へばねで引かれつつ流れに揺らされ、熱い粒は自分のいるセルに熱を積む（原子加算。流体の熱源）。4割の「炎の粒」は形の表面から生まれ、流体の速度に乗って流れ、その場所の温度で光って消える。
-    - 温度の場は 3D テクスチャに書き出し、レイマーチで炎の体として描く（明るさは `webgpu.ts` の `VOLUME`）。
-    - **シーンごとに火の性格が変わる**（`webgpu.ts` の `MOODS`。形の番号順に、浮力・冷却・渦・ちらつき・渦巻き・外への流れ・風・減衰・縁の色・瞬き・寿命・明るさを持ち、スクロールで隣どうしを補間する）: 燃える球体＝中心から噴き出す太陽のコロナ / 輪と芯＝輪の軸を巡る金の渦 / 3つの火＝ねじれ昇る深紅の炎 / 網の地球＝炎を抑え、白い光の網と点の大陸で見せる（形の粒は熱をほとんど出さない。`HEAT_MUL`。炎の粒は短く淡い青）/ 軌道＝周回する青緑の炎 / 夜の街＝炎を抑え、紅紫のネオンと窓の灯を見せる / 火の粉＝風に流れて瞬く黄緑の蛍火 / フィナーレ＝炎は静かに冷まし、粒を銀に瞬かせる。縁の色はシーンどうしで色相が被らないようにしてある。
-    - **ときどき起こる見せ場**（`flares.ts`）: 形が落ち着いているときに 4〜7 秒に1回、各シーン5種類（計40種類）から直前と違うものを選び、流体へ「動く熱源」を足す（噴き出し・弧・衝撃波の殻・収縮から爆発・渦・彗星・鼓動など）。見せ場で生まれた炎の粒・付近の炎の体・夜空の閃光は見せ場の色に染まり、その間はブルームも強まる。全体の派手さは `DRAMA`。画面全体に散る見せ場は、文字の上に強い光が乗らないよう本文の列より右を起点にする（`randomSidePoint`）。調整は URL に `?flare` を付けると 1〜2 秒おきに起き、起きている間は `<html data-flare>` に「形の番号.種類の番号」が出る。動きを減らす設定では起きない。
-    - **動く熱源は uniform に6つ並ぶ**（`webgpu.ts` の `U.ev`。書式・数・書き込み関数は **`events.ts`**（`EV_STRIDE` / `USER_SLOTS` / `EV_TOTAL` / `writeSource`）にまとめてあり、WGSL 側は定数 `EV_COUNT`。シェーダーの熱源ループは「燃えている最後の熱源まで」（`world.x`）で打ち切る。1つ 20 float: 位置と半径 / 速度と熱 / 外向き・殻・浮力・強さ / 色と割合 / 渦・粒を生む割合・夜空の閃光・線分の長さ）。0 番が見せ場（`flares.ts`）、1〜5 番が手で遊ぶ仕掛け（`gimmicks.ts`。空きが無いときは古いものを奪う）。線分の長さが 0 より大きいと、熱源は速度の向きに伸びた線分になる（`evAxis` / `evDelta`。流星・夜空に描く線・花火の打ち上げ）。熱源から生まれた炎の粒は `born = 10 + 番号` の印を持ち、その熱源の色で光る。熱を上げすぎると炎の体（レイマーチ）が白く飛んで見出しを覆うので、派手さは「色のついた火の粉の殻」（`spawn` と `shell`）で出す。
-    - **遊べる仕掛け**（`gimmicks.ts`。WebGPU 版のみ・動きを減らす設定では無効）: 火の核を長押しすると火を受け取り（漂う火の粉とフィナーレの間は核がないので受け取れない。核の上にいる間は `<html data-core-hint>` が付くが、カーソルに文言は出さない。持っている間は `<html data-torch>` でカーソルに運び先を出す）、`[data-torch-target]`（Contact のコピーボタンとメールボタン）まで運ぶと火が飛んでボタンに `.is-lit` が付く（Esc で手放す）/ 核以外を長押しすると火を吸い込んで溜め、離すと弾ける / すばやく5回クリックすると9秒間の花火 / 25秒操作がないと熾火に眠り、操作すると燃え直す。さらに: 文字のない場所をマウスでドラッグすると夜空に金の火で線を描く（描いている間と核をつかんでいる間は `<html data-no-select>` で文字選択を止める）/ 火の核をドラッグでつかんで投げると、ばねで元の位置へ戻る（`coreOffset`）/ ダブルクリックで流星群 / マウスを左右にすばやく振るとつむじ風 / タブを5秒以上離れて戻ると核が燃え直して「おかえりなさい」/ Hero の見出しをクリックすると一字ずつ点火し直し、核も燃え直す（`motion.ts` が `ember:reignite` を出す）。**本文と火の核の連動**: `data-ember-part`（番号）を持つ項目（サービス・実績の分類・技術の分類・開発の工程）にマウスを乗せると（タッチ端末では画面の中央に来ると）、その番号に対応する形の部分が燃え（`focus`）、クリックするとそこから弾ける（`kindle`。工程は大通りを火が駆け下りてから、軌道は一周してから、実績は東京から弧を伝ってから弾ける）。部分の位置は `partAt()`（`flares.ts` の `trioCenter` / `clusterCenter` / `pathPoint` などを共有。地球では弧の先 `routePoint(k, 1, time)`（地球が回るので時刻で動く）、街では塔の上 `towerTop()`）、色は `PART_COLORS`（形ごとに部分ごとの色を持つ。地球の4色は Works の印と同じ `WORKS_ARC_COLORS`）。知らせは `Base.astro` の `[data-stage-toast]`（`role="status"`）に出す。
-    - **環境から来る値**（`scene.ts` → `FrameState`）: スクロールの速さ → 縦の風（`wind`）/ ページの最後まで読む → 日の出（`sunrise`。`[data-sunrise]` があるページだけ。空全体が夜明けの色に移り、フッターの上端の罫線を地平線（`horizon`。画面に出ているフッターの割合）にして、本文の列と火の核のあいだから海の向こうに太陽が昇る。地平より下は暗い海にしてフッターの文字を読みやすくし、炎の粒も地平より下は隠す。空が明るくなると `<html data-dawn>` が付き、地平線のすぐ上の住所（`.contact__address`）を濃い色に切り替える。太陽の位置は `scene.ts` の `SUN`（空の式と仕掛けが共有）。WebGPU 版では、太陽のまわりを火の粉の光環が巡る（`gimmicks.ts` の `sunrise`。横長の画面だけ。日の出の間は見せ場を止める）。フィナーレの星・流れ星・花火は夜明けとともに消え、日の出の空はそのまま見せる。空の式 `sunrise()` は WGSL と GLSL の2箇所。太陽の円盤は横長の画面だけ）/ Works で形が落ち着く → 4本の弧の先に1つずつ星が灯って瞬く（`constellation`。`webgpu.ts` の `LINES_WGSL`。色は弧ごとの4色。地球と一緒に回り、裏に回ると消える。線は引かない）。
-    - ポインタの動きは流体をかき混ぜ、クリックは中心から外への衝撃と一瞬の燃え上がりになる（WebGPU 版では長押しと見分けるため、離したときに出す）。
-    - 粒を増やしたぶん1粒を小さく淡くして、全体の明るさを WebGL2 版に揃えている（`density`）。
-    - WGSL では `target` などが予約語で、ストレージへのポインタは関数の引数に渡せない。シェーダーのエラーはコンソールに `[stage]` 付きで出て、WebGL2 版に切り替わる。
-  - `world.ts` — **火の核のまわりの「世界」（空・海・太陽）を独立した粒で描く（WebGPU 版だけ）**。`webgpu.ts` から呼ばれ、uniform は自前の `World`（binding 1）。
-    - 空の粒（PC 7万 / スマホ幅 2.6万）: 星屑・明るい星・天の川の星雲。カールノイズの流れで漂い、スクロールで視差、ポインタでよける。日の出で星は薄れ、星雲は朝焼けの色になる。
-    - 海の粒: **フッターが海**。奥から手前へ寄せる波（`waves()`。向きの違う3つのうねりで、水面の奥行き z に沿って進むので峰は横に走り、地平に近いほど詰まる）の水面に粒を並べる。ポインタの航跡だけは高さの場（波動方程式。格子 224×64 / スマホ 128×48）で広げる。夜は火の核、朝は太陽の光の道がきらめく。手前（フッターの文字の帯）は淡くしてある。
-    - フィナーレ: 最後の形（Contact）で、流れ星（右上から左下へ。本文の列にかからない位置から）と、これまでのシーンの色の花火がときどき上がり、空の星も強く瞬く（状態を持たず乱数と時刻から算出）。
-    - 太陽の粒: 日の出の円盤・光条・光環（状態を持たず乱数と時刻から算出）。空の式の円盤と光はこのために控えめにしてある。
-    - 地平線（`FrameState.horizon`）は **画面に出ているフッターの割合**（`scene.ts` が毎フレーム求める。出ていなければ 0）。海・空の式の海の地色・粒を海に沈める処理（両レンダラー）がこれを使う。
-  - `seaside.ts` — **海辺でときどき起こる出来事（WebGPU 版だけ。フッターの海が見えている間）**。豪華客船が水平線を横切る / 魚が跳ねる / イルカ / クジラ（潮吹きと尾びれ）/ ヨット / 天灯 / カモメ（夜明け）/ 熱気球（夜明け）/ 右下の岩に座って太陽を眺める麦わら帽子の女の子（夜明け・横長の画面で右の余白が 128px 以上あるときだけ）。絵は Canvas 2D に描いた図形を粒に分解したもの（`SPRITES`。図形の部品と分解する `rasterize()` は `sprites.ts` にあり、`mascots.ts` と共有）、水しぶき・潮・天灯・カモメは乱数と時刻から算出。重みと条件は `MAKERS`。同時に3つまで、4〜10 秒おき。魚やイルカが着水すると `world.splash()` で海に波紋を立てる。調整は URL に `?sea`（1.5〜3 秒おき）/ `?sea=fish` のように名前を付けるとそればかり起き、`<html data-sea-event>` に名前が出る。動きを減らす設定では起きない。
-  - `mascots.ts` — **Tech の技術タグに触れると、その技術のマスコット / ロゴの形が光の粒で組み上がる（WebGPU 版だけ・マウスのときだけ・横長の画面だけ・動きを減らす設定では出ない）**。`[data-mascot]`（言語とフレームワークのタグ）に触れると `scene.ts` が `FrameState.mascot`（形の名前）と `mascotFrom`（タグの中心）を書き、粒がタグから火の色で弧を描いて飛んで、火の核の中心（`glowAt`）で形に組み上がる。2.4 秒たつかタグから離れると火の粉になって立ちのぼり消える。出ている間は核を少し暗くする（`scene.ts` の `mascotDim`）。「各種フレームワーク対応可能」はフレームワークの形を小さく 0.9 秒おきに次々と出す。形は Canvas 2D で描き起こしたシルエット（`MASCOT_SPRITES`。公式の画像は使わない）で、動きは状態を持たない頂点シェーダーがスロットの値から算出する。Go の Gopher は CC BY 4.0（Renee French）なので、Tech の章の下にクレジットを出している。タグの表示名 → 形の名前は **`src/lib/mascot-keys.ts`**（`MASCOT_OF`。タグを増やしたらここと `MASCOT_SPRITES` に足す）。調整は URL に `?mascot=go` のように名前を付けると、その形が組み上がったまま残る。
-  - `webgl2.ts` — フォールバック。**約2万粒**の位置を状態を持たない頂点シェーダーで乱数シードから算出する（炎の粒の挙動はなく、形の補間だけ）。
-  - **文字を読みやすくする合成**: 最後の合成で、本文の列（横長の画面では左寄り、縦長では全幅）の背面を少し暗くし、強い光を押さえる（`readable()`。WGSL と GLSL の2箇所）。見せ場や炎が見出しに重なっても読めるようにするため。さらに Hero と Contact 以外の章では、`FrameState.bodyMask`（右端と効き。Tech だけは右を空けて月と雲を見せる）の範囲の輝度を 0.07 以下に抑え、強く抑えたところは青い影の色へ寄せる。文字のない区間（`FrameState.gap`）では抑えない。本文色 `--smoke` がどんな炎の上でも 4.5:1 を保つ値なので、上げるときは文字色とあわせて見直す。効きは形ごとの `BODY_MASK`。
-  - どちらも1枚のキャンバスに、スクロール位置で夜→暁へ色が移る空（全画面の三角形）・星・火の核・ブルーム（ミップチェーン。係数は `webgl2.ts` の `BLOOM` を両方で共有）を描き、リニアの半精度バッファから sRGB に戻して出力する。**形の定義 `shape()` は GLSL（webgl2.ts）と WGSL（webgpu.ts）の2箇所にある同じ数式**なので、変えるときは両方そろえる。ただし形 3（網の地球）と 5（夜の街）は **`geo.ts` が単一ソース**で、寸法・数式を TS 関数（見せ場・仕掛け・線が使う）と GLSL / WGSL 文字列（`GEO_*` / `SHAPES_*`）の3つ並べて持つ。地球は NASA の Earth at Night（パブリックドメイン。出典は `design/earth/README.md`）から `pnpm gen:earth` で作った表 `public/stage/earth-mesh.bin`（ジオデシック球の頂点 642（0 番が東京）・辺 1920 と、フィボナッチ球で等間隔に並べた陸の点 5630。東京が正面を向くよう回してある）を `earth.ts` が読み込み、届くまで（または `?earth=off`）は回る淡い球で代用する。地球は形の中で自転する（`geo.ts` の `spinAngle()`。東京を正面に 12.8 秒とどめてから1周。地軸は `EARTH_TILT` だけ傾ける）。地球と街とフィナーレでは核の回転を止める（`scene.ts` の `SPIN`。回転は状態として持ち、止める形へ移るあいだは近いほうの1周の切れ目へ少しずつ戻すので跳ねない）。粒は形ごとの色（`gTint`）を持てる。
-  - **各 section の `data-ember`（形の番号）に従ってスクロールで8つの形を補間する**。番号の定義は `src/lib/ember-shapes.ts`（ステージ本体を読まずにフロントマターから参照するため別ファイル）: 0 燃える球体（Hero）/ 1 輪と芯（About）/ 2 3つの火（Services＝サービス3つ）/ 3 網の地球（Works＝実績4分類。ジオデシック球の白い点と線に、等間隔の点で描いた大陸。陸の上の網は明るく、海の上は淡い。走査線が上から下へ通る。東京から地表を離れて伸びる4本の弧を光が駆け、先で波紋が広がる。弧の先は実在の都市を指さない）/ 4 4本の軌道（Tech＝4分類）/ 5 夜の街（Process＝5工程。斜めに見下ろす街区と大通りを走る車の光、5本の塔）/ 6 漂う火の粉（FAQ・会社概要。同じ番号を続けると形を保つ）/ 7 フィナーレ（Contact。火の核は消え、0〜5 の形が小さくなって夜空に散らばる。形は目立たない淡い銀青で、形ごとに周期の違う出入りをして、いつも2〜3個だけが「よく見たら見える」くらいに浮かぶ。残りの粒は色とりどりの小粒の星（`FINALE_JEWELS`）として瞬く。`finale()` が `baseShape()` を小さく呼ぶ。座標はワールド座標そのままで、`scene.ts` の配置は中心・倍率 1、回転はほどいて止める。並びは横長＝本文の列より右、縦長＝画面上端の帯（流れ星も縦長では上端の帯の中だけを短く流れる）。フィナーレには核がないので見せ場は起きず、核を長押しして火を受け取る仕掛けも使えない）。**形の数を中身の数に合わせている**ので、サービスや工程の数を変えたら `shape()` も合わせる。ポインタで粒が逃げ、クリックで火の粉が散る。読み込み直後は画面下の一点から 2.6 秒で燃え広がる（Hero 見出しの点火と重なるよう調整済み）。`prefers-reduced-motion` では時間を止め、ループも回さず、変化があったときだけ1枚描く（WebGPU 版は流体を止め、炎を出さずに形の粒を目標点に置くだけ）。どちらも使えなければ `null` を返して何も描かない。
-  - **負荷の設計**: 描画解像度は CSS ピクセル等倍が上限（高精細ディスプレイでも DPR を掛けない。ぼけた光なので見た目は変わらず、塗る画素が DPR² 倍になるだけ）。ブルームはさらに半分の解像度。フレーム時間の移動平均を見て `QUALITY` の段階（解像度の倍率・描く粒の割合）を自動で上げ下げする。放置しても落とさず常に 60fps 上限（止まって見えないように）。見えない粒は頂点シェーダーで画面外へ捨てる。section の位置はリサイズ時と `ResizeObserver` でだけ測り、スクロール中はレイアウトを読まない。
-  - **背面のキャンバスは毎フレーム描き変わるので、その上に `backdrop-filter` を置かない**（置いた範囲が毎フレームぼかし直しになる）。半透明の塗りで代用する。同じ理由で、演出のアニメーションは `opacity` / `transform`（と色）だけで作り、`filter: blur` や `text-shadow` は動かさない。
-- **`src/lib/env.ts`** — 3つのモジュールが共有する部品（`reducedMotion()` / `canHover()` / `clamp01()` / `onScrollFrame()`）。**スクロール連動の処理は `onScrollFrame()` に登録する**（scroll/resize を1つのリスナーと rAF にまとめ、1フレーム1回に間引く）。
-- **`src/lib/motion.ts`** — DOM の演出。`.ignite`（一字ずつ火がつく見出し。`src/components/Ignite.astro` が文字を分割し、読み上げ用の全文を `.sr-only` で別に出す）の点火、`[data-glow]`（ポインタに追従する火影）、`[data-flow]`（工程リストの導火線。スクロール量を `--p` に書き込み、火が届いた工程に `.is-reached`）、ヘッダーの自動表示/非表示（`data-scrolled` / `data-hidden`）。
+ページ全体の背面に固定した1枚のキャンバス（`Base.astro` の `<canvas class="ember-stage" data-ember-canvas>`）。three.js は使わず、**WebGPU を優先し、使えなければ WebGL2 で、同じシェーダーから同じ絵を描く**（`?stage=webgl2` で強制できる。どちらで描いているかは `<html data-stage>`）。`Base.astro` が初回描画後に動的 import し、使う方の描画側だけを取りに行く。どちらも使えなければ何も描かず、CSS の背景だけになる。
+
+**どの層も状態を持たない**: 粒の番号・時刻・`frame.ts` の値だけから、その瞬間の位置と色を頂点シェーダーで求める。見えない層は描くものの一覧に入れないだけで費用がかからない。前のフレームの結果に頼る仕組み（流体・粒の積分など）は足さない。
+
+| ファイル | 役割 |
+|---|---|
+| `scene.ts` | 駆動部（`initStage()`）。スクロール・ポインタ・時刻から毎フレームの値を求め、描くもの（`draws`）を奥から順に並べる。空の色 `SKY`、画質の段階 `QUALITY`、高精細の画面 `FINE`、最初の海のピント `FOCUS`、星座の名前、旅の時刻、日の出 |
+| `frame.ts` | 1フレームぶんの値の置き場。vec4 の配列1本を、そのまま uniform として送る。並びは `S`（全体）と `J`（月・地球・雲）。日の出の太陽の位置 `SUN` |
+| `shader.ts` | WGSL → GLSL の変換と、粒・絵を貼る四角形の頂点シェーダー |
+| `layers.ts` | 層ごとのシェーダー（空・星屑・天の川・星・星座線・Hero と 404 の海・花火・流れ星・星屑の線・海の絵・マスコット）と、その一覧 `layers()`、粒の数 `COUNT` |
+| `journey.ts` | 旅の折れ線と、月・地球・突入の炎・雲海のシェーダー |
+| `dawn.ts` | 旅の終わり。夜明けの空（大気の光の散乱）・立体の波の海・東京の街明かり |
+| `abyss.ts` | 404 ページの悪夢（街・石の「404」・赤い月・穴の奥） |
+| `sky.ts` | 本物の星空。旅の位置 → 夜の時刻とカメラの向き。星座の名前 `FIGURE_NAMES` と、漢数字の時刻 `nightClock()` |
+| `play.ts` | 遊べる仕掛けと、ひとりでに起こる流れ星・花火 |
+| `seaside.ts` | 海の上の絵（帆船・灯台と、ときどき起こる出来事） |
+| `mascots.ts` | 技術名に触れると組み上がるマスコット |
+| `sprites.ts` | Canvas 2D の図形を、粒に分解する（マスコット）/ 1枚の画像にまとめる（海の絵） |
+| `post.ts` | 仕上げ。ブルーム・文字の裏の抑え・sRGB への変換 |
+| `webgpu.ts` / `webgl2.ts` | 描画側。パイプラインとテクスチャの準備、画面への出力だけを受け持つ |
+
+- **シェーダーの書き方**（`*_CORE`。決まりは `shader.ts` の冒頭）: WGSL で1つだけ書く。変数の型を必ず書く / `select`・行列・構造体・ポインタを使わない / uniform は `S_名前` / `J_名前` で読む / 粒の層は、色を `gCol` に書き、位置と大きさを戻り値にする。`target` や `from` は WGSL の予約語。失敗はコンソールに `[stage]` 付きで出て、WebGPU で描けないときは WebGL2 に切り替わる。
+- **月と地球**: 画面上の円に球の法線を立てて描く（半径を画面の高さより大きくすると地平線になる）。画像は NASA のパブリックドメインの地図から `pnpm gen:globes` で焼く（`design/moon/`・`design/earth/`）。`moon.webp` は上 2/3 が明るさ、下 1/3 が標高の傾き。月の上空（v 0.5〜2.7）では**ポインタが太陽になり**、クレーターの影が動く。
+- **雲海**: 半分の解像度のレイマーチ。雲の中を抜ける間（雲の層に目の高さがある間）は、奥から近づいて後ろへ抜ける雲のかたまりを `globes()` で重ねる。もとになるノイズは、読み込み後に GPU で作る（`NOISE_CORE`）。
+- **星空**: `public/stage/stars.bin`（5.0 等より明るい 1631 個と星座線。`pnpm gen:stars`、出典は `design/stars/`）を、旅の時刻と向きに合わせて投影する。雲を抜けたあとは星座線がうっすら出る。空の見える所で星にポインタを合わせると、その星座の線が灯り、名前（`[data-star-name]`）が本文の文字を避けて添えられる。旅のあるページ（`data-voyage`）では、左の余白に旅の時刻（`[data-night-clock]`）を出す。星座を増減したら、`scripts/generate-stars.mjs` の `FIGURES` と `sky.ts` の `FIGURE_NAMES` の並びをそろえる。
+- **水平線**: Hero の海 → 雲を抜けた先の高い水平線 → フッターの上端（画面に出ているフッターの割合）へつながる。**海は2種類あり、わざと見え方を変えている**（最後の海を見せ場にするため、最初の海に同じ描き方を使わない）。Hero と 404 の海は、版画のような点描（`layers.ts` の `sea`。うねって途切れる波の筋と、縁の崩れた月の道）。**カメラの被写体深度**を持ち、ピントの外れた波は溶けて、強いきらめきは縁のある光の玉になる（`blurAt()` / `gDisc`。ピントは `scene.ts` の `FOCUS`。開いた直後に手前から帆船へ送り、ポインタを海に置くとそこへ合わせ直す）。雲を抜けたあと（v > 5）の海は、波を立体として追って空・月・街・灯を映す面（`dawn.ts` の `ocean`。夜の間は見えない細かい波を省いて軽くし、月の光の道には瞬く光の粒 `facets()` を重ねる）。
+- **夜明けの空**（`dawn.ts` の `dawnSky`）: 太陽の光が空気・もや・オゾンで散る様子を足し合わせるので、薄明の藍から茜、朝の金までの色は太陽の高さだけで決まる。色を直接指定する所はなく、明るさは `EXPOSURE` で合わせる。雲海と同じ半分の解像度で先に描き（`render()` の `first`。雲海とはどちらか一方だけ）、海も同じ絵から映る空の色を拾う。
+- **東京の街**（`dawn.ts` の `city`）: 東京湾の沖（横浜の沖合）から見た方角どおり、街は北北東、日の出は東北東にある。粒や画像ではなく式で描き、同じ式で水面に映す。
+- **日の出**（`[data-sunrise]` のあるページだけ）: 最後まで読むと、水平線から太陽が昇る。空が明るくなると `<html data-dawn>` が付き、左の余白の時刻を明るい色に切り替える。日の出の間は、流れ星と花火を止める。**水平線のすぐ上には文字を置かない**（明るさの変わる空の上では、濃い文字も淡い文字も読みにくい）。住所はフッターの下の段に置き、フッターのナビは太陽の光の道をよけて2段に組む。
+- **遊べる仕掛け**（`play.ts`。一覧はファイルの冒頭。動きを減らす設定では無効）: 空のクリックで星が押される / 海のクリックで波紋 / 長押しで星を集めて花火 / ドラッグで星屑の線 / ダブルクリックで流星群 / すばやく5回で9秒間の花火 / 見出しのクリック（`motion.ts` が `ember:reignite` を出す）とタブに戻ったときに流れ星。文字の上（`TEXTY`）では、ドラッグを文字選択に譲る。知らせは `Base.astro` の `[data-stage-toast]`（`role="status"`）に出す。
+- **海の出来事**（`seaside.ts`。海が見えている間だけ、4〜10 秒おき・同時に3つまで。動きを減らす設定では起きない）: 豪華客船 / 魚 / イルカ / クジラ / ヨット / 天灯 / カモメ・熱気球・岩に座る麦わら帽子の女の子（この3つは夜明け）。絵は `PICTURES`、重みと条件は `MAKERS`、朝の逆光での明るさは `MORNING`。
+- **マスコット**（`mascots.ts`。マウスのときだけ・横長の画面だけ・動きを減らす設定では出ない）: `[data-mascot]`（言語とフレームワークの名前）に触れると、粒が飛んで `MASCOT_AT` で形に組み上がる。形は Canvas 2D で描き起こしたシルエット（`MASCOT_SPRITES`。公式の画像は使わない）。Go の Gopher は CC BY 4.0（Renee French）なので、Tech の章の下にクレジットを出している。表示名 → 形の名前は `src/lib/mascot-keys.ts`。
+- **文字を読みやすくする合成**（`post.ts` の `readable()`）: 本文の列（横長の画面では左寄り、縦長では全幅）の裏を暗くし、Hero と Contact 以外の章では輝度を 0.07 以下に抑える。`--smoke` の文字が、どんな景色の上でも 4.5:1 を保つ値なので、上げるときは文字色とあわせて見直す。`[data-interlude]` が見えている帯では抑えない。Tech は右を空けて月と雲を見せる。
+- **調整用の URL**: `?stage=webgl2` / `?sea`（出来事が 1.5〜3 秒おき）/ `?sea=fish`（それだけ起きる。`<html data-sea-event>` に名前が出る）/ `?sea=none` / `?mascot=go`（組み上がったまま残る）。
+- **負荷の設計**
+  - 描画解像度は CSS ピクセル等倍が基本。高精細の画面の WebGPU では、読み込み後に GPU の描画時間を測り、余裕があるときだけ PC 1.5 倍・スマホ 2 倍で描く（`FINE`。重くなれば戻す）。ブルーム・雲・夜明けの空は、常に等倍の半分以下で描く。
+  - フレーム時間の移動平均で `QUALITY` の段階（解像度・粒の割合）を上げ下げする。下げても速くならないとき（省電力モードなど）は元の画質に戻す。描く間隔は毎秒 60〜90 枚に収め、放置しても落とさない。
+  - `earth.webp` とマスコットの形は、近づいてから用意する。section の位置はリサイズ時と `ResizeObserver` でだけ測り、スクロール中はレイアウトを読まない。
+  - `prefers-reduced-motion` では時間を止め、変化があったときだけ1枚描く。
+  - **キャンバスは毎フレーム描き変わるので、その上に `backdrop-filter` を置かない**（置いた範囲が毎フレームぼかし直しになる）。半透明の塗りで代用する。同じ理由で、演出のアニメーションは `opacity` / `transform`（と色）だけで作り、`filter: blur` や `text-shadow` は動かさない。
+
+**404 ページ**（`src/pages/404.astro`・`src/lib/stage/abyss.ts`）: ここだけは、ゴシックホラーの悪夢。霧に沈んだ聖堂の街に石の「4 ◯ 4」が立ち、黒い影がひとり立つ小舟がいる（`seaside.ts` の `skiff`。影は `public/stage/rider.webp` で、/karu の主人公の立ち姿を `design/yoru/art/rider.py` で焼いたもの。まわりの気配は `layers.ts` の `aura`）。画面のどこかを押すかキー入力をすると、窓の灯が消え、赤い月が昇って石の輪にはまり、内側から朽ちて穴になる。穴の奥には門がどこまでも続く（section の `data-moonless`。`scene.ts` が `<html data-moon="below">` → `"up"` を付ける。進み方は `abyss.ts` の `RISE` / `ROTS` / `HOLLOW` / `COMES`）。**正体を見せないのが決まり**で、目玉や触手のような分かりやすい怪物は出さない。奥に立つものは、ポインタを穴に重ねると消え、見ていない間に近づく。穴を押すと灯りが消えてさらに近づき、最後は穴からいなくなって岸に立つ。霧の向こうの細い塔は歩く（`strider()`）。空・星・流れ星・花火・海の出来事は出さず、`abyss` の層と点描の海（色は `S.top` の4つめ）・小舟・影の気配だけを描く。街と数字の形は `drawRuins()` が Canvas 2D で描き、このページでは使わない地球の画像の枠で渡す。層はこのページでだけ作る（`layers.ts` の `plan()`）。穴が開ききると `<html data-hole="open">` が付き、**画面ごとゲームの題になる**。小舟が手前へ寄り、ページの文字は消えて、`NEW GAME`（`[data-enter]`。/karu の記録があれば `CONTINUE`）だけが残る。文字を足さない。ヘッダーは、画面の上へポインタを寄せるかキーで選ぶと戻る。動きを減らす設定では、ページの文字を残したまま同じ釦を出す。パソコンの広い画面で WebGPU が使えるときは、押すと小舟が穴へ入り（`stage:sail`）、穴へ落ちる演出（`src/lib/plunge.ts`）のあと `/karu` へ移る。着いた側では釦をもう押させず、初めてなら冒頭の話 → 題、続きなら題を見せてから、着地（`src/lib/karu/fall.ts`）で始まる。それ以外では、下の「海図の外」が始まる。動きを減らす設定では、はじめから穴が開いていて動かない。ステージが使えない環境では、文字の「404」（`.lost__code`）を出す。押す前の案内は「画面には、触れないでください。見つかってしまいます。」だけで、押したあとに知らせは出さない。血や傷は描かない。トップ以外のページでは Header / Footer のナビが `/#about` のようにトップへ戻るリンクになる。
+
+## 海図の外（`src/lib/depths/`）
+
+404 の穴の奥に入ると始まる、一人称の短編ホラー（全五章・結末 3 つ）。**設計・物語・謎解きの答えは `design/depths.md`**。`404.astro` が、ボタンを押されたときにだけ動的 import する（それまでは何も取りに行かない）。背面のステージとは別に、専用の WebGL2 の描画を `<dialog class="depths">` の中に持つ。開いている間は `stage:rest`（`CustomEvent<boolean>`）で、うしろのステージを止める。外部の素材・ライブラリは読み込まず、形・模様・音はすべてコードで作る。
+
+| ファイル | 役割 |
+|---|---|
+| `index.ts` | 入口。題・メニュー・操作（キーボード・マウス・タッチ）・毎フレームの進行・保存（`localStorage` の `umi-no-soto`） |
+| `story.ts` | 文章のすべて（記録・壁の字・台詞・結末・画面の文言） |
+| `levels.ts` | 場所の地図（文字で描いた升目）と、置いてあるもの |
+| `game.ts` | 進み方のすべて（移動・当たり判定・影の動き・謎解き）。描画も音も知らないので、Node だけで動く |
+| `build.ts` / `props.ts` / `mesh.ts` / `writing.ts` | 建物・小物・人の形・壁の字を組み立てる |
+| `render.ts` / `shaders.ts` / `materials.ts` | 描画（灯の影・霧・濡れた床の映り込み・滲み）。場所ごとの色と霧は `MOODS` |
+| `figures.ts` | 彫った形（石像・灯を持つ左手・浜の子ども）の読み込み |
+| `audio.ts` | Web Audio で作る音 |
+
+- **地図・謎解き・影の動きを変えたら `pnpm check:depths`**。升目の食い違い、行けない場所、3 つの結末までの通し、すべての燭台からの再開、「追われない」設定を調べる。
+- **彫った形**は `design/depths/figures.mjs` に、塊の足し引きで書く。`pnpm gen:figures` が [Sculta](https://github.com/wrong-nebula/sculta)（GPL-3.0）の WebAssembly 版で1枚の皮にし、くぼみの暗さまで焼いて `public/depths/figures.bin` に出す。Sculta は依存に入れず、サイトにも載せない（作り直すときだけ、プロジェクトの外へ取ってきて `SCULTA` で場所を渡す）。`figures.bin` は直接編集しない。
+- 文章を変えたら `pnpm subset:fonts --check`。文章の漢字は、使う書体（本文 400・明朝 700）の `-more` にだけ入れる（`subset-fonts.py` の `STORY`）。
+- **怖さの決まり**: 血・傷・急な大きい音は使わない。影の顔は見せない。言葉は、記録か、その場で見えたことだけを書く。
+- 開いている間のキーは `window` の捕捉フェーズで受ける（選択肢が消えると、焦点が `<dialog>` の外へ出るため）。Esc は自分で処理する（`<dialog>` の `cancel` に任せると、続けて押したときに画面ごと閉じる）。
+- 調整用の URL: `/404?depths=town`（その場所から始める。`gate` / `hall` / `town` / `church` / `deep` / `shore`）。`?depths` を付けると `window.depths` から中身を触れる。
+
+## 名を刈る夜（`/karu`・仮題）
+
+会社サイトとは独立した、眺めて育てるゲーム（version 0.2。パソコン専用・`noindex`・サイトマップから除外）。3D 版（`/yoru`）は削除済み。**決まり・ファイルの役割は `design/yoru/README.md`**。
+
+- 2D の大群を薙ぎ払う、最後まで進む版。中身は `src/lib/karu/`。描画は生の WebGPU（`gpu.wgsl`）で、three.js は使わない。
+- 進み方（`sim.ts`）は描画も音も知らない。数字や言葉（`data.ts`）を変えたら `pnpm check:karu`。総プレイ時間の目標は置かず、時間から数字を逆算しない。
+- 画面を開いている間は、触らなくても進める。別タブと Esc では止める。待ちと時刻は `clock.ts` の `after()` / `now()` を使う。
+- 言葉や場面を見せている間は、敵を主人公に寄せない（`wards.ts`）。
+- `data.ts` には物語の先が全部書いてある。公開の場所（コミットメッセージ・PR・説明書）に中身を書かない。
+- 文言を変えたら `python3 scripts/subset-yoru-fonts.py --check`。
+
+## DOM の挙動
+
+- **`src/lib/env.ts`** — 共有の部品（`reducedMotion()` / `canHover()` / `clamp01()` / `onScrollFrame()`）。**スクロール連動の処理は `onScrollFrame()` に登録する**（scroll/resize を1つのリスナーと rAF にまとめ、1フレーム1回に間引く）。
+- **`src/lib/motion.ts`** — `.ignite`（一字ずつ火がつく見出し。`src/components/Ignite.astro` が文字を分割し、読み上げ用の全文を `.sr-only` で別に出す）の点火、`[data-glow]`（ポインタに追従する火影）、`[data-flow]`（工程リストの導火線。スクロール量を `--p` に書き込み、火が届いた工程に `.is-reached`）、ヘッダーの自動表示/非表示（`data-scrolled` / `data-hidden`）。
 - **`src/lib/ui-chrome.ts`** — `[data-reveal]` の出現（フェードアップ）/ カスタムカーソルとマグネットボタン / スクロール進捗と nav の現在地 / 経過年数（`[data-years-since]`）の再計算 / カウントアップ / メールのコピー。**必要な `data-*` 属性はこのファイル先頭のコメントに一覧がある**。要素が無い機能は黙ってスキップする。
-
 - **`src/lib/sparks.ts`** — DOM の小さな火の粉（Web Animations API で transform / opacity だけ。動きを減らす設定では出さない）。見出し・ボタンにマウスを乗せるとポインタの位置から立ちのぼる（マウスのときだけ）/ メールのコピーに成功するとボタンから弾ける（`ember:copied`）/ カウントアップが終わると数字から散る（`ember:counted`。どちらも `ui-chrome.ts` が出す）/ FAQ の質問を開くと印から舞う（`toggle` を捕捉フェーズで受ける）。
 - **小さな仕掛け（CSS）**: 文字を選択すると火の色になる（global.css の `::selection`）/ ヘッダーのロゴにマウスを乗せ続けると、印の上に小さな炎が灯る（`Brand.astro` の `.brand__mark::after`）。
 - **`src/lib/console-ember.ts`** — 開発者ツールのコンソールに出す炎の ASCII アートと挨拶。
 
-**404 ページ**（`src/pages/404.astro`）: Hero と同じ組み方（global.css の `.hero`）で、月の出ていない海に船の灯だけがある。画面のどこかを押すかキー入力をすると、水平線から赤い月が昇り、高くなるほど白くなる（section の `data-moonless`。`scene.ts` が `<html data-moon="below">` → `"up"` を付け、`poseAt()` の `rise` で位置を決める。昇りきるまでは `MOONRISE`）。動きを減らす設定では最初から月が出ていて、ステージが使えない環境では案内を出さない。トップ以外のページでは Header / Footer のナビが `/#about` のようにトップへ戻るリンクになる。
-
-Hero の演出は「火の核の点火（0〜2.6秒）」「見出しの点火（0.5秒から一字ずつ）」「ヘッダー（0.9秒）」「リード・ボタン・数字（1.5秒）」が重なる前提で調整している。
+Hero の演出は「見出しの点火（0.5秒から一字ずつ）」「ヘッダー（0.9秒）」と、景色の現れ方が重なる前提で調整している。
 
 ## 編集ガイド
 
@@ -113,14 +162,21 @@ Hero の演出は「火の核の点火（0〜2.6秒）」「見出しの点火�
 | 料金・体制の補足カード | `src/pages/index.astro` の `processNotes` 配列（`body` は `set:html` で描画するため簡単な HTML 可。ただし埋め込んだタグには Astro のスコープ属性が付かないので、`.process-note p strong` のようなスコープ CSS は効かない） |
 | 対応技術スタック（Tech） | `src/pages/index.astro` の `techStack` 配列 |
 | よくある質問（FAQ） | `src/pages/index.astro` の `faqs` 配列（FAQPage 構造化データも同配列から生成） |
-| 会社情報（社名・メール・代表者・設立・所在地） | **`src/data/site.ts` の `company`**（会社概要の表・Contact の住所・フッター・JSON-LD がすべてここから生成される） |
+| 会社情報（社名・メール・代表者・設立・所在地） | **`src/data/site.ts` の `company`**（会社概要の表・フッター・JSON-LD がすべてここから生成される） |
 | 会社概要の行構成 | `src/pages/index.astro` の `overview` 配列（値は `src/data/site.ts` から取る） |
 | 構造化データ（JSON-LD） | `src/pages/index.astro` の `jsonLd`（`Base.astro` が `<head>` に出力） |
 | title / meta description | `src/pages/index.astro` の `<Base>` 呼び出し（`Base.astro` が先頭に社名を付けて「Promethix LLC | …」にする） |
 | OGP / ロゴ / アイコン画像 | `design/icon.svg`（アイコンの元。満月を背にした帆船で、マストと帆が社名の「P」になっている）/ `design/logo.html` / `design/og.html`（OGP に重ねる文字）を編集し、`pnpm build` のあとに `pnpm gen:images`。OGP はビルド済みのトップページを Chrome で開いて、背面のステージごと撮る（スクロール位置は `scripts/generate-images.mjs` の `OG_SCROLL`）。`public/` の画像は直接編集しない |
-| 背面の火の核（形・配置・空の色・粒の数） | `src/lib/stage/`（形は `webgpu.ts` と `webgl2.ts` の `shape()` を両方。地球と街は `geo.ts`、地球の点の表は `pnpm gen:earth`。配置は `scene.ts` の `LAYOUT_WIDE` / `LAYOUT_TALL`、空は `SKY`、粒の数は各レンダラーの `COUNT`）。セクションと形の対応は各 section の `data-ember`（番号は `src/lib/ember-shapes.ts`） |
+| 背面の景色（構図・タイミング） | `src/lib/stage/journey.ts` の折れ線（`WIDE` / `TALL` / `COMMON_TRACKS`）。夜の空の色は `scene.ts` の `SKY`、夜明けは `DAWNING` / `SUN_EL` / `EXPOSURE`、粒の数は `layers.ts` の `COUNT`、章との対応は各 section の `data-journey` |
+| 星空・旅の時刻 | `src/lib/stage/sky.ts`（時刻と向きの折れ線・星座の名前）と `scripts/generate-stars.mjs`（星座線） |
+| 海の上の絵・出来事 | `src/lib/stage/seaside.ts` の `PICTURES`（絵）と `MAKERS`（出来事） |
+| 最初の海（Hero・404） | `src/lib/stage/layers.ts` の `sea`（ピントは `scene.ts` の `FOCUS`） |
+| 404 の景色 | `src/lib/stage/abyss.ts`（小舟は `seaside.ts` の `skiff`、影の気配は `layers.ts` の `AURA`、題の文字は `404.astro`） |
+| 「海図の外」の文章・地図・難しさ | `src/lib/depths/story.ts` / `levels.ts` / `game.ts`（設計は `design/depths.md`） |
+| 東京の街・夜明けの空・最後の海 | `src/lib/stage/dawn.ts` |
+| 景色のあいだのひとこと | `src/pages/index.astro` の `.interlude__line` |
 | 技術タグのマスコット | `src/lib/mascot-keys.ts`（タグの表示名 → 形の名前）と `src/lib/stage/mascots.ts` の `MASCOT_SPRITES`（形） |
-| フォント | `public/fonts.css`（実体は `public/fonts/`）。手順は `design/reference/README.md` |
+| フォント | `scripts/subset-fonts.py`（書体と太さは `FAMILIES`）。`src/styles/fonts.css` と `public/fonts/` は作られたものなので、直接編集しない |
 | チームでの活動年数 | **`src/data/site.ts` の `milestones`**（起点の年月だけを持つ。`longestCareerSince`（メンバー最長のエンジニア歴）は現在は非表示で、値だけ残している。表示する「◯年」は SSR で `yearsSince()` が初期値を出し、ブラウザ側で `ui-chrome.ts` の `initElapsedYears()` が `[data-years-since]` を「今日」で計算し直すため、年が明けても再ビルド不要。`public/llms.txt` だけは静的なので「2017年から」のように起点年で書いてある） |
 | グローバルナビ | **`src/data/site.ts` の `siteNav` 配列**（Header / Footer が共有） |
 | フッターのレイアウト・コピーライト表記 | `src/components/Footer.astro`（社名・メールの値自体は `src/data/site.ts`） |

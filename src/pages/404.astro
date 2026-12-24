@@ -1,30 +1,79 @@
 ---
 import Base from '@/layouts/Base.astro';
 import Ignite from '@/components/Ignite.astro';
-import { SHAPES } from '@/lib/ember-shapes';
 
-// 月の出ていない海に、船の灯だけがある。画面のどこかを押す（かキー入力）と、水平線から月が昇る
-// （data-moonless。src/lib/stage/scene.ts が <html data-moon="below" → "up"> を付ける）。
-// 組み方は Hero と同じ（global.css の .hero）。動きを減らす設定と、ステージが使えない環境では、仕掛けの案内を出さない
+// 海図にない海。霧に沈んだ聖堂の街と、黒い影の立つ小舟がある。画面のどこかを押す（かキー入力）と、街のうしろから
+// 赤い月が昇り、石の「4 ◯ 4」の輪にはまって、穴になる（data-moonless。src/lib/stage/abyss.ts。scene.ts が <html data-moon="below" → "up"> を付ける）。
+// 穴が開ききると（<html data-hole="open">）、ページの文字が消えて、画面ごとゲームの題になる。残るのは NEW GAME だけ
+// （前に遊んだ記録があれば CONTINUE）。ヘッダーは、画面の上へ寄せるかキーで選ぶと戻る。
+// 組み方は Hero と同じ（global.css の .hero）。動きを減らす設定と、ステージが使えない環境では、案内のひとことを出さない
 ---
 
 <Base title="ページが見つかりません" description="お探しのページは見つかりませんでした。" noindex>
-  <section class="hero" data-ember={SHAPES.dust} data-voyage data-moonless>
+  <section class="hero" data-moonless>
+    <!-- 番号は背面の景色の中に石で建つ。ここは、読み上げ用と、ステージが使えないときの代わり -->
+    <p class="lost__code">404</p>
     <h1 class="hero__title">
       <span class="hero__line"><Ignite text="この海は、" now delay={500} /></span>
       <span class="hero__line"><Ignite text="海図にありません。" start={5} now delay={500} /></span>
     </h1>
     <div class="hero__pitch">
       <p>お探しのページは見つかりませんでした。<br />移動したか、削除された可能性があります。</p>
-      <p class="lost__hint">画面のどこかを押すと、月が昇ります。</p>
+      <p class="lost__hint">画面には、触れないでください。<br />見つかってしまいます。</p>
       <div class="hero__actions">
         <a href="/" class="btn btn--solid" data-magnetic>トップへ戻る</a>
       </div>
     </div>
+    <!-- パソコンでは夜のゲーム（/karu）へ落ち（src/lib/plunge.ts）、それ以外は「海図の外」（src/lib/depths/）へ入る -->
+    <button type="button" class="lost__enter" data-enter><span lang="en">NEW GAME</span></button>
   </section>
 </Base>
 
+<script>
+  import { canFall, played, plunge, warm } from '@/lib/plunge';
+  // 奥の物語は大きいので、入ると決めた人にだけ読み込む
+  const enter = document.querySelector<HTMLButtonElement>('[data-enter]');
+  const open = (from?: string) =>
+    import('@/lib/depths/index')
+      .then(({ openDepths }) => openDepths(from as Parameters<typeof openDepths>[0]))
+      .catch(() => enter?.setAttribute('hidden', ''));
+  enter?.addEventListener('click', () => (canFall() ? plunge() : void open()));
+  const label = enter?.querySelector('span');
+  if (label && canFall() && played()) label.textContent = 'CONTINUE';
+  // 穴が開いたら、題の画面にする。落ちた先で使うものは、先に取っておく
+  const root = document.documentElement;
+  const title = () => {
+    if (canFall()) warm();
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    scrollTo({ top: 0 });
+    // 文字が出そろってから、Enter でも始められるようにする
+    setTimeout(() => { if (document.activeElement === document.body) enter?.focus({ preventScroll: true }); }, 5200);
+  };
+  const seen = new MutationObserver(() => { if (root.dataset.hole === 'open') { seen.disconnect(); title(); } });
+  seen.observe(root, { attributes: true, attributeFilter: ['data-hole'] });
+  // 調整用: ?depths=town のように場所を付けると、そこから始まる
+  const from = new URLSearchParams(location.search).get('depths');
+  if (from !== null) void open(from || undefined);
+</script>
+
 <style>
+  /* 番号が主役なので、見出しは Hero より小さく組む */
+  .hero__title { font-size: min(5.1vh, 4.6vw); top: calc(var(--header-h) + 7vh); }
+  .lost__code {
+    position: absolute;
+    left: 47%;
+    top: 34vh;
+    transform: translateX(-50%);
+    font-family: var(--font-display);
+    font-size: min(34vh, 30vw);
+    line-height: 1;
+    color: var(--smoke-dim);
+    animation: code 1.6s ease 3.5s both;
+  }
+  @keyframes code { from { opacity: 0; } }
+  :global(html.has-ember) .lost__code { opacity: 0; animation: none; }
+  .hero__pitch p { text-shadow: 0 0 10px rgba(4, 1, 2, 0.9), 0 0 3px rgba(4, 1, 2, 0.7); }
+  :global(.stage-toast) { background: rgba(10, 2, 3, 0.94); border-color: rgba(190, 60, 44, 0.4); }
   .lost__hint {
     display: none;
     color: var(--gold);
@@ -32,4 +81,64 @@ import { SHAPES } from '@/lib/ember-shapes';
   }
   :global(html[data-moon]) .lost__hint { display: block; }
   :global(html[data-moon='up']) .lost__hint { opacity: 0; }
+  /* 石の輪の真下（輪は、横長の画面では左から 47% の所に建つ） */
+  .lost__enter {
+    position: absolute;
+    left: calc(50% - 3vw);
+    bottom: 7.5vh;
+    padding: 14px 26px;
+    transform: translateX(-50%);
+    border: 0;
+    background: none;
+    color: var(--ash);
+    font: 700 clamp(25px, 4.1vh, 44px) / 1.2 var(--font-display);
+    letter-spacing: 0.34em;
+    text-indent: 0.34em;
+    white-space: nowrap;
+    text-shadow: 0 0 26px rgba(4, 1, 2, 0.95), 0 0 5px rgba(4, 1, 2, 0.8);
+    cursor: pointer;
+    visibility: hidden;
+    opacity: 0;
+    transition: opacity 2.8s ease 2.4s, visibility 0s 2.4s;
+  }
+  /* 待っている間は、息をするように明るさが変わる。触れると、火が灯る */
+  .lost__enter span { display: inline-block; transition: color 0.5s ease, transform 0.7s var(--ease-out); animation: breathe 5.2s ease-in-out 5.2s infinite; }
+  .lost__enter::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    bottom: 6px;
+    width: 72%;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--ember) 30% 70%, transparent);
+    transform: translateX(-50%) scaleX(0);
+    opacity: 0;
+    transition: transform 0.8s var(--ease-out), opacity 0.5s ease;
+  }
+  .lost__enter:is(:hover, :focus-visible) span { color: var(--gold); transform: scale(1.035); animation-play-state: paused; }
+  .lost__enter:is(:hover, :focus-visible)::after { transform: translateX(-50%) scaleX(1); opacity: 1; }
+  .lost__enter:focus-visible { outline: none; }
+  @keyframes breathe { 50% { opacity: 0.42; } }
+  :global(html[data-hole='open']) .lost__enter { visibility: visible; opacity: 1; }
+
+  /* 題の画面。NEW GAME のほかは、景色だけにする */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(html[data-hole='open']) { overflow: hidden; }
+    .hero__title, .hero__pitch { transition: opacity 2.2s ease, visibility 0s 2.2s; }
+    :global(html[data-hole='open']) :is(.hero__title, .hero__pitch) { opacity: 0; visibility: hidden; }
+    :global(html[data-hole='open']) .hero__pitch { animation: none; }
+    :global(html[data-hole='open'] .site-header) { opacity: 0; transition: opacity 0.8s ease; }
+    :global(html[data-hole='open'] .site-header:is(:hover, :focus-within)) { opacity: 1; }
+    /* 触れる画面には「寄せる」が無いので、うっすら残す */
+    @media (hover: none) { :global(html[data-hole='open'] .site-header) { opacity: 0.5; } }
+    :global(html[data-hole='open'] .site-footer) { visibility: hidden; }
+  }
+  @media (prefers-reduced-motion: reduce) { .lost__enter span { animation: none; } }
+  /* スマホでは、知らせが「トップへ戻る」に重ならないよう、文の上に出す */
+  @media (max-width: 760px) {
+    :global(.stage-toast) { bottom: 212px; }
+    .hero__title { font-size: min(3.7vh, 8vw); top: calc(var(--header-h) + 1.5vh); }
+    .lost__code { left: 50%; top: 46vh; }
+    .lost__enter { left: 50%; bottom: 9vh; }
+  }
 </style>

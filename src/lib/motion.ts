@@ -46,7 +46,7 @@ function initIgnite(cleanup: Cleanup[]): void {
   later.forEach((el) => obs.observe(el));
   cleanup.push(() => obs.disconnect());
 
-  // Hero の見出しをクリックすると、もう一度一字ずつ点火する（背面の火の核にも ember:reignite で知らせる）
+  // Hero の見出しをクリックすると、もう一度一字ずつ点火する（背面のステージにも ember:reignite で知らせ、流れ星が流れる）
   const hero = document.querySelector<HTMLElement>('.hero__title');
   if (hero) {
     const relight = () => {

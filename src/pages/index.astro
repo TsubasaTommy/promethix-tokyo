@@ -1,7 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
 import Ignite from '@/components/Ignite.astro';
-import { SHAPES } from '@/lib/ember-shapes';
 import { MASCOT_OF } from '@/lib/mascot-keys';
 import { addressLine, company, companyFullName, milestones, yearsSince } from '@/data/site';
 
@@ -257,10 +256,10 @@ const jsonLd = {
 >
 
   <!-- ページ全体がひと続きの旅（src/lib/stage/journey.ts）。月夜の海から月へ昇り、地球へ戻り、雲海を抜けて、最後の海へ降りる。
-       data-journey … 旅の位置（0〜7）。data-interlude … 文字を置かず、景色だけを見せる区間
-       data-ember={SHAPES.dust} … 火の核を出さない章。最後の Contact だけがフィナーレと日の出 -->
+       data-journey … 旅の位置（0〜7）。data-interlude … 景色を見せる区間（置くのは、前半の2か所の縦書きのひとことだけ）
+       data-voyage … 旅のあるページの印（左の余白に、旅の時刻を出す） -->
   <!-- ── Hero ── -->
-  <section id="hero" data-journey="0" class="hero" data-ember={SHAPES.dust} data-voyage>
+  <section id="hero" data-journey="0" class="hero" data-voyage>
     <h1 class="hero__title">
       <span class="hero__line"><Ignite text="自社開発で磨かれた" now delay={500} /></span>
       <span class="hero__line"><Ignite text="技術力をあなたへ。" start={9} now delay={500} /></span>
@@ -275,7 +274,7 @@ const jsonLd = {
   </section>
 
   <!-- ── About ── -->
-  <section id="about" data-journey="1" class="sec" aria-labelledby="about-title" data-ember={SHAPES.dust}>
+  <section id="about" data-journey="1" class="sec" aria-labelledby="about-title">
     <div class="container">
       <h2 id="about-title" class="about__title">プロダクトを<br />動かすチームが、<br /><span>システムをつくる。</span></h2>
       <p class="about__lead">
@@ -302,10 +301,10 @@ const jsonLd = {
   </section>
 
   <!-- 月をかすめて飛び、地球が昇る（文字のない区間。背面の景色だけを見せる） -->
-  <div class="interlude" data-interlude="moon" aria-hidden="true"></div>
+  <div class="interlude" data-interlude="moon"><p class="interlude__line"><Ignite text="まず遠くから、全体を見る。" /></p></div>
 
   <!-- ── Services ── 1つずつ右へずらし、寄せる波のように並べる -->
-  <section id="services" data-journey="2" class="sec" aria-labelledby="services-title" data-ember={SHAPES.dust}>
+  <section id="services" data-journey="2" class="sec" aria-labelledby="services-title">
     <div class="container">
       <h2 id="services-title" class="sec__title">提供するサービス</h2>
       <div class="services">
@@ -324,7 +323,7 @@ const jsonLd = {
   </section>
 
   <!-- ── Works ── 代表の2件を大きく、残りは分類ごとの一覧にする -->
-  <section id="works" data-journey="3" class="sec" aria-labelledby="works-title" data-ember={SHAPES.dust}>
+  <section id="works" data-journey="3" class="sec" aria-labelledby="works-title">
     <div class="container">
       <div class="sec__head">
         <h2 id="works-title" class="sec__title">開発実績</h2>
@@ -334,7 +333,7 @@ const jsonLd = {
       <div class="features">
         {featured.map((item) => (
           <article class="feature">
-            <h3 set:html={item.name.replace(/(向け|支援|マッチング)|(?=（)/g, '$1<wbr>')} />
+            <h3 set:html={item.name.replace(/(向け|支援|マッチング)/g, '$1<wbr>').replace(/（.+）$/, '<small>$&</small>')} />
             <p class="feature__desc">{item.desc}</p>
             <p class="feature__tech">{item.tech.join('、')}</p>
           </article>
@@ -362,10 +361,10 @@ const jsonLd = {
   </section>
 
   <!-- 夜の地球へ降り、大気圏へ突入する -->
-  <div class="interlude" data-interlude="entry" aria-hidden="true"></div>
+  <div class="interlude" data-interlude="entry"><p class="interlude__line"><Ignite text="それから、現場まで降りていく。" /></p></div>
 
   <!-- ── Tech ── 右の空いた海の上に、触れた技術のマスコットが組み上がる（src/lib/stage/mascots.ts） -->
-  <section id="tech" data-journey="4" class="sec" aria-labelledby="tech-title" data-ember={SHAPES.dust}>
+  <section id="tech" data-journey="4" class="sec" aria-labelledby="tech-title">
     <div class="container">
       <h2 id="tech-title" class="sec__title">対応技術スタック</h2>
       <div class="stack">
@@ -386,7 +385,7 @@ const jsonLd = {
   </section>
 
   <!-- ── Process ── -->
-  <section id="process" data-journey="5" class="sec" aria-labelledby="process-title" data-ember={SHAPES.dust}>
+  <section id="process" data-journey="5" class="sec" aria-labelledby="process-title">
     <div class="container">
       <div class="sec__head">
         <h2 id="process-title" class="sec__title">進め方とご依頼</h2>
@@ -416,10 +415,10 @@ const jsonLd = {
   </section>
 
   <!-- 雲海を抜けると、はるか下に海と船の灯が見える -->
-  <div class="interlude" data-interlude="clouds" aria-hidden="true"></div>
+  <div class="interlude" data-interlude="clouds"></div>
 
   <!-- ── FAQ ── -->
-  <section id="faq" data-journey="6" class="sec" aria-labelledby="faq-title" data-ember={SHAPES.dust}>
+  <section id="faq" data-journey="6" class="sec" aria-labelledby="faq-title">
     <div class="container split">
       <h2 id="faq-title" class="sec__title">よくあるご質問</h2>
       <div class="faq">
@@ -434,7 +433,7 @@ const jsonLd = {
   </section>
 
   <!-- ── Company ── -->
-  <section id="company" data-journey="6.4" class="sec" aria-labelledby="company-title" data-ember={SHAPES.dust}>
+  <section id="company" data-journey="6.4" class="sec" aria-labelledby="company-title">
     <div class="container split">
       <h2 id="company-title" class="sec__title">会社概要</h2>
       <dl class="rows rows--plain">
@@ -445,13 +444,17 @@ const jsonLd = {
           </div>
         ))}
       </dl>
+      <!-- 背面のステージの夜空の由来（src/lib/stage/sky.ts） -->
+      <p class="company__sky">
+        背景の星空は、設立した{company.founded.label}の満月の夜に、東京から見えた空です。星の位置は、実際の観測データにもとづいています。<span class="company__hint">星にカーソルを合わせると、星座の名前が出ます。</span>
+      </p>
     </div>
   </section>
 
-  <!-- ── Contact ── 火の核は炎になって立ちのぼる。
-       data-sunrise … ページの最後まで読むと、背面の空に日の出が来る（src/lib/stage/scene.ts）
-       data-torch-target … 火の核から受け取った火を運んでくると、このボタンに灯る（src/lib/stage/gimmicks.ts） -->
-  <section id="contact" data-journey="7" class="section contact" aria-labelledby="contact-title" data-ember={SHAPES.flame} data-sunrise>
+  <div class="interlude" data-interlude="landfall"></div>
+
+  <!-- ── Contact ── data-sunrise … ページの最後まで読むと、背面の空に日の出が来る（src/lib/stage/scene.ts） -->
+  <section id="contact" data-journey="7" class="section contact" aria-labelledby="contact-title" data-sunrise>
     <div class="container">
       <h2 id="contact-title" class="contact__title">
         <span class="contact__line"><Ignite text="一緒に、" /></span>
@@ -463,16 +466,14 @@ const jsonLd = {
       </p>
 
       <div class="contact__actions" data-reveal="1" data-reveal-delay="200">
-        <button class="copy" type="button" data-copy={company.email} data-magnetic data-torch-target>
+        <button class="copy" type="button" data-copy={company.email} data-magnetic>
           <span class="copy__mail">{company.email}</span>
           <span class="copy__badge" data-copy-badge data-state="idle" role="status" aria-live="polite">コピーする</span>
         </button>
         <!-- コピーボタンは JS と navigator.clipboard に依存する（非セキュアなオリジンや
              一部の WebView では使えない）ため、常に機能する mailto も併置する -->
-        <a href={`mailto:${company.email}`} class="btn btn--ghost" data-magnetic data-torch-target>メールを送る</a>
+        <a href={`mailto:${company.email}`} class="btn btn--ghost" data-magnetic>メールを送る</a>
       </div>
-
-      <address class="contact__address" data-reveal="1" data-reveal-delay="260">{addressLine}</address>
     </div>
   </section>
 
@@ -534,8 +535,11 @@ const jsonLd = {
 
   /* ── Works ── */
   .features { margin-top: clamp(64px, 11vh, 120px); display: grid; gap: clamp(64px, 10vh, 104px); }
-  .feature { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 14px 48px; align-items: start; }
+  /* 題が何行になっても、説明と技術名のあいだは広げない（余りは2行目が受け持つ） */
+  .feature { display: grid; grid-template: auto 1fr / minmax(0, 7fr) minmax(0, 5fr); gap: 14px 48px; align-items: start; }
   .feature h3 { grid-row: span 2; font-size: clamp(1.75rem, 3.9vw, 3.4rem); line-height: 1.42; word-break: keep-all; }
+  /* 括弧書きは題の下に小さく添える（全角の括弧の余白ぶん、左へ寄せて頭をそろえる） */
+  .feature h3 :global(small) { display: block; margin-left: -0.5em; font-size: 0.5em; line-height: 1.9; color: var(--smoke); }
   .feature__desc { padding-top: 0.7em; line-height: 2; }
   .feature__tech, .work__tech { font-size: 0.88rem; line-height: 1.9; color: var(--smoke-dim); }
   .work { margin-top: clamp(80px, 13vh, 130px); display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 24px 48px; }
@@ -543,7 +547,7 @@ const jsonLd = {
   .work__head h3 { font-size: 1.35rem; line-height: 1.6; scroll-margin-top: 120px; }
   .work__head p { margin-top: 10px; max-width: 20em; font-size: 0.92rem; line-height: 1.95; color: var(--smoke); }
   .work__list { list-style: none; margin: 0; padding: 0; }
-  .work__list li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 32px; padding: 22px 0; border-top: var(--rule); }
+  .work__list li { display: grid; grid-template: auto 1fr / minmax(0, 1fr) minmax(0, 1fr); gap: 4px 32px; padding: 22px 0; border-top: var(--rule); }
   .work__list li:last-child { border-bottom: var(--rule); }
   .work__list h4 { grid-row: span 2; font-size: 1.12rem; line-height: 1.7; }
   .work__list p { line-height: 1.9; font-size: 0.94rem; }
@@ -590,6 +594,9 @@ const jsonLd = {
   .rows--plain > div { grid-template-columns: 8em minmax(0, 1fr); }
   .rows--plain dt { font-family: var(--font-body); font-size: 0.94rem; color: var(--smoke); }
   .rows--plain dd { color: var(--ash); }
+  .company__sky { grid-column: -2 / -1; margin: 0; max-width: 38em; font-size: 0.86rem; line-height: 2; color: var(--smoke); }
+  .company__hint { display: none; }
+  @media (hover: hover) and (pointer: fine) { .company__hint { display: inline; } }
   @media (max-width: 760px) { .rows > div { grid-template-columns: minmax(0, 1fr); } }
 
   /* ── FAQ ── 開閉は <details>。対応ブラウザでは高さをなめらかに補間する */
@@ -662,7 +669,7 @@ const jsonLd = {
     padding: clamp(40px, 7vh, 96px) 0;
   }
   /* 見出しは幅だけでなく「フッターを除いた画面の高さ」でも縮める（3行 × 行送り 1.16 ≒ 3.6 文字分。
-     --contact-rest は見出し以外（ラベル・リード・ボタン・住所・余白）の高さの目安） */
+     --contact-rest は見出し以外（リード・ボタン・余白）の高さの目安） */
   .contact {
     --contact-rest: 380px;
   }
@@ -675,14 +682,18 @@ const jsonLd = {
   }
   .contact__line { display: block; }
 
-  .contact__lead { color: var(--ash); opacity: 0.86; margin-bottom: clamp(20px, 4vh, 40px); }
+  /* 読み進める途中で、明るい水平線の上を通る。文字のまわりだけを夜の色で暗くする */
+  .contact__lead {
+    color: var(--ash);
+    margin-bottom: clamp(20px, 4vh, 40px);
+    text-shadow: 0 0 2px rgba(24, 14, 48, 0.95), 0 0 5px rgba(24, 14, 48, 0.95), 0 0 10px rgba(24, 14, 48, 0.9), 0 0 20px rgba(24, 14, 48, 0.8);
+  }
 
   .contact__actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 14px;
-    margin-bottom: clamp(20px, 4vh, 40px);
   }
 
   .copy {
@@ -733,21 +744,5 @@ const jsonLd = {
     .copy__badge { border-left: 0; padding-left: 0; }
   }
 
-  .contact__address {
-    font-style: normal;
-    font-size: 0.84rem;
-    /* 最後まで読むと背面が夜明けの茜色になるので、淡い文字色にせず、夜色の影で縁取って読めるようにする */
-    color: var(--smoke);
-    text-shadow: 0 0 10px rgba(11, 16, 48, 0.75), 0 0 2px rgba(11, 16, 48, 0.6);
-    transition: color 1.2s var(--ease-out);
-    border-top: var(--rule);
-    padding-top: 24px;
-    max-width: 640px;
-  }
-  /* 夜明けの空（<html data-dawn>。src/lib/stage/scene.ts）では、地平線の光の上なので濃い色の文字にする */
-  :global(html[data-dawn]) .contact__address {
-    color: #2a1428;
-    text-shadow: 0 0 12px rgba(255, 214, 170, 0.55);
-  }
 </style>
 

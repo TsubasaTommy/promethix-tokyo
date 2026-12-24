@@ -1,127 +1,89 @@
 /**
- * ページ全体の背面に固定するステージ「火の核」の共通部分（描画 API に依存しない）。
+ * ページ全体の背面に固定するステージ（夜の航海）の駆動部。描画 API に依存しない。
  *
- * 描画は2系統ある。どちらも依存ライブラリなし:
- *   - webgpu.ts … WebGPU。3D 格子の流体（fluid.ts）と約24万粒をコンピュートシェーダーで毎フレーム解き、
- *                 形を保つ粒が熱源になって、流体に乗って立ちのぼる炎で「燃える形」を描く
- *   - webgl2.ts … WebGPU が使えないブラウザ向け。状態を持たない頂点シェーダーで形を描く（約2万粒）
- * initStage() が WebGPU → WebGL2 の順に試し、どちらも無理なら null を返す（CSS の背景だけになる）。
- * 確認用に URL へ ?stage=webgl2 を付けると WebGL2 版を強制できる。
+ * 描画は webgpu.ts、使えなければ webgl2.ts（どちらも依存ライブラリなしで、同じシェーダーから同じ絵を描く）。
+ * どちらも無理なら null を返し、CSS の背景だけになる。URL に ?stage=webgl2 を付けると WebGL2 版を強制できる。
  *
- * このファイルが持つもの:
- *   - スクロール位置 → 形の番号（section の data-ember。番号は ember-shapes.ts）
- *   - 形ごとの画面上の配置（LAYOUT_WIDE / LAYOUT_TALL）と空の色（SKY）
- *   - ポインタ・クリック・点火・フレーム間隔・描画品質の自動調整
- *   - カメラとモデル行列
- *   - 遊べる仕掛けの入力（gimmicks.ts。WebGPU 版のみ）と、環境から来る値:
- *     スクロールの速さ → 風 / ページの最後 → 日の出 / Works → 星座線
- *   - 404 ページの「月の出ていない海」（[data-moonless] があると、クリックするまで月が昇らない）
- * 描画側は FrameState を受け取って1枚描くだけにしてある。
+ * 毎フレーム、ここで次を求めて frame.ts の配列に書き、描くものの一覧と一緒に渡す:
+ *   - スクロール位置 → 旅の位置（journey.ts）→ 月・地球・雲・水平線・帆船の配置と、空の色
+ *   - 旅の位置 → 夜の時刻とカメラの向き → 本物の星の見え方（sky.ts）
+ *   - ポインタ・クリック → 波紋・花火・星屑の線（play.ts）、海の出来事（seaside.ts）、技術のマスコット（mascots.ts）
+ *   - 雲を抜けたあと → 夜明けの空・東京の街・波の立つ海（dawn.ts）。ページの最後まで読む → 日の出（[data-sunrise]）
+ *   - 404 ページの悪夢（[data-moonless]。空・月・星の代わりに abyss.ts を描く）
  *
  * 負荷の設計:
- *   - 描画解像度は CSS ピクセル等倍が上限（ぼけた光なので見た目は変わらず、塗る画素が DPR² 倍になるだけ）
- *   - フレーム時間の移動平均を見て QUALITY の段階（解像度・粒の割合）を自動で上げ下げする
- *   - 60fps 上限（放置しても落とさない）
- *   - section の位置はリサイズ時と ResizeObserver でだけ測り、スクロール中はレイアウトを読まない
+ *   - どの層も状態を持たないので、見えない層は描かなければ費用がかからない
+ *   - 高精細の画面では、GPU の空きを測ってから、余裕があるときだけ細かく描く（FINE）
+ *   - フレーム時間の移動平均を見て QUALITY の段階（解像度・粒の割合）を上げ下げする。下げても速くならないとき
+ *     （省電力モードなど、ブラウザ側で枚数が抑えられているとき）は元の画質に戻す
+ *   - 描く間隔は画面の更新間隔に合わせ、毎秒 60〜90 枚に収める。放置しても落とさない
+ *   - 要素の位置はリサイズ時と ResizeObserver でだけ測り、スクロール中はレイアウトを読まない
  *   - prefers-reduced-motion では時間を止め、ループも回さず、変化があったときだけ1枚描く
  */
 
-import { SHAPES } from '@/lib/ember-shapes';
-import { loadEarth } from './earth';
 import { canHover, clamp01, reducedMotion } from '@/lib/env';
-import { EV_STRIDE, USER_SLOTS } from './events';
-import { createPose, journeyAt, journeyKeys, poseAt, type JourneyKey, type JourneyPose } from './journey';
-import { createGimmicks, type Gimmicks, type GimmickContext } from './gimmicks';
+import { createAbyss, drawRuins } from './abyss';
+import { createFrame, J, linear, put, S, SUN, type Draw, type StageRenderer } from './frame';
+import { at, createPose, journeyAt, journeyKeys, loadGlobe, poseAt, type JourneyKey, type Track } from './journey';
+import { COUNT, seaCells, seaPer, type LayerName } from './layers';
+import { createMascots } from './mascots';
+import { createPlay, seaDepth } from './play';
+import { BEACON_LAMP, createSeaside } from './seaside';
+import { createSky, loadStars, nightClock, SUN_AZ, type StarTable } from './sky';
+import { createPoints } from './sprites';
 
-/** リンク・ボタンなど、押しても火の仕掛けを始めない要素 */
+/** リンク・ボタンなど、押しても仕掛けを始めない要素 */
 const INTERACTIVE = 'a,button,summary,input,textarea,select,label';
 
-export const LAST_SHAPE = Object.keys(SHAPES).length - 1;
-
-/** Hero の水平線の高さ（画面の下端からの割合）。横長・縦長 */
-const VOYAGE = { hero: 0.27, heroTall: 0.36 };
-/** 404 ページで月が昇りきるまでのミリ秒 */
-const MOONRISE = 6500;
-/** 形ごとの配置。[x, y, scale, opacity]。横長画面用と縦長画面用を持つ */
-const LAYOUT_WIDE: [number, number, number, number][] = [
-  [2.7, 0.4, 0.92, 1.0],
-  [2.7, 0.0, 0.9, 0.8],
-  [3.15, -0.1, 0.76, 0.8],
-  [3.1, 0.1, 0.72, 0.8],
-  [3.4, 0.0, 0.78, 0.62],
-  [3.15, -0.1, 0.72, 0.8],
-  // 夜の海の章（形 6）では核を出さない。海・月・船だけを見せる
-  [0.0, 0.0, 1.0, 0.0],
-  // フィナーレ（Contact）は形の座標をワールド座標そのままに使う（中心・倍率 1）
-  [0.0, 0.0, 1.0, 1.0],
-];
-/** 形ごとの、本文の列の上で光を抑える度合い（合成の readable()）。Hero とフィナーレは見出しが大きいので抑えない */
-const BODY_MASK = [0, 1, 1, 1, 1, 1, 1, 0];
-/** 縦長画面のフィナーレは形が見出しの真後ろに来るので、日の出までは抑える */
-const FINALE_MASK_TALL = 0.75;
-/** 形ごとの「回してよい度合い」（1 回す / 0 止める）。3 地球・5 街・7 フィナーレは止める */
-const SPIN = [1, 1, 1, 0, 1, 0, 1, 0];
-const LAYOUT_TALL: [number, number, number, number][] = [
-  // Hero は見出しより上の空いた場所に置く（index.astro のモバイル Hero で上部を空けてある）
-  [0.0, 1.85, 0.62, 0.9],
-  [0.0, 0.4, 0.62, 0.38],
-  [0.0, 0.3, 0.5, 0.36],
-  [0.0, 0.2, 0.6, 0.26],
-  [0.0, 0.2, 0.62, 0.36],
-  [0.6, 0.0, 0.55, 0.24],
-  [0.0, 0.0, 0.8, 0.0],
-  [0.0, 0.0, 1.0, 1.0],
-];
-
-/** sRGB の16進色をリニアの [r, g, b] にする（描画はリニアで行い、最後に sRGB へ戻す） */
+/** Hero の水平線の高さ（最初の1画面の下端からの割合）。横長・縦長 */
+const HERO_SEA = [0.27, 0.36];
 /**
- * 日の出の太陽の位置（画面の割合。x は左端から、y は地平線（フッターの上端）から測る）。
- * 空の式 sunrise()（webgpu.ts / webgl2.ts）と、太陽のまわりの火の粉（gimmicks.ts）が共有する。
- * 昇りきると y = SUN.below の下から SUN.climb だけ上がる
+ * 最初の海のピント（海の奥行き。水平線 0〜手前 1）。帆船に合わせておき、ページを開いた直後は手前の波から帆船へ送る。
+ * ポインタを海の上に置くと、そこへ合わせ直す（帆船がぼける）
  */
-export const SUN = { x: 0.56, below: 0.06, climb: 0.13 };
+const FOCUS = { boat: 0.26, start: 0.95, wait: 0.9 };
+/** 灯台の方位（度。横長・縦長）と、見える度合い。雲を抜けた先の左手にあり、東へ向きを変えると左へ去る */
+const BEACON_AZ = [-49, -21];
+const BEACON: Track = [[5.62, 0], [5.76, 1], [6.5, 1], [6.7, 0]];
+/** 灯台の光が1回りする秒数（光条は2本なので、この半分ごとに光る） */
+const BEACON_TURN = 15;
+
+/** 技術のマスコットが組み上がる位置（画面の割合） */
+const MASCOT_AT: [number, number] = [0.84, 0.52];
 
 /**
  * 帆船の横位置（画面の割合。旅の位置 v から決まる）。Hero の沖で見送り、雲を抜けると右のはるか下に灯が見え、
  * 最後の章で左から戻って朝日の前に着く
  */
-const BOAT_WIDE: [number, number][] = [[0, 0.3], [1, 0.42], [1.01, 0.8], [6, 0.8], [6.8, 1.1], [6.801, -0.1], [7, SUN.x - 0.035]];
-const BOAT_TALL: [number, number][] = [[0, 0.2], [1, 0.4], [1.01, 0.76], [6, 0.76], [6.8, 1.2], [6.801, -0.2], [7, 0.5]];
-function boatAt(p: number, wide: boolean): number {
-  const path = wide ? BOAT_WIDE : BOAT_TALL;
-  let i = 0;
-  while (i < path.length - 2 && p > path[i + 1][0]) i++;
-  const [p0, x0] = path[i];
-  const [p1, x1] = path[i + 1];
-  return lerp(x0, x1, clamp01((p - p0) / (p1 - p0)));
-}
+const BOAT_WIDE: [number, number][] = [[0, 0.3], [1, 0.42], [1.01, 0.8], [6, 0.8], [6.4, 0.76], [6.74, 0.67], [7, SUN.x - 0.07]];
+const BOAT_TALL: [number, number][] = [[0, 0.2], [1, 0.4], [1.01, 0.76], [6, 0.76], [6.74, 0.66], [7, 0.4]];
 
-export function linear(hex: string): [number, number, number] {
-  const n = parseInt(hex.slice(1), 16);
-  const f = (c: number) => {
-    const v = c / 255;
-    return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-  };
-  return [f((n >> 16) & 255), f((n >> 8) & 255), f(n & 255)];
-}
+/** 夜明け: 空に重ねる度合い、太陽の高さ（度。日の出の前まで）、太陽の高さに応じた露出（自然対数） */
+const DAWNING: Track = [[6.42, 0], [6.6, 1]];
+const SUN_EL: Track = [[6.4, -14], [6.6, -9.5], [6.8, -6.5], [7, -3.4]];
+const EXPOSURE: Track = [[-14, 9.4], [-9.5, 8.0], [-6.5, 6.4], [-3.4, 5.1], [-1, 3.6], [1, 2.25], [2.7, 1.62]];
+/** 流れ星がひとりでに流れなくなる度合い（空が明るむ） */
+const NIGHT_ENDS: Track = [[6.6, 0], [6.8, 1]];
+/** 東京の街: 方位（度。横長の画面）と、近づくにつれた大きさ */
+const CITY_AZ = 22;
+const CITY_SCALE: Track = [[6.2, 0], [6.4, 0.45], [6.8, 1.35], [7, 1.05]];
+/** 街の明かり。船が近づくにつれて灯ってゆく */
+const CITY_LIGHT: Track = [[6.4, 0.3], [6.58, 0.45], [6.76, 1]];
 
-/** スクロール位置（0〜1）に対応する空の色。上端・下端・地平の火 */
+/** スクロール位置（0〜1）に対応する空の色。上端・下端・地平の光 */
 const SKY = (
   [
     [0.0, '#040a18', '#13283f', '#20384c'],
     [0.5, '#050b1c', '#0f2138', '#182d42'],
     [0.82, '#060d22', '#12253f', '#1c2c44'],
     [0.93, '#070e24', '#14253f', '#20304a'],
-    [1.0, '#120d34', '#2c143c', '#6a2a26'],
+    [1.0, '#070e24', '#14253f', '#20304a'],
   ] as const
-).map(([at, top, bottom, glow]) => ({ at, top: linear(top), bottom: linear(bottom), glow: linear(glow) }));
-
-/** 火の色（芯から外へ: 白金 → 火 → 焦げた橙） */
-export const FIRE = { cold: linear('#c2410c'), warm: linear('#ff8a3d'), hot: linear('#ffe2a8') };
+).map(([at, ...colors]) => ({ at, colors: colors.map(linear) }));
 
 /**
  * 描画品質の段階。フレーム時間を測って自動で上げ下げする。
- * scale … CSS ピクセルに対する描画解像度 / count … 描く粒の割合（シードはランダムなので先頭から n 個で偏らない）
+ * scale … CSS ピクセルに対する描画解像度 / count … 描く粒の割合（乱数の並びなので、先頭から n 個で偏らない）
  */
 const QUALITY = [
   { scale: 1.0, count: 1.0 },
@@ -130,228 +92,80 @@ const QUALITY = [
   { scale: 0.5, count: 0.45 },
 ];
 
-/** 描画側が1枚描くのに使う値。行列は列優先の Float32Array(16) */
-export interface FrameState {
-  time: number;
-  dt: number;
-  /** 形の番号（小数は補間中） */
-  state: number;
-  /** 点火の進み具合 0〜1 */
-  ignite: number;
-  /** クリックの火の粉。1 から減衰する値（WebGL2 用） */
-  burst: number;
-  /** クリックしたフレームだけ 1 になる値（WebGPU のシミュレーションに与える衝撃） */
-  impulse: number;
-  pointer: [number, number];
-  pointerOn: number;
-  viewProj: Float32Array;
-  model: Float32Array;
-  opacity: number;
-  skyTop: [number, number, number];
-  skyBottom: [number, number, number];
-  skyGlow: [number, number, number];
-  glowAt: [number, number];
-  scroll: number;
-  /** 動きを減らす設定。形を補間せずに切り替える */
-  snap: boolean;
-  /** 仕掛けの熱源（gimmicks.ts が書く。書式は events.ts、EV_STRIDE float × USER_SLOTS） */
-  events: Float32Array;
-  /** スクロールの速さから来る縦の風（下へスクロールすると上向き） */
-  wind: number;
-  /** 眠りの深さ 0〜1（しばらく操作がないと熾火になる） */
-  sleep: number;
-  /** 日の出 0〜1（ページの最後まで読むと昇る） */
-  sunrise: number;
-  /** 日の出の地平線の高さ（画面の下端からの割合。最後までスクロールしたときのフッターの上端） */
-  horizon: number;
-  /** Works の星座線を引く進み具合 0〜1 */
-  constellation: number;
-  /** Tech の技術タグに触れているときのマスコットの名前（src/lib/mascot-keys.ts の MascotKey。触れていなければ空文字。WebGPU 版だけが描く） */
-  mascot: string;
-  /** 本文の列の右端（画面の幅の割合）と、その上で光を抑える度合い 0〜1 */
-  bodyMask: [number, number];
-  /** マスコットが組み上がる位置（画面の割合。左下が 0,0） */
-  mascotTo: [number, number];
-  /** 月の明るさ 0〜1（位置は glowAt）。[data-voyage] のあるページだけ */
-  moon: number;
-  /** 航海する帆船の横位置（画面の割合）と大きさ。大きさ 0 なら出さない */
-  boat: [number, number];
-  /** 文字のない区間が画面に出ている帯（画面の割合。下端, 上端）。出ていなければ画面の外 */
-  gap: [number, number];
-  /** 夜空の雲を紫ではなく月夜の淡い青にする度合い 0〜1 */
-  calm: number;
-  /** 海の見える度合い 0〜1 */
-  sea: number;
-  /** 月・地球・雲海の配置（journey.ts） */
-  journey: JourneyPose;
-  /** そのタグの中心（画面の割合。左下が 0,0）。マスコットの粒はここから飛んでくる */
-  mascotFrom: [number, number];
-}
-
-export interface StageRenderer {
-  readonly kind: 'webgpu' | 'webgl2';
-  /** width / height は CSS ピクセル、ratio は CSS ピクセルあたりの描画ピクセル */
-  resize(width: number, height: number, ratio: number): void;
-  /** 月・地球・雲の素材を読み込む（トップページだけ）。読み込むたびに changed を呼ぶ */
-  loadJourney(changed: () => void): void;
-  /** 描く粒の割合（0〜1） */
-  setCount(fraction: number): void;
-  /** 形 3 網の地球の表を渡す（earth.ts の loadEarth() の結果。渡すまでは数式の球で描く） */
-  setEarth(data: Float32Array): void;
-  render(f: FrameState): void;
-  destroy(): void;
-}
+/**
+ * 高精細の画面で細かく描くときの上限。
+ * ratio … CSS ピクセルあたりの描画ピクセル（PC・スマホ幅）/ pixels … 全体の画素数 /
+ * ready … 1枚を描き終えるまでがこのミリ秒より短ければ試す / limit … 試して測り直し、これを超えたら戻す
+ */
+const FINE = { ratio: [1.5, 2], pixels: 3.4e6, ready: 5, limit: 9 };
 
 export interface StageHandle {
   readonly kind: StageRenderer['kind'];
   destroy(): void;
 }
 
-/* ── 行列（列優先） ── */
-export const FOV = (35 * Math.PI) / 180;
-export const CAMERA_Z = 10;
-
-function perspectiveViewProj(aspect: number, out: Float32Array): void {
-  const f = 1 / Math.tan(FOV / 2);
-  const near = 0.1;
-  const far = 100;
-  const nf = 1 / (near - far);
-  // proj * translate(0, 0, -CAMERA_Z)
-  out.fill(0);
-  out[0] = f / aspect;
-  out[5] = f;
-  out[10] = (far + near) * nf;
-  out[11] = -1;
-  out[14] = 2 * far * near * nf + -CAMERA_Z * out[10];
-  out[15] = CAMERA_Z;
-}
-
-/** translate(x, y) * rotX(rx) * rotY(ry) * scale(s) */
-function modelMatrix(x: number, y: number, rx: number, ry: number, s: number, out: Float32Array): void {
-  const cx = Math.cos(rx);
-  const sx = Math.sin(rx);
-  const cy = Math.cos(ry);
-  const sy = Math.sin(ry);
-  // Rx * Ry の各列に scale を掛ける
-  out[0] = cy * s;
-  out[1] = sx * sy * s;
-  out[2] = -cx * sy * s;
-  out[3] = 0;
-  out[4] = 0;
-  out[5] = cx * s;
-  out[6] = sx * s;
-  out[7] = 0;
-  out[8] = sy * s;
-  out[9] = -sx * cy * s;
-  out[10] = cx * cy * s;
-  out[11] = 0;
-  out[12] = x;
-  out[13] = y;
-  out[14] = 0;
-  out[15] = 1;
-}
-
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const damp = (x: number, y: number, k: number, dt: number) => lerp(x, y, 1 - Math.exp(-k * dt));
 const smooth = (t: number) => t * t * (3 - 2 * t);
-
-function skyAt(p: number, f: FrameState): void {
+/** [位置, 値] の折れ線 */
+function along(path: [number, number][], p: number): number {
+  let i = 0;
+  while (i < path.length - 2 && p > path[i + 1][0]) i++;
+  const [p0, x0] = path[i];
+  const [p1, x1] = path[i + 1];
+  return lerp(x0, x1, clamp01((p - p0) / (p1 - p0)));
+}
+/** 空の色を補間し、dark を掛けて out（上端・下端・地平の光）に書く */
+function skyColors(p: number, dark: number, out: [number, number, number][]): void {
   let i = 0;
   while (i < SKY.length - 2 && p > SKY[i + 1].at) i++;
-  const s0 = SKY[i];
-  const s1 = SKY[i + 1];
-  const t = clamp01((p - s0.at) / (s1.at - s0.at));
-  for (let c = 0; c < 3; c++) {
-    f.skyTop[c] = lerp(s0.top[c], s1.top[c], t);
-    f.skyBottom[c] = lerp(s0.bottom[c], s1.bottom[c], t);
-    f.skyGlow[c] = lerp(s0.glow[c], s1.glow[c], t);
-  }
+  const [a, b] = [SKY[i], SKY[i + 1]];
+  const t = clamp01((p - a.at) / (b.at - a.at));
+  out.forEach((c, k) => {
+    for (let n = 0; n < 3; n++) c[n] = lerp(a.colors[k][n], b.colors[k][n], t) * dark;
+  });
 }
 
-/** 文書上の位置（キャッシュ済み）から、いまの形の番号（小数で補間中を表す）を求める */
-function stateAt(focus: number, anchors: { top: number; shape: number }[]): number {
-  if (!anchors.length) return 0;
-  if (focus <= anchors[0].top) return anchors[0].shape;
-  for (let k = 0; k < anchors.length - 1; k++) {
-    if (focus < anchors[k + 1].top) {
-      const p = (focus - anchors[k].top) / Math.max(1, anchors[k + 1].top - anchors[k].top);
-      // 区間の前半は形を保ち、後半で次の形へ移る
-      return lerp(anchors[k].shape, anchors[k + 1].shape, clamp01((p - 0.5) / 0.5));
-    }
-  }
-  return anchors[anchors.length - 1].shape;
-}
-
-async function createRenderer(canvas: HTMLCanvasElement, small: boolean): Promise<StageRenderer | null> {
+async function createRenderer(canvas: HTMLCanvasElement, small: boolean, nightmare: boolean, onLost: () => void): Promise<StageRenderer | null> {
   const force = new URLSearchParams(location.search).get('stage');
   if (force !== 'webgl2' && 'gpu' in navigator) {
     try {
       const { createWebGPU } = await import('./webgpu');
-      const r = await createWebGPU(canvas, small);
+      const r = await createWebGPU(canvas, small, nightmare, onLost);
       if (r) return r;
     } catch (e) {
       console.warn('[stage] WebGPU を使えないため WebGL2 で描きます', e);
     }
   }
   const { createWebGL2 } = await import('./webgl2');
-  return createWebGL2(canvas, small);
+  return createWebGL2(canvas, small, nightmare, onLost);
 }
 
 export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle | null> {
   const still = reducedMotion();
   const small = matchMedia('(max-width: 760px)').matches;
-  const renderer = await createRenderer(canvas, small).catch(() => null);
+  const html = document.documentElement;
+  /** 404 ページ。空と月の代わりに、霧に沈んだ街（abyss.ts）を描く */
+  const nightmare = !!document.querySelector('[data-moonless]');
+
+  // 絵の素材は、描画の準備と並行して取りに行く
+  const moonImage = loadGlobe('moon');
+  const starTable = nightmare ? null : loadStars();
+
+  let lost = () => {};
+  const renderer = await createRenderer(canvas, small, nightmare, () => lost()).catch(() => null);
   if (!renderer) return null;
 
-  const f: FrameState = {
-    time: 0,
-    dt: 0,
-    state: 0,
-    ignite: still ? 1 : 0,
-    burst: 0,
-    impulse: 0,
-    pointer: [99, 99],
-    pointerOn: 0,
-    viewProj: new Float32Array(16),
-    model: new Float32Array(16),
-    opacity: 1,
-    skyTop: [0, 0, 0],
-    skyBottom: [0, 0, 0],
-    skyGlow: [0, 0, 0],
-    glowAt: [0.7, 0.55],
-    scroll: 0,
-    snap: still,
-    events: new Float32Array(USER_SLOTS * EV_STRIDE),
-    wind: 0,
-    sleep: 0,
-    sunrise: 0,
-    horizon: 0.15,
-    constellation: 0,
-    mascot: '',
-    mascotFrom: [0, 0],
-    bodyMask: [1, 0],
-    mascotTo: [0.7, 0.55],
-    moon: 0,
-    boat: [0, 0],
-    gap: [2, 2],
-    sea: 1,
-    calm: 0,
-    journey: createPose(),
+  const frame = createFrame();
+  const pose = createPose();
+  const sky = createSky(frame);
+  const cleanup: (() => void)[] = [];
+  const listen = <K extends keyof WindowEventMap>(name: K, fn: (e: WindowEventMap[K]) => void) => {
+    addEventListener(name, fn, { passive: true });
+    cleanup.push(() => removeEventListener(name, fn));
   };
 
-  // 404 ページ: 月の出ていない海から始め、クリックかキー入力で水平線から月が昇る（<html data-moon> = below → up）
-  const moonless = !!document.querySelector('[data-moonless]') && !still;
-  let waiting = moonless;
-  let moonFrom = 0;
-  if (moonless) document.documentElement.dataset.moon = 'below';
-  const raiseMoon = () => {
-    if (!waiting) return;
-    waiting = false;
-    moonFrom = performance.now();
-    document.documentElement.dataset.moon = 'up';
-  };
-
-  // 画面に短い知らせを出す（Base.astro の [data-stage-toast]。role="status" なので読み上げにも届く）
+  /* 画面に短い知らせを出す（Base.astro の [data-stage-toast]。role="status" なので読み上げにも届く） */
   const toast = document.querySelector<HTMLElement>('[data-stage-toast]');
   let toastTimer = 0;
   const notify = (message: string) => {
@@ -361,402 +175,470 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
     clearTimeout(toastTimer);
     toastTimer = window.setTimeout(() => toast.classList.remove('is-on'), 4200);
   };
-  const gim: Gimmicks | null = renderer.kind === 'webgpu' && !still ? createGimmicks({ notify }) : null;
-  // 日の出は Contact（[data-sunrise]）があるページで、最後まで読んだときだけ
-  // 旅（[data-voyage] = Hero）: 月夜の海から月・地球・雲海を通って、最後の海へ降りる（journey.ts）
-  const voyageEl = document.querySelector('[data-voyage]');
-  const sunriseEl = document.querySelector('[data-sunrise]');
+  cleanup.push(() => clearTimeout(toastTimer));
 
-  /* サイズと品質 */
+  const play = createPlay(frame, notify);
+  const points = createPoints((data) => renderer.setData('points', data));
+  const seaside = createSeaside((image) => renderer.setImage('atlas', image), play.splash, nightmare);
+  const mascots = createMascots(points);
+  cleanup.push(() => play.destroy(), () => seaside.destroy());
+
+  /* ── 404 ページ: 月の出ていない海から始め、押すかキー入力で赤い月を起こす（<html data-moon> = below → up） ── */
+  const abyss = nightmare ? createAbyss(still) : null;
+  if (abyss) renderer.setImage('earth', drawRuins(small));
+  if (abyss?.asleep) html.dataset.moon = 'below';
+  const raiseMoon = () => {
+    abyss?.wake();
+    html.dataset.moon = 'up';
+  };
+
+  /* ── 大きさと品質。canvas は高さ 100lvh なので、スマホのアドレスバーが動いても作り直さない ── */
   let width = 0;
   let height = 0;
   let aspect = 1;
-  let layout = LAYOUT_WIDE;
+  let ratio = 1;
   let level = 0;
+  let fine = false;
+  const fineRatio = () => Math.min(devicePixelRatio || 1, FINE.ratio[small ? 1 : 0], Math.sqrt(FINE.pixels / (width * height)));
   const applyQuality = () => {
-    const q = QUALITY[level];
-    renderer.resize(width, height, Math.min(devicePixelRatio || 1, 1) * q.scale);
-    renderer.setCount(q.count);
+    ratio = fine && level === 0 ? fineRatio() : Math.min(devicePixelRatio || 1, 1) * QUALITY[level].scale;
+    renderer.resize(width, height, ratio);
   };
 
-  /* スクロールと形。各 section の位置はリサイズとレイアウト変化のときだけ測り直す */
-  const anchorEls = Array.from(document.querySelectorAll<HTMLElement>('[data-ember]'));
-  let anchors: { top: number; shape: number }[] = [];
-  let scrollMax = 1;
-  // 旅の道のり（[data-journey] の章）と、文字のない区間（[data-interlude]）
-  const journeyEls = voyageEl ? Array.from(document.querySelectorAll<HTMLElement>('[data-journey]')) : [];
-  const gapEls = voyageEl ? Array.from(document.querySelectorAll<HTMLElement>('[data-interlude]')) : [];
+  /* ── 文書の中の位置。リサイズとレイアウトの変化のときだけ測る ── */
+  const journeyEls = Array.from(document.querySelectorAll<HTMLElement>('[data-journey]'));
+  const gapEls = Array.from(document.querySelectorAll<HTMLElement>('[data-interlude]'));
+  const heroEl = document.querySelector<HTMLElement>('.hero');
+  const footerEl = document.querySelector<HTMLElement>('.site-footer');
+  const sunriseEl = document.querySelector<HTMLElement>('[data-sunrise]');
+  const label = document.querySelector<HTMLElement>('[data-star-name]');
+  /** 星座の名前を重ねたくない文字（空が見える所にあるもの） */
+  const textEls = Array.from(
+    document.querySelectorAll<HTMLElement>(':is(.hero, [data-interlude], [data-sunrise], .site-footer) :is(h1, h2, p, a, button)'),
+  );
+  interface Span { top: number; bottom: number; left: number; right: number }
   let keys: JourneyKey[] = [];
-  let gaps: { top: number; bottom: number }[] = [];
-  // フッターは海。地平線（フッターの上端）の高さは毎フレーム、フッターの位置とスクロール量から求める
-  const footer = document.querySelector<HTMLElement>('.site-footer');
+  let gaps: Span[] = [];
+  let texts: Span[] = [];
+  let pageHeight = 1;
+  let firstView = 1;
   let footerTop = Infinity;
-  // 本文の列はどの章も同じ幅なので、最初の1つだけ測る（縦長の画面では全幅）
-  const bodyEl = document.querySelector<HTMLElement>('.chapter__body');
+  /** 最後の章（日の出のある章）と、その1つ前の章の上端 */
+  let finaleSpan: [number, number] | null = null;
   const measure = () => {
-    anchors = anchorEls
-      .map((el) => ({ top: el.getBoundingClientRect().top + scrollY, shape: Number(el.dataset.ember) }))
-      .filter((a) => Number.isFinite(a.shape));
-    scrollMax = Math.max(1, document.documentElement.scrollHeight - innerHeight);
-    const span = (el: HTMLElement) => {
+    const span = (el: HTMLElement): Span => {
       const r = el.getBoundingClientRect();
-      return { top: r.top + scrollY, bottom: r.bottom + scrollY };
+      return { top: r.top + scrollY, bottom: r.bottom + scrollY, left: r.left, right: r.right };
     };
-    keys = journeyKeys(journeyEls.map((el) => ({ ...span(el), v: Number(el.dataset.journey) })), innerHeight);
+    const spans = journeyEls.map((el) => ({ ...span(el), v: Number(el.dataset.journey) }));
+    keys = journeyKeys(spans, height);
     gaps = gapEls.map(span);
-    f.bodyMask[0] = bodyEl && aspect >= 0.95 ? bodyEl.getBoundingClientRect().right / innerWidth : 1;
-    footerTop = footer ? footer.getBoundingClientRect().top + scrollY : Infinity;
+    texts = label ? textEls.map(span) : [];
+    pageHeight = html.scrollHeight;
+    firstView = Math.min(heroEl?.offsetHeight ?? height, height);
+    footerTop = footerEl ? span(footerEl).top : Infinity;
+    const last = sunriseEl ? journeyEls.indexOf(sunriseEl) : -1;
+    finaleSpan = last > 0 ? [spans[last - 1].top, spans[last].top] : null;
     requestFrame();
   };
   const resize = () => {
-    width = innerWidth;
-    height = innerHeight;
-    aspect = width / height;
-    perspectiveViewProj(aspect, f.viewProj);
-    layout = aspect < 0.95 ? LAYOUT_TALL : LAYOUT_WIDE;
-    applyQuality();
+    const w = canvas.clientWidth || innerWidth;
+    const h = canvas.clientHeight || innerHeight;
+    if (w !== width || h !== height) {
+      [width, height, aspect] = [w, h, w / h];
+      applyQuality();
+    }
     measure();
   };
   // FAQ の開閉やフォントの読み込みで本文の高さが変わったときも測り直す
-  const ro = new ResizeObserver(() => measure());
+  const ro = new ResizeObserver(measure);
+  cleanup.push(() => ro.disconnect());
 
-  /* 入力 */
-  const halfH = Math.tan(FOV / 2) * CAMERA_Z;
-  let lastInput = performance.now();
-  let pointerTarget = 0;
-  const onScroll = () => {
-    lastInput = performance.now();
-    gim?.touch();
+  /* ── 入力 ── */
+  /** ポインタの位置（画面の割合。左下が 0,0）・画面上にあるか・速さ */
+  const pointer = { x: 0.5, y: 0.5, on: 0, goal: 0, speed: 0, at: 0, open: false, moved: 0 };
+  const toInput = (e: PointerEvent) => ({ x: e.clientX / width, y: 1 - e.clientY / height, clientX: e.clientX, clientY: e.clientY, mouse: e.pointerType === 'mouse' });
+  const element = (e: Event) => (e.target instanceof Element ? e.target : null);
+  listen('pointermove', (e) => {
+    const p = toInput(e);
+    pointer.moved += Math.hypot((p.x - pointer.x) * width, (p.y - pointer.y) * height);
+    pointer.x = p.x;
+    pointer.y = p.y;
+    pointer.goal = e.pointerType === 'touch' ? 0.6 : 1;
+    pointer.at = performance.now();
+    pointer.open = p.mouse && !element(e)?.closest(`${INTERACTIVE},p,h1,h2,h3,h4,li,dt,dd`);
+    if (!still) play.move(p);
     requestFrame();
-  };
-  const toWorld = (cx: number, cy: number): [number, number] => [
-    ((cx / width) * 2 - 1) * halfH * aspect,
-    (-(cy / height) * 2 + 1) * halfH,
-  ];
-  // 仕掛けに毎フレーム渡す値（作り直さず中身だけ書き換える）
-  const gimCtx: GimmickContext = { state: 0, center: [0, 0], scale: 1, model: f.model, pointer: f.pointer, pointerOn: 0, toWorld, sun: [0, 0, 0], time: 0 };
-  const input = (e: PointerEvent) => {
-    const [x, y] = toWorld(e.clientX, e.clientY);
-    return { x, y, clientX: e.clientX, clientY: e.clientY, pointerType: e.pointerType };
-  };
-  const onMove = (e: PointerEvent) => {
-    // カメラは z=10 から原点を向いているので、z=0 平面上の点は ndc に比例する
-    const p = input(e);
-    f.pointer[0] = p.x;
-    f.pointer[1] = p.y;
-    pointerTarget = e.pointerType === 'touch' ? 0.6 : 1;
-    lastInput = performance.now();
-    gim?.move(p, e.target instanceof Element ? e.target : null);
-    requestFrame();
-  };
-  const onLeave = () => (pointerTarget = 0);
-  let clicked = false;
-  const spark = () => {
-    f.burst = 1;
-    clicked = true;
-  };
-  const onDown = (e: PointerEvent) => {
+  });
+  listen('pointerdown', (e) => {
     if (e.button !== 0) return;
-    const t = e.target instanceof Element ? e.target : null;
-    const interactive = !!t?.closest(INTERACTIVE);
-    lastInput = performance.now();
-    requestFrame();
-    if (waiting) {
-      if (!interactive) raiseMoon();
+    const target = element(e);
+    const interactive = !!target?.closest(INTERACTIVE);
+    if (abyss) {
+      if (interactive || still) return;
+      const p = toInput(e);
+      if (abyss.asleep) raiseMoon();
+      else if (p.y < frame[S.sea * 4]) play.splash(p.x, p.y, 1.6);
+      else abyss.poke(p.x, p.y);
       return;
     }
-    if (gim) {
-      // 本文の項目（[data-ember-part]）をクリック: 対応する火の部分が弾ける
-      const part = t ? partOf(t) : null;
-      if (part && !interactive) {
-        gim.kindle(part.shape, part.part);
-        return;
-      }
-      // 長押し（溜める・火を受け取る）やドラッグ（描く・投げる）を見分けるため、通常の火の粉は離したときに出す
-      gim.down(input(e), t, interactive);
-      return;
-    }
-    if (!interactive) spark();
+    if (!still) play.down(toInput(e), target, interactive);
+  });
+  listen('pointerup', () => play.up());
+  listen('pointercancel', () => play.cancel());
+  listen('dblclick', (e) => {
+    if (!still && !abyss && !element(e)?.closest(INTERACTIVE)) play.shower(element(e));
+  });
+  // 穴へ落ちる演出（src/lib/plunge.ts）に、いまの穴の場所を CSS ピクセルで教える
+  const tellHole = (e: Event) => {
+    if (abyss?.open) Object.assign((e as CustomEvent).detail, { x: frame[S.abyss * 4] * innerWidth, y: (1 - frame[S.abyss * 4 + 1]) * innerHeight, r: frame[S.abyss * 4 + 2] * innerHeight });
   };
-  const onUp = () => {
-    if (gim?.up() === 'click') spark();
-  };
-  const onCancel = () => gim?.cancel();
-  const onDblClick = (e: MouseEvent) => {
-    const t = e.target instanceof Element ? e.target : null;
-    if (!gim || t?.closest(`${INTERACTIVE},[data-ember-part]`)) return;
-    gim.meteorShower(t);
-  };
+  addEventListener('stage:hole', tellHole);
+  cleanup.push(() => removeEventListener('stage:hole', tellHole));
+  // ゲームを始めた（true）/ 戻ってきた（false）
+  const onSail = (e: Event) => abyss?.sail((e as CustomEvent<boolean>).detail);
+  addEventListener('stage:sail', onSail);
+  cleanup.push(() => removeEventListener('stage:sail', onSail));
+  listen('scroll', () => requestFrame());
+  listen('resize', resize);
+  listen('keydown', (e) => {
+    if (abyss?.asleep && !['Tab', 'Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) raiseMoon();
+  });
+  const onLeave = () => (pointer.goal = 0);
+  document.addEventListener('pointerleave', onLeave);
+  cleanup.push(() => document.removeEventListener('pointerleave', onLeave));
+  // 見出しの点火し直し（motion.ts が知らせる）
+  const onReignite = () => !still && play.greet();
+  document.addEventListener('ember:reignite', onReignite);
+  cleanup.push(() => document.removeEventListener('ember:reignite', onReignite));
 
-  /* 本文の項目と火の部分をつなぐ（[data-ember-part] = 部分の番号。形の番号は親の section の data-ember） */
-  const partOf = (el: Element): { shape: number; part: number } | null => {
-    const host = el.closest<HTMLElement>('[data-ember-part]');
-    const shape = Number(host?.closest<HTMLElement>('[data-ember]')?.dataset.ember);
-    const part = Number(host?.dataset.emberPart);
-    return host && Number.isFinite(shape) && Number.isFinite(part) ? { shape, part } : null;
-  };
-  const partEls = gim ? Array.from(document.querySelectorAll<HTMLElement>('[data-ember-part]')) : [];
-  const partCleanup: (() => void)[] = [];
-  if (gim && partEls.length) {
-    if (canHover()) {
-      // マウス: 触れている項目
-      const enter = (e: Event) => {
-        const p = partOf(e.currentTarget as Element);
-        if (p) gim.focus(p.shape, p.part);
-      };
-      const leave = () => gim.focus(-1, -1);
-      partEls.forEach((el) => {
-        el.addEventListener('pointerenter', enter);
-        el.addEventListener('pointerleave', leave);
-        partCleanup.push(() => {
-          el.removeEventListener('pointerenter', enter);
-          el.removeEventListener('pointerleave', leave);
-        });
-      });
-    } else {
-      // タッチ: 画面の中央の帯にかかっている項目
-      const io = new IntersectionObserver(
-        (entries) => {
-          for (const en of entries) {
-            const p = partOf(en.target);
-            if (!p) continue;
-            if (en.isIntersecting) gim.focus(p.shape, p.part);
-            else if (!entries.some((o) => o !== en && o.isIntersecting)) gim.focus(-1, -1);
-          }
-        },
-        { rootMargin: '-45% 0px -45% 0px' }
-      );
-      partEls.forEach((el) => io.observe(el));
-      partCleanup.push(() => io.disconnect());
-    }
-  }
-  /* Tech の技術タグ（[data-mascot]）に触れると、背面にその技術のマスコットが粒で組み上がる（mascots.ts。マウスのときだけ）。
-     タグの位置は触れたときだけ測る */
-  if (gim && canHover()) {
-    const enter = (e: Event) => {
-      const el = e.currentTarget as HTMLElement;
+  /* Tech の技術名（[data-mascot]）に触れると、右の空に形が組み上がる（マウスのときだけ） */
+  const mascot = { key: '', from: [0, 0] as [number, number] };
+  const mascotEls = !still && canHover() ? Array.from(document.querySelectorAll<HTMLElement>('[data-mascot]')) : [];
+  let mascotsReady = !mascotEls.length;
+  for (const el of mascotEls) {
+    const enter = () => {
       const r = el.getBoundingClientRect();
-      f.mascot = el.dataset.mascot ?? '';
-      mascotAt = f.time;
-      f.mascotFrom[0] = (r.left + r.width / 2) / innerWidth;
-      f.mascotFrom[1] = 1 - (r.top + r.height / 2) / innerHeight;
+      mascot.key = el.dataset.mascot ?? '';
+      mascot.from = [(r.left + r.width / 2) / width, 1 - (r.top + r.height / 2) / height];
     };
-    const leave = (e: Event) => {
-      if (f.mascot === (e.currentTarget as HTMLElement).dataset.mascot) f.mascot = '';
+    const leave = () => {
+      if (mascot.key === el.dataset.mascot) mascot.key = '';
     };
-    document.querySelectorAll<HTMLElement>('[data-mascot]').forEach((el) => {
-      el.addEventListener('pointerenter', enter);
-      el.addEventListener('pointerleave', leave);
-      partCleanup.push(() => {
-        el.removeEventListener('pointerenter', enter);
-        el.removeEventListener('pointerleave', leave);
-      });
+    el.addEventListener('pointerenter', enter);
+    el.addEventListener('pointerleave', leave);
+    cleanup.push(() => {
+      el.removeEventListener('pointerenter', enter);
+      el.removeEventListener('pointerleave', leave);
     });
   }
 
-  // 見出しの点火し直し（motion.ts が知らせる）で、火の核も燃え直す
-  const onReignite = () => gim?.rekindle();
-  document.addEventListener('ember:reignite', onReignite);
-  const onKey = (e: KeyboardEvent) => {
-    lastInput = performance.now();
-    if (waiting && !['Tab', 'Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) raiseMoon();
+  /* ── 素材 ── */
+  let images = 0;
+  let stars: StarTable | null = null;
+  const useGlobe = (name: 'moon' | 'earth', bit: number, image: ImageBitmap | null) => {
+    if (!alive || !image) return;
+    renderer.setImage(name, image);
+    image.close();
+    images |= bit;
+    requestFrame();
+  };
+  let earthAsked = false;
+  const askEarth = () => {
+    if (earthAsked) return;
+    earthAsked = true;
+    void loadGlobe('earth').then((image) => useGlobe('earth', 2, image));
   };
 
+  /* ── 星座の名前（Base.astro の [data-star-name]）。指した星座の線が灯り、名前が添えられる ── */
+  const pick = { index: -1, level: 0, w: 0, h: 0, move: '' };
+  /** 名前をポインタの右下・左下・右上・左上の順に試し、画面に収まって本文の文字に重ならない所へ置く */
+  const placeName = (el: HTMLElement): boolean => {
+    const { w, h } = pick;
+    const [x, y] = [pointer.x * width, (1 - pointer.y) * height];
+    for (const [l, t] of [[x + 26, y + 16], [x - 26 - w, y + 16], [x + 26, y - 16 - h], [x - 26 - w, y - 16 - h]]) {
+      // 左端は時刻、上端はヘッダーのぶんを空ける
+      if (l < 64 || l + w > width - 12 || t < 76 || t + h > height - 12) continue;
+      const top = t + scrollY;
+      if (texts.some((s) => l < s.right + 8 && l + w > s.left - 8 && top < s.bottom + 6 && top + h > s.top - 6)) continue;
+      const move = `translate(${l.toFixed(1)}px, ${t.toFixed(1)}px)`;
+      if (move !== pick.move) el.style.transform = pick.move = move;
+      return true;
+    }
+    return false;
+  };
+  const pickFigure = (dt: number, canSee: boolean, horizon: number) => {
+    const hit = stars && canSee ? sky.figureAt(stars, pointer.x, pointer.y, horizon) : null;
+    const same = hit?.index === pick.index;
+    pick.level = damp(pick.level, hit && same ? 1 : 0, same ? 5 : 9, dt);
+    if (hit && !same && pick.level < 0.06) {
+      pick.index = hit.index;
+      if (label) {
+        label.textContent = hit.name;
+        [pick.w, pick.h] = [label.offsetWidth, label.offsetHeight];
+      }
+    }
+    label?.classList.toggle('is-on', !!hit && same && pick.level > 0.1 && placeName(label));
+    put(frame, S.pick, pick.index, pick.level, canSee ? 1 : 0, 0);
+  };
 
-  /* 1枚ぶんの値を進めて描く */
-  let igniteFrom = performance.now();
+  /* ── 旅の時刻（Base.astro の [data-night-clock]。旅のあるページだけ） ── */
+  const clock = document.querySelector('[data-voyage]') && document.querySelector<HTMLElement>('[data-night-clock]');
+  let shown = '';
+  const showClock = () => {
+    if (!clock) return;
+    // 突入の炎の間は、通信が途切れたように消える
+    clock.classList.toggle('is-on', frame[J.fx * 4] < 0.3);
+    const now = nightClock(travel, sunrise);
+    if (now !== shown) clock.textContent = shown = now;
+  };
+
+  /* ── 1枚ぶんの値を進めて描く ── */
+  let time = 0;
+  let travel = 0;
   let scrollSmooth = 0;
-  // 形の y 軸まわりの回転（状態を持つ。回さない形へ移るあいだは、近いほうの1周の切れ目へ少しずつ戻す）
-  let spinY = 0;
-  let mascotDim = 0;
   let leave = 0;
-  let travel = journeyAt(scrollY + innerHeight * 0.5, keys);
-  const parallax: [number, number] = [0, 0];
-  let mascotAt = 0;
-  let spinScroll = 0;
-  let lastScrollY = scrollY;
+  let finale = 0;
+  let sunrise = 0;
+  let focus = still ? FOCUS.boat : FOCUS.start;
+  let wind = 0;
   let scrollVel = 0;
-  const draw = (now: number, dt: number) => {
-    const target = stateAt(scrollY + innerHeight * 0.55, anchors);
-    const scrollP = clamp01(scrollY / scrollMax);
+  let lastScrollY = scrollY;
+  const parallax: [number, number] = [0, 0];
+  const colors: [number, number, number][] = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  const draws: Draw[] = [];
 
-    // ページの最後まで読んだら日の出
-    const atEnd = !!sunriseEl && scrollY >= scrollMax - 8 && target > LAST_SHAPE - 0.3;
+  const draw = (now: number, dt: number) => {
+    const y = scrollY;
+    const wide = aspect >= 0.95;
+    const scrollMax = Math.max(1, pageHeight - innerHeight);
+    const scrollP = clamp01(y / scrollMax);
+    const goal = journeyAt(y + height * 0.5, keys);
+    // 最後の章へ移る度合い（1つ前の章の後半から始まる）
+    const [from, to] = finaleSpan ?? [0, 0];
+    const finaleGoal = finaleSpan ? clamp01(((y + height * 0.55 - from) / Math.max(1, to - from) - 0.5) / 0.5) : 0;
+    const atEnd = !!sunriseEl && y >= scrollMax - 8 && finaleGoal > 0.7;
     if (still) {
-      f.state = Math.round(target);
+      travel = goal;
       scrollSmooth = scrollP;
-      f.sunrise = atEnd ? 1 : 0;
+      leave = clamp01(y / (height * 0.9));
+      finale = finaleGoal;
+      sunrise = atEnd ? 1 : 0;
     } else {
-      f.time += dt;
-      // 点火は実時間で進める（フレームが落ちる端末でも 2.6 秒で燃え広がりきるように）
-      f.ignite = Math.min(1, (now - igniteFrom) / 2600);
-      f.state = damp(f.state, target, 3.2, dt);
+      time += dt;
+      travel = damp(travel, goal, 3.4, dt);
       scrollSmooth = damp(scrollSmooth, scrollP, 4, dt);
-      if (now - lastInput > 2400) pointerTarget = 0;
-      f.pointerOn = damp(f.pointerOn, pointerTarget, 5, dt);
-      f.burst *= Math.exp(-dt * 2.6);
+      leave = damp(leave, clamp01(y / (height * 0.9)), 6, dt);
+      finale = damp(finale, finaleGoal, 3.2, dt);
+      sunrise = damp(sunrise, atEnd ? 1 : 0, atEnd ? 0.7 : 2.5, dt);
       if (dt > 0) {
         // スクロールの速さ（画面の高さ / 秒）を風にする
-        const v = (scrollY - lastScrollY) / Math.max(1, innerHeight) / dt;
-        scrollVel = damp(scrollVel, Math.max(-6, Math.min(6, v)), 6, dt);
-        f.wind = Math.max(-5, Math.min(5, scrollVel * 1.8));
+        scrollVel = damp(scrollVel, Math.max(-6, Math.min(6, (y - lastScrollY) / height / dt)), 6, dt);
+        wind = Math.max(-5, Math.min(5, scrollVel * 1.8));
+        pointer.speed = damp(pointer.speed, Math.min(1, pointer.moved / dt / 1500), 10, dt);
+        pointer.moved = 0;
       }
-      lastScrollY = scrollY;
-      f.sunrise = damp(f.sunrise, atEnd ? 1 : 0, atEnd ? 0.7 : 2.5, dt);
-      // Works（網の地球）で形が落ち着いたら、弧の先の星を順に灯す
-      const onWorks = Math.abs(f.state - SHAPES.earth) < 0.15;
-      f.constellation = onWorks ? Math.min(1, f.constellation + dt / 2.2) : Math.max(0, f.constellation - dt * 1.5);
+      lastScrollY = y;
+      if (now - pointer.at > 2400) pointer.goal = 0;
+      pointer.on = damp(pointer.on, pointer.goal, 5, dt);
+      parallax[0] = damp(parallax[0], pointer.on * (pointer.x * 2 - 1), 2.5, dt);
+      parallax[1] = damp(parallax[1], pointer.on * (pointer.y * 2 - 1), 2.5, dt);
     }
-    // 空が明るくなったら <html data-dawn>（地平線のすぐ上の小さな文字を濃い色に切り替える。index.astro の .contact__address）
-    const dawn = f.sunrise > 0.45;
-    const html = document.documentElement;
+    // 空が明るくなったら <html data-dawn>（左の余白の時刻を明るい色に切り替える）
+    const dawn = sunrise > 0.45;
     if (dawn !== ('dawn' in html.dataset)) html.toggleAttribute('data-dawn', dawn);
-    f.dt = dt;
-    f.impulse = clicked ? 1 : 0;
-    clicked = false;
 
-    // 形の配置を補間
-    const k0 = Math.floor(Math.min(f.state, LAST_SHAPE));
-    const k1 = Math.min(k0 + 1, LAST_SHAPE);
-    const tt = smooth(f.state - k0);
-    const L0 = layout[k0];
-    const L1 = layout[k1];
-    // 投げた核のずれ（gimmicks.ts）を足す
-    const gx = lerp(L0[0], L1[0], tt) + (gim?.coreOffset[0] ?? 0);
-    const gy = lerp(L0[1], L1[1], tt) + (gim?.coreOffset[1] ?? 0);
-    // 回してよい形だけ回す。地球（形の中で自転する。geo.ts の spinAngle）・街（大通りを奥から手前へ保つ）・フィナーレ
-    // （夜空に散らばった形が画面の上を巡らないように）では、回転を近いほうの向きへほどいて止める
-    // 角度だけから戻す向きを決めると、半周を越えた瞬間に戻す先が切り替わって跳ねるので、回転は状態として持つ
-    const free = lerp(SPIN[k0], SPIN[k1], tt);
-    if (still) spinY = 0;
-    else {
-      spinY += (0.07 * dt + 2.2 * (scrollSmooth - spinScroll)) * free;
-      const TAU = Math.PI * 2;
-      spinY -= Math.floor(spinY / TAU) * TAU;
-      if (free < 1) {
-        const goal = spinY > Math.PI ? TAU : 0;
-        spinY += (goal - spinY) * (1 - free) * Math.min(1, dt * 3);
+    const fin = clamp01(finale * 1.6);
+
+    /* 配置: Hero の海は下へ沈み、雲を抜けると高い水平線から降りてきて、最後はフッターの海へつながる */
+    const footerH = Math.min(0.6, Math.max(0, 1 - (footerTop - y) / height));
+    const heroSea = 1 - ((1 - HERO_SEA[wide ? 0 : 1]) * firstView) / height;
+    const place = (horizon: number) => {
+      poseAt(travel, pose, frame, { aspect, time, wind, px: parallax[0], py: parallax[1], horizon, height: height * ratio, ready: images });
+      return Math.max(footerH, heroSea * pose.leaveSea, pose.arriveH);
+    };
+    const horizon = place(footerH);
+    place(horizon);
+    const sea = Math.max(pose.sea, fin);
+    const under = travel > 5.56;
+    const lightX = under ? 0.72 : pose.moon[0];
+    const lightY = under ? 1.2 : pose.moon[1];
+    const out = smooth(leave);
+    // 幅の狭い PC では Hero の本文が船の高さまで来るので、出発位置を本文の右へずらす
+    const boatX = along(wide ? BOAT_WIDE : BOAT_TALL, travel) + (wide && width <= 1100 ? 0.085 * (1 - out) : 0);
+    const boatScale = sea * horizon > 0.005 ? pose.boatScale * (wide ? 1 : 0.62) : 0;
+
+    /* 文字の裏の抑え。Tech は右が空いているので、左の列だけ抑えて月と雲を見せる */
+    const bodyRight = wide && travel > 3.7 && travel < 4.75 ? 0.62 + 0.38 * smooth(clamp01((travel - 4.4) / 0.35)) : 1;
+    const bodyMask = out * (1 - fin);
+    // 文字のない区間のうち、いちばん広く見えているもの
+    const gap = [2, 2];
+    let best = 0;
+    for (const g of gaps) {
+      const top = Math.max(0, g.top - y);
+      const bottom = Math.min(height, g.bottom - y);
+      if (bottom - top > best) {
+        best = bottom - top;
+        gap[0] = bottom >= height ? -1 : 1 - bottom / height;
+        gap[1] = top <= 0 ? 2 : 1 - top / height;
       }
     }
-    spinScroll = scrollSmooth;
-    const ry = spinY;
-    const rx = Math.sin(f.time * 0.11) * 0.08 * free;
-    modelMatrix(gx, gy, rx, ry, lerp(L0[2], L1[2], tt), f.model);
-    f.opacity = lerp(L0[3], L1[3], tt);
-    const maskOf = (k: number) => (k === LAST_SHAPE && aspect < 0.95 ? FINALE_MASK_TALL * (1 - f.sunrise) : BODY_MASK[k]);
-    f.bodyMask[1] = lerp(maskOf(k0), maskOf(k1), tt);
-    // 技術のマスコット（mascots.ts）が出ている間は、核を少し暗くして形を読みやすくする
-    // （形は組み上がってから崩れて消えるので、乗せたままでも 3.5 秒で戻す。'any' は次々と出るので乗せている間ずっと）
-    const showing = aspect >= 0.95 && (f.mascot === 'any' || (f.mascot !== '' && f.time - mascotAt < 3.5));
-    mascotDim = damp(mascotDim, showing ? 1 : 0, showing ? 4 : 1.2, dt);
-    f.opacity *= 1 - 0.55 * mascotDim;
 
-    skyAt(scrollSmooth, f);
-    // 地平線: 画面に出ているフッターの割合（出ていなければ 0）。日の出の地平線と海の水平線を兼ねる
-    f.horizon = Math.min(0.6, Math.max(0, (innerHeight - (footerTop - scrollY)) / innerHeight));
-    f.scroll = scrollSmooth;
-    if (voyageEl) leave = still ? clamp01(scrollY / (innerHeight * 0.9)) : damp(leave, clamp01(scrollY / (innerHeight * 0.9)), 6, dt);
-    // 火の核の中心を画面座標（0〜1）にして、空の淡い光をその背後に置く
-    f.glowAt[0] = (gx / (halfH * aspect)) * 0.5 + 0.5;
-    f.glowAt[1] = (gy / halfH) * 0.5 + 0.5;
-    f.mascotTo[0] = f.glowAt[0];
-    f.mascotTo[1] = f.glowAt[1];
-    if (voyageEl) {
-      const wide = aspect >= 0.95;
-      const goal = journeyAt(scrollY + innerHeight * 0.5, keys);
-      travel = still ? goal : damp(travel, goal, 3.4, dt);
-      const px = f.pointerOn * (f.pointer[0] / (halfH * aspect));
-      const py = f.pointerOn * (f.pointer[1] / halfH);
-      parallax[0] = damp(parallax[0], px, 2.5, dt);
-      parallax[1] = damp(parallax[1], py, 2.5, dt);
-      const fin = clamp01((f.state - SHAPES.dust) * 1.6);
-      const p = f.journey;
-      const footerH = f.horizon;
-      const rise = !moonless ? 1 : waiting ? 0 : smooth(clamp01((now - moonFrom) / MOONRISE));
-      const place = () => poseAt(travel, p, { aspect, time: f.time, wind: f.wind, px: parallax[0], py: parallax[1], horizon: f.horizon, rise });
-      place();
-      // Hero の海は下へ沈み、雲を抜けると高い水平線から降りてきて、最後はフッターの海へつながる
-      f.horizon = Math.max(footerH, (wide ? VOYAGE.hero : VOYAGE.heroTall) * p.leaveSea, p.arriveH);
-      place();
-      f.sea = Math.max(p.sea, fin);
-      f.moon = p.moon[2] * (1 - fin);
-      f.calm = 1 - fin;
-      // 雲の下では月は画面の上にいて、光の道だけが海に落ちる
-      const under = travel > 5.56;
-      f.glowAt[0] = lerp(under ? 0.72 : p.moon[0], f.glowAt[0], fin);
-      f.glowAt[1] = lerp(under ? 1.2 : p.moon[1], f.glowAt[1], fin);
-      // 宇宙へ出るほど、また月が出ていないほど（404）、空は暗い
-      for (const c of [f.skyTop, f.skyBottom, f.skyGlow]) for (let k = 0; k < 3; k++) c[k] *= (1 - p.space) * (0.45 + 0.55 * rise);
-      // 幅の狭い PC では Hero の本文が船の高さまで来るので、出発位置を本文の右へずらす
-      const out = smooth(leave);
-      f.boat[0] = boatAt(travel, wide) + (wide && width <= 1100 ? 0.085 * (1 - out) : 0);
-      f.boat[1] = f.sea * f.horizon > 0.005 ? p.boatScale * (wide ? 1 : 0.62) : 0;
-      // Tech は右が空いているので、左の列だけ抑えて月と雲を見せる
-      f.bodyMask[0] = wide && travel > 3.7 && travel < 4.75 ? 0.62 + 0.38 * smooth(clamp01((travel - 4.4) / 0.35)) : 1;
-      f.bodyMask[1] = out * (1 - fin);
-      // 文字のない区間のうち、いちばん広く見えているもの
-      f.gap[0] = f.gap[1] = 2;
-      let best = 0;
-      for (const g of gaps) {
-        const top = Math.max(0, g.top - scrollY);
-        const bottom = Math.min(innerHeight, g.bottom - scrollY);
-        if (bottom - top > best) {
-          best = bottom - top;
-          f.gap[0] = bottom >= innerHeight ? -1 : 1 - bottom / innerHeight;
-          f.gap[1] = top <= 0 ? 2 : 1 - top / innerHeight;
-        }
-      }
-      f.mascotTo[0] = 0.84;
-      f.mascotTo[1] = 0.52;
+    /* 値を並べる。宇宙へ出るほど、空は暗い */
+    skyColors(scrollSmooth, 1 - pose.space, colors);
+    const omen = abyss?.update({ dt, time, aspect, height, horizon, pointer }, frame);
+    if (abyss?.open && !html.dataset.hole) html.dataset.hole = 'open';
+    put(frame, S.view, width, height, time, aspect);
+    put(frame, S.ptr, pointer.x, pointer.y, pointer.on, pointer.speed * pointer.on);
+    // 縦長の画面では本文が海の上に乗るので、光の道を水平線の近くだけに落とす
+    if (omen) put(frame, S.moon, omen.x, omen.y, omen.light, wide ? 1.1 : 3.6);
+    else put(frame, S.moon, lightX, lightY, pose.moon[2] * (1 - fin) * (1 + play.flash * 0.7), under ? (wide ? 3 : 24) : wide ? 0.9 : 3.6);
+    if (!still && time > FOCUS.wait) {
+      const touching = pointer.on > 0.3 && pointer.y < horizon * 0.8;
+      focus = damp(focus, touching ? Math.min(0.92, seaDepth(pointer.y, horizon)) : FOCUS.boat, touching ? 2.2 : 1.7, dt);
     }
+    const ship: [number, number, number?, number?] = omen ? omen.boat : [boatX, boatScale];
+    const [shipX, shipScale] = ship;
+    put(frame, S.boat, shipX, shipScale > 0 ? 1 : 0, sea, travel > 5 ? 0 : focus);
+    put(frame, S.top, ...colors[0], omen ? 1 + omen.red : 0);
+    put(frame, S.bottom, ...colors[1], wind);
+    put(frame, S.glow, ...colors[2], scrollSmooth);
+    put(frame, S.light, lightX, lightY, 1, 0);
+    put(frame, S.body, bodyRight, bodyMask, gap[0], gap[1]);
+    sky.update(travel, { aspect, horizon, sunrise, px: parallax[0], py: parallax[1], light: 1 });
+    const day = at(DAWNING, travel) * sea;
+    const elevation = lerp(at(SUN_EL, travel), SUN.up, sunrise);
+    const sunX = sky.bearing(SUN_AZ);
+    put(frame, S.sea, horizon, sunrise, sunX, horizon + Math.tan((elevation * Math.PI) / 180) * frame[S.right * 4 + 3]);
+    put(frame, S.dawn, day, sky.turnTo(SUN_AZ), (elevation * Math.PI) / 180, Math.exp(at(EXPOSURE, elevation)));
+    const cityX = wide ? sky.bearing(CITY_AZ) : 0.5 + (sky.bearing(CITY_AZ) - 0.5) * 0.36;
+    put(frame, S.city, cityX, at(CITY_SCALE, travel) * (wide ? 1 : 0.62) * (travel > 6.2 ? 1 : 0), at(CITY_LIGHT, travel) * (1 - sunrise * 0.72), 0);
+    const beaconX = sky.bearing(BEACON_AZ[wide ? 0 : 1]);
+    const beacon = horizon > 0.02 && beaconX > -0.1 && beaconX < 1.1 ? at(BEACON, travel) * sea * (1 - fin) : 0;
+    put(frame, S.beam, beaconX, still ? 1.1 : (time / BEACON_TURN) * Math.PI * 2, beacon, horizon + (BEACON_LAMP * (wide ? 1 : 0.7)) / height);
+    const clear = !abyss && pointer.open && (bodyMask < 0.5 || (pointer.y > gap[0] && pointer.y < gap[1]));
+    pickFigure(dt, clear && pointer.on > 0.3 && sunrise < 0.3, horizon);
 
-    if (gim && !still) {
-      gimCtx.state = f.state;
-      gimCtx.time = f.time;
-      gimCtx.center[0] = gx;
-      gimCtx.center[1] = gy;
-      gimCtx.scale = Math.hypot(f.model[0], f.model[1], f.model[2]);
-      gimCtx.pointerOn = f.pointerOn;
-      // 日の出の太陽（ワールド座標）。円盤を出すのは横長の画面だけなので、火の粉もそれに合わせる
-      const sunV = f.horizon - SUN.below + f.sunrise * SUN.climb;
-      const [sx, sy] = toWorld(SUN.x * width, (1 - sunV) * height);
-      gimCtx.sun[0] = sx;
-      gimCtx.sun[1] = sy;
-      gimCtx.sun[2] = aspect >= 1 ? f.sunrise : 0;
-      gim.update(dt, gimCtx, f.events, 0);
-      f.sleep = gim.sleep;
+    /* 描くものを、奥から順に並べる */
+    draws.length = 0;
+    const share = QUALITY[level].count;
+    const add = (layer: LayerName, count: number) => {
+      if (count > 0) draws.push({ layer, count });
+    };
+    const many = (layer: keyof typeof COUNT) => add(layer, Math.round(COUNT[layer][small ? 1 : 0] * share));
+    const starry = !abyss && frame[S.light * 4 + 2] > 0.01;
+    const air = travel < 0.7 || travel > 5.8;
+    const acts = still ? { meteors: 0, fireworks: 0, trail: 0 } : play.update({ width, height, time, dt, horizon, sea, air, sunrise: Math.max(sunrise, at(NIGHT_ENDS, travel)) });
+    add(abyss ? 'abyss' : 'sky', 1);
+    if (day > 0.003) add('dawn', 1);
+    if (starry) many('band');
+    if (starry) many('dust');
+    if (stars && starry && sunrise < 0.98) {
+      if (frame[S.ahead * 4 + 3] > 0.01 || pick.level > 0.01) add('figures', stars.lines);
+      draws.push({ layer: 'stars', count: stars.stars, first: 1 });
     }
+    if (!abyss) {
+      add('meteors', acts.meteors);
+      if (pose.active) add('globes', 1);
+      add('fireworks', acts.fireworks);
+      add('trail', acts.trail);
+    }
+    // 最初の海は点描、旅の終わりの海は立体の波。見え方を変えて、最後の海を見せ場にする
+    if (horizon > 0.002 && sea > 0.004) add(travel > 5 ? 'ocean' : 'sea', travel > 5 ? 1 : seaCells(small) * Math.max(1, Math.round(seaPer(small) * share)));
+    // 404 の影の気配。半分あまりは体のうしろに、残りと灯の光は手前に描く
+    const haunt = abyss && !still ? Math.round(COUNT.aura[small ? 1 : 0] * share) : 0, behind = Math.round(haunt * 0.6);
+    if (haunt) draws.push({ layer: 'aura', count: behind, first: 2 });
+    seaside.update({ width, height, time, dt, still, horizon, sunrise, ending: travel > 5, sea, boat: ship, beacon: [beaconX, beacon] }, frame, draws);
+    if (haunt) draws.push({ layer: 'aura', count: 2 }, { layer: 'aura', count: haunt - behind, first: 2 + behind });
+    if (mascotEls.length) mascots.update({ width, height, dt, key: mascot.key, from: mascot.from, to: MASCOT_AT }, frame, draws);
+    renderer.render(frame, draws, day > 0.003 ? 'dawnSky' : pose.clouds ? 'clouds' : null);
+    showClock();
 
-    renderer.render(f);
+    // 先に使う絵を、近づいてから用意する
+    if (travel > 0.35) askEarth();
+    if (!mascotsReady && travel > 2.4) {
+      mascotsReady = true;
+      void mascots.prepare();
+    }
   };
 
-  /* ループ
-     - 操作の有無にかかわらず 60fps 上限（止まって見えないよう、放置しても落とさない）
-     - 120Hz の画面でも 60fps を超えて描かない
-     - 動きを減らす設定ではループを回さず、変化があったときに1枚だけ描く */
+  /* ── ループ ── */
   let raf = 0;
   let last = performance.now();
+  let tick = last;
   let lastDraw = 0;
-  let frameEma = 16.7;
-  let slowSince = 0;
-  let fastSince = 0;
+  /** 画面の更新何回につき1枚描くか。更新が 120Hz なら 2 回に 1 枚 */
+  let every = 1;
+  let skipped = 0;
+  const intervals: number[] = [];
+  const pace = (delta: number) => {
+    intervals.push(delta);
+    if (intervals.length < 30) return;
+    // 負荷で間延びした分に引きずられないよう、短いほうから数えて決める（60Hz より遅い画面はないとみなす）
+    const refresh = Math.min(17, Math.max(3, intervals.sort((a, b) => a - b)[7]));
+    every = Math.max(1, Math.floor(16.9 / refresh + 0.2));
+    intervals.length = 0;
+  };
 
   // 測ったフレーム時間で品質の段階を上げ下げする（上げるときは慎重に、ばたつかないように）
+  let ema = 16.7;
+  let slowSince = 0;
+  let fastSince = 0;
+  let trial: { at: number; before: number } | null = null;
+  let holdUntil = 0;
+  /* GPU の空きを 24 枚ぶん測り、余裕があれば細かく描く。細かくしたあとにもう一度測って、重ければ戻す */
+  let probing = renderer.probe ? 1 : 0;
+  let probeFrom = performance.now() + 2500;
+  let costs: number[] = [];
+  const setFine = (on: boolean, now: number) => {
+    fine = on;
+    costs = [];
+    probeFrom = now + 400;
+    applyQuality();
+  };
+  const measuring = (now: number) => probing > 0 && now > probeFrom && level === 0 && costs.length < 24 && fineRatio() >= 1.2;
+  const tryFine = (now: number) => {
+    if (costs.length < 24) return;
+    const cost = costs.sort((a, b) => a - b)[12];
+    if (probing === 1 && cost < FINE.ready && ema < 18) {
+      probing = 2;
+      setFine(true, now);
+    } else {
+      if (fine && cost > FINE.limit) setFine(false, now);
+      probing = 0;
+      costs = [];
+    }
+  };
   const adaptQuality = (now: number, interval: number) => {
-    frameEma = lerp(frameEma, interval, 0.08);
-    if (frameEma > 21 && level < QUALITY.length - 1) {
-      fastSince = 0;
-      slowSince ||= now;
-      if (now - slowSince > 1200) {
-        level++;
-        slowSince = 0;
-        frameEma = 16.7;
+    ema = lerp(ema, interval, 0.08);
+    if (fine && ema > 21) {
+      probing = 0;
+      setFine(false, now);
+      return;
+    }
+    tryFine(now);
+    if (trial && now - trial.at > 1500) {
+      // 下げても速くならないなら、重さのせいではない（省電力モードなど）。元に戻して、しばらく触らない
+      if (ema > trial.before * 0.92 && level > 0) {
+        level--;
+        holdUntil = now + 30000;
         applyQuality();
       }
-    } else if (frameEma < 14 && level > 0) {
+      trial = null;
+    }
+    if (ema > 21 && level < QUALITY.length - 1) {
+      fastSince = 0;
+      slowSince ||= now;
+      if (now - slowSince > 1200 && now > holdUntil && !trial) {
+        trial = { at: now, before: ema };
+        level++;
+        slowSince = 0;
+        applyQuality();
+      }
+    } else if (ema < 17.5 && level > 0) {
       slowSince = 0;
       fastSince ||= now;
-      if (now - fastSince > 6000) {
+      if (now - fastSince > 8000) {
         level--;
         fastSince = 0;
         applyQuality();
@@ -767,60 +649,89 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
     }
   };
 
-  const frame = (now: number) => {
-    raf = requestAnimationFrame(frame);
-    if (now - lastDraw < 15) return;
+  const loop = (now: number) => {
+    raf = requestAnimationFrame(loop);
+    if (now - tick < 100) pace(now - tick);
+    tick = now;
+    if (++skipped < every) return;
+    skipped = 0;
     const interval = now - lastDraw;
-    const dt = Math.min(0.05, (now - last) / 1000);
+    const dt = Math.min(0.05, Math.max(0, now - last) / 1000);
     last = now;
     lastDraw = now;
-    draw(now, dt);
-    // タブから戻った直後などの長い間隔は品質の判定に数えない
+    // 大きさを変えると canvas は空になるので、描く前に判定する。タブから戻った直後などの長い間隔は数えない
     if (interval < 100) adaptQuality(now, interval);
+    draw(now, dt);
+    if (measuring(now)) void renderer.probe?.().then((ms) => costs.push(ms));
+  };
+  const start = () => {
+    last = tick = performance.now();
+    raf = requestAnimationFrame(loop);
   };
 
   // 動きを減らす設定用: 次のフレームで1回だけ描く
   let pending = false;
+  let alive = true;
   function requestFrame() {
-    if (!still || pending) return;
+    if (!still || pending || !alive) return;
     pending = true;
     requestAnimationFrame((now) => {
       pending = false;
-      draw(now, 0);
+      if (alive) draw(now, 0);
     });
   }
 
+  const destroy = () => {
+    if (!alive) return;
+    alive = false;
+    cancelAnimationFrame(raf);
+    cleanup.forEach((fn) => fn());
+    renderer.destroy();
+    html.classList.remove('has-ember');
+    for (const key of ['stage', 'dawn', 'moon', 'hole'] as const) delete html.dataset[key];
+  };
+  // GPU との接続が切れたら、CSS の背景に戻す
+  lost = destroy;
+
   try {
     resize();
-    // 途中から読み込んだとき（リロード・アンカー付き URL）は、いまの位置の形から始める
-    f.state = stateAt(scrollY + innerHeight * 0.55, anchors);
-    travel = journeyAt(scrollY + innerHeight * 0.5, keys);
+    // 途中から読み込んだとき（再読み込み・アンカー付き URL）は、いまの位置から始める
+    travel = journeyAt(scrollY + height * 0.5, keys);
+    scrollSmooth = clamp01(scrollY / Math.max(1, pageHeight - innerHeight));
+    leave = clamp01(scrollY / (height * 0.9));
     draw(performance.now(), 0);
-  } catch {
-    renderer.destroy();
+  } catch (e) {
+    console.warn('[stage] 描けませんでした', e);
+    destroy();
     return null;
   }
-  document.documentElement.classList.add('has-ember');
-  document.documentElement.dataset.stage = renderer.kind;
-
-  addEventListener('resize', resize, { passive: true });
-  addEventListener('scroll', onScroll, { passive: true });
-  addEventListener('pointermove', onMove, { passive: true });
-  addEventListener('pointerdown', onDown, { passive: true });
-  addEventListener('pointerup', onUp, { passive: true });
-  addEventListener('pointercancel', onCancel, { passive: true });
-  addEventListener('dblclick', onDblClick);
-  addEventListener('keydown', onKey);
-  document.addEventListener('pointerleave', onLeave);
+  html.classList.add('has-ember');
+  html.dataset.stage = renderer.kind;
   ro.observe(document.body);
 
-  const start = () => {
-    last = performance.now();
-    raf = requestAnimationFrame(frame);
+  // 動きを減らす設定では、層がそろったところで描き直す
+  void renderer.ready.then(requestFrame);
+  void moonImage.then((image) => useGlobe('moon', 1, image));
+  void starTable?.then((table) => {
+    if (!alive || !table) return;
+    stars = table;
+    renderer.setData('stars', table.data);
+    requestFrame();
+  });
+
+  // 上に重なる画面（src/lib/depths/）が開いている間は、描くのを休む
+  let resting = !!document.querySelector('dialog[open]');
+  const onRest = (e: Event) => {
+    resting = (e as CustomEvent<boolean>).detail;
+    cancelAnimationFrame(raf);
+    if (!resting && !still) start();
   };
-  // しばらく別のタブにいて戻ってきたら「おかえり」で火の核が燃え直す
+  addEventListener('stage:rest', onRest);
+  cleanup.push(() => removeEventListener('stage:rest', onRest));
+
   let hiddenAt = 0;
   const onVisibility = () => {
+    if (resting) return;
     cancelAnimationFrame(raf);
     if (document.hidden) {
       hiddenAt = performance.now();
@@ -828,48 +739,15 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
     }
     if (still) return;
     start();
-    if (gim && hiddenAt && performance.now() - hiddenAt > 5000) {
-      gim.rekindle();
-      notify('おかえりなさい');
+    // しばらく別のタブにいて戻ってきたら、流れ星で迎える
+    if (hiddenAt && performance.now() - hiddenAt > 5000) {
+      play.greet();
+      notify(abyss ? 'ずっと、見ていました。' : 'おかえりなさい');
     }
   };
   document.addEventListener('visibilitychange', onVisibility);
-  if (!still) start();
+  cleanup.push(() => document.removeEventListener('visibilitychange', onVisibility));
+  if (!still && !resting) start();
 
-  // 形 3 網の地球の表は描き始めてから取りに行く（取れなければ数式の球のまま）
-  let alive = true;
-  if (voyageEl) renderer.loadJourney(requestFrame);
-  loadEarth().then((data) => {
-    if (!alive || !data) return;
-    renderer.setEarth(data);
-    requestFrame();
-  });
-
-  return {
-    kind: renderer.kind,
-    destroy() {
-      cancelAnimationFrame(raf);
-      ro.disconnect();
-      removeEventListener('resize', resize);
-      removeEventListener('scroll', onScroll);
-      removeEventListener('pointermove', onMove);
-      removeEventListener('pointerdown', onDown);
-      removeEventListener('pointerup', onUp);
-      removeEventListener('pointercancel', onCancel);
-      removeEventListener('dblclick', onDblClick);
-      document.removeEventListener('ember:reignite', onReignite);
-      partCleanup.forEach((fn) => fn());
-      removeEventListener('keydown', onKey);
-      document.removeEventListener('pointerleave', onLeave);
-      gim?.destroy();
-      clearTimeout(toastTimer);
-      document.removeEventListener('visibilitychange', onVisibility);
-      alive = false;
-      renderer.destroy();
-      document.documentElement.classList.remove('has-ember');
-      delete document.documentElement.dataset.stage;
-      delete document.documentElement.dataset.dawn;
-      delete document.documentElement.dataset.moon;
-    },
-  };
+  return { kind: renderer.kind, destroy };
 }

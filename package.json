@@ -10,8 +10,11 @@
     "preview": "astro preview",
     "astro": "astro",
     "gen:images": "node scripts/generate-images.mjs",
-    "gen:earth": "node scripts/generate-earth.mjs",
     "gen:globes": "node scripts/generate-globes.mjs",
+    "gen:stars": "node scripts/generate-stars.mjs",
+    "gen:figures": "node scripts/generate-figures.mjs",
+    "check:depths": "node scripts/check-depths.mjs",
+    "check:karu": "node scripts/check-karu.mjs",
     "subset:fonts": "python3 scripts/subset-fonts.py"
   },
   "dependencies": {

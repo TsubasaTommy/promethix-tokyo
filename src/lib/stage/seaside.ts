@@ -1,28 +1,29 @@
-/// <reference types="@webgpu/types" />
 /**
- * 海辺でときどき起こる出来事（WebGPU 版だけ。フッターの海が見えている間）。
+ * 海の上の絵。いつも海にいる帆船と、よくあるご質問の章の灯台、海が見えている間にときどき起こる出来事。
  *
- *   豪華客船が水平線を横切る / 魚がチャプンと跳ねる / イルカが続けて跳ねる / クジラが潮を吹いて尾びれを見せる /
+ *   豪華客船が水平線の霞の向こうをゆく / 魚がチャプンと跳ねる / イルカが続けて跳ねる / クジラが潮を吹いて尾びれを見せる /
  *   ヨットが水平線を進む / 天灯が海から昇る / カモメの群れが横切る（夜明け）/ 熱気球が漂う（夜明け）/
  *   右下の岩に麦わら帽子の女の子が座って夜明けの太陽を眺める（夜明け・横長の画面で右の余白があるときだけ）
  *
- * 船や女の子などの絵は Canvas 2D に描いた図形を粒に分解したもの（SPRITES。層ごとに色と種類を持つ）。
- * 水しぶき・潮・天灯・カモメは乱数と時刻から位置を出す。どれも半透明の上塗りで描くので、暗い色も出せる。
- * 魚やイルカが海に落ちると、world.ts の海に波紋を立てる。
+ * ここでは「どの絵を、どこに、どの大きさで」だけを決めて frame.ts の枠（S.slots）に書く。
+ * 絵は Canvas 2D で1枚の画像にまとめ（PICTURES）、layers.ts の prints() が貼る。水しぶき・潮・天灯・カモメは
+ * sprites() が乱数と時刻から粒で描く。
  *
  * 調整用: URL に ?sea を付けると 1.5〜3 秒おきに起き、?sea=fish のように名前を付けるとそればかり起きる。
  * ?sea=none では何も起きない（OGP 画像の撮影用。scripts/generate-images.mjs）。
- * 起きた出来事の名前は <html data-sea-event> に出る。動きを減らす設定では起きない。
+ * 起きた出来事の名前は <html data-sea-event> に出る。動きを減らす設定では、帆船と灯台のほかは出さない。
  */
 
-import type { FrameState } from './scene';
-import type { StageWorld } from './world';
-import { ellipse, line, poly, rasterize, rects, type SpriteDef } from './sprites';
+import { put, S, SLOTS, type Draw, type Frame } from './frame';
+import { KIND, KIND_COUNT, slotFirst } from './layers';
+import { createAtlas, ellipse, line, poly, rects, type Ctx, type PrintDef } from './sprites';
 
-/* ── 絵（Canvas 2D の図形 → 粒。部品は sprites.ts） ── */
+/* ── 絵（部品は sprites.ts） ── */
 
+/** 豪華客船の客室の層（下から） */
+const DECKS = [47, 42.8, 38.6, 34.4, 30.2, 26, 21.8];
 const ROCK = [2, 152, 6, 124, 20, 104, 40, 95, 70, 93, 98, 99, 116, 116, 122, 152];
-const ENVELOPE = (c: OffscreenCanvasRenderingContext2D) => {
+const ENVELOPE = (c: Ctx) => {
   c.beginPath();
   c.moveTo(20, 2);
   c.bezierCurveTo(41, 2, 41, 30, 26, 40);
@@ -31,43 +32,90 @@ const ENVELOPE = (c: OffscreenCanvasRenderingContext2D) => {
   c.closePath();
 };
 
-const SPRITES: Record<string, SpriteDef> = {
+/** 帆の輪郭の中を、右（月のある側）が明るい布に塗り、縫い目を薄く入れる */
+const sail = (c: Ctx, path: () => void, x0: number, x1: number, [light, dark]: [string, string], seams: number[]) => {
+  const g = c.createLinearGradient(x1, 0, x0, 26);
+  g.addColorStop(0, light);
+  g.addColorStop(1, dark);
+  c.save();
+  c.beginPath();
+  path();
+  c.closePath();
+  c.fillStyle = g;
+  c.fill();
+  c.clip();
+  c.strokeStyle = 'rgba(58, 48, 40, 0.2)';
+  for (const y of seams) line(c, 0.45, () => { c.moveTo(x0 - 4, y + 5); c.quadraticCurveTo((x0 + x1) / 2, y + 7, x1 + 4, y); });
+  c.restore();
+};
+
+/** 朝の光の中での明るさ。帆船は太陽を背にした影になり、水平線の客船は霞む */
+const MORNING: Record<string, number> = { voyager: 0.55, sailboat: 0.8, ship: 0.42, balloon: 0.5, girl: 0.6 };
+
+const PICTURES: Record<string, PrintDef> = {
   // 航海する帆船（右へ進む。二本マストと、船尾の灯）
   voyager: {
-    w: 150, h: 150, ox: 75, oy: 138, step: 0.8,
+    w: 150, h: 150, ox: 75, oy: 138,
     layers: [
-      { color: '#6b5a50', draw: (c) => line(c, 1.6, () => { c.moveTo(82, 10); c.lineTo(80, 124); c.moveTo(45, 36); c.lineTo(43, 124); c.moveTo(118, 121); c.lineTo(146, 108); }) },
-      { color: '#f3ead6', draw: (c) => { c.beginPath(); c.moveTo(78, 22); c.quadraticCurveTo(46, 66, 49, 112); c.quadraticCurveTo(66, 117, 78, 113); c.closePath(); c.fill(); } },
-      { color: '#d9ceb8', draw: (c) => { c.beginPath(); c.moveTo(85, 14); c.quadraticCurveTo(118, 62, 142, 107); c.quadraticCurveTo(112, 114, 85, 111); c.closePath(); c.fill(); } },
-      { color: '#cabfa9', draw: (c) => { c.beginPath(); c.moveTo(41, 44); c.quadraticCurveTo(18, 80, 17, 110); c.quadraticCurveTo(30, 115, 41, 112); c.closePath(); c.fill(); } },
-      { color: '#3a2f33', draw: (c) => { c.beginPath(); c.moveTo(12, 119); c.quadraticCurveTo(70, 128, 128, 118); c.quadraticCurveTo(118, 138, 100, 141); c.lineTo(30, 141); c.quadraticCurveTo(16, 134, 12, 119); c.closePath(); c.fill(); } },
-      { color: '#e9b36a', draw: (c) => line(c, 1, () => { c.moveTo(14, 122); c.quadraticCurveTo(70, 131, 126, 121); }) },
-      { color: '#ff9a45', cls: 1, draw: (c) => { ellipse(c, 13, 112, 3, 3.6); ellipse(c, 56, 121, 1.6, 1.4); ellipse(c, 68, 122, 1.6, 1.4); } },
+      // 帆とマストを支える索
+      { color: 'rgba(158, 142, 124, 0.75)', draw: (c) => line(c, 0.45, () => {
+        for (const [x0, y0, x1, y1] of [[82, 9, 146, 108], [82, 9, 45, 35], [45, 35, 13, 119], [82, 26, 95, 121], [82, 26, 70, 122], [45, 50, 54, 121], [45, 50, 36, 122]]) {
+          c.moveTo(x0, y0);
+          c.lineTo(x1, y1);
+        }
+      }) },
+      { color: '#77655a', draw: (c) => line(c, 1, () => { c.moveTo(80, 114.6); c.lineTo(48, 113.4); c.moveTo(43, 113.6); c.lineTo(16, 111.4); }) },
+      { color: '#fff', draw: (c) => sail(c, () => { c.moveTo(81, 19); c.quadraticCurveTo(47, 66, 49, 112); c.quadraticCurveTo(66, 117, 81, 113.4); }, 48, 80, ['#fff7e6', '#d3c6ac'], [38, 53, 68, 83, 98]) },
+      { color: '#fff', draw: (c) => sail(c, () => { c.moveTo(83.6, 13); c.quadraticCurveTo(118, 62, 143, 107); c.quadraticCurveTo(112, 114, 83, 111); }, 84, 143, ['#f3e8d0', '#b9ac93'], [32, 48, 64, 80, 95]) },
+      { color: '#fff', draw: (c) => sail(c, () => { c.moveTo(44, 42); c.quadraticCurveTo(18, 80, 17, 110); c.quadraticCurveTo(30, 115, 44, 112); }, 17, 43, ['#e9dcc2', '#b2a58c'], [60, 74, 88, 101]) },
+      { color: '#6f5d53', draw: (c) => line(c, 1.7, () => { c.moveTo(82, 8); c.lineTo(81, 124); c.moveTo(44.6, 34); c.lineTo(43.8, 124); c.moveTo(117, 121.5); c.lineTo(146, 108); }) },
+      // 帆柱の先の三角旗
+      { color: '#d9683a', draw: (c) => { c.beginPath(); c.moveTo(82, 5.5); c.quadraticCurveTo(89, 4, 98, 7.6); c.quadraticCurveTo(89, 8, 82, 10.6); c.closePath(); c.fill(); } },
+      { color: '#4a3a3b', draw: (c) => { c.beginPath(); c.moveTo(11, 118); c.quadraticCurveTo(70, 128, 129, 117.4); c.quadraticCurveTo(118, 138, 100, 141); c.lineTo(30, 141); c.quadraticCurveTo(16, 134, 11, 118); c.closePath(); const g = c.createLinearGradient(0, 118, 0, 140); g.addColorStop(0, '#54413f'); g.addColorStop(1, '#241c25'); c.fillStyle = g; c.fill(); } },
+      { color: '#e9b36a', draw: (c) => line(c, 0.9, () => { c.moveTo(12.6, 121); c.quadraticCurveTo(70, 130.6, 127, 120.4); }) },
+      { color: 'rgba(233, 179, 106, 0.35)', draw: (c) => line(c, 0.5, () => { c.moveTo(15, 126); c.quadraticCurveTo(70, 135, 123, 125.4); }) },
+      { color: '#ff9a45', cls: 1, draw: (c) => { ellipse(c, 12, 112.4, 2.7, 3.4); for (const [x, y] of [[50, 129.4], [62, 130], [74, 130], [86, 129.4]]) ellipse(c, x, y, 1.1, 1); } },
+    ],
+  },
+  // 灯台のある岬（灯は layers.ts の beacon() が光らせる）
+  beacon: {
+    w: 132, h: 48, ox: 60, oy: 46,
+    layers: [
+      { color: '#141a26', draw: (c) => { c.beginPath(); c.moveTo(0, 47); c.quadraticCurveTo(12, 41, 26, 39); c.quadraticCurveTo(40, 31, 56, 30); c.quadraticCurveTo(76, 29, 88, 36); c.quadraticCurveTo(104, 39, 112, 43); c.quadraticCurveTo(122, 45, 132, 47); c.closePath(); c.fill(); } },
+      { color: '#fff', draw: (c) => { const g = c.createLinearGradient(56, 0, 66, 0); g.addColorStop(0, '#b9c1cf'); g.addColorStop(1, '#ffffff'); c.fillStyle = g; poly(c, [57.4, 12, 62.6, 12, 64.4, 31, 55.6, 31]); } },
+      { color: '#39424f', draw: (c) => { rects(c, [[56, 10.8, 8, 1.4], [58, 7, 4, 4]]); poly(c, [57.4, 7, 62.6, 7, 60, 4]); } },
+      { color: '#aab2bf', draw: (c) => rects(c, [[67, 26, 9, 5]]) },
+      { color: '#ffd58a', cls: 1, draw: (c) => rects(c, [[58.4, 7.6, 3.2, 2.8], [69, 27.6, 1.6, 1.6], [72.6, 27.6, 1.6, 1.6]]) },
     ],
   },
   // 豪華客船（左へ進む。船首が左）
   ship: {
-    w: 224, h: 62, ox: 112, oy: 58, step: 1,
+    w: 400, h: 84, ox: 200, oy: 80,
     layers: [
-      { color: '#20253a', draw: (c) => poly(c, [2, 42, 214, 42, 206, 58, 18, 58]) },
-      { color: '#d8d2c8', draw: (c) => rects(c, [[28, 30, 166, 12], [42, 20, 138, 10], [62, 12, 94, 8], [70, 6, 28, 6]]) },
-      { color: '#c8402c', draw: (c) => rects(c, [[6, 44, 204, 2], [130, 0, 16, 12]]) },
-      { color: '#20253a', draw: (c) => rects(c, [[130, 0, 16, 3]]) },
+      { color: '#c8402c', draw: (c) => poly(c, [286, 20, 291, 3, 311, 3, 317, 20]) },
+      { color: '#232a42', draw: (c) => { poly(c, [290, 6, 291, 2, 311, 2, 312, 6]); rects(c, [[121, 8, 2.4, 12], [118, 7, 8.4, 1.8], [119.5, 13, 5.4, 1.2]]); } },
+      // 上へいくほど短くなる、何層もの客室
+      { color: '#ddd8ce', draw: (c) => { rects(c, DECKS.map((y, i) => [46 + i * 7, y, 340 - i * 9, 4.2])); rects(c, [[104, 18, 226, 5], [236, 14, 38, 5]]); } },
+      { color: '#8f8c8a', draw: (c) => rects(c, DECKS.map((y, i) => [46 + i * 7, y + 3.5, 340 - i * 9, 0.7])) },
+      { color: '#2a3352', draw: (c) => poly(c, [3, 48, 60, 51, 395, 51, 392, 84, 24, 84]) },
+      { color: '#c9702f', draw: (c) => { for (let x = 96; x < 350; x += 15) c.fillRect(x, 48.6, 9, 2.6); } },
       {
-        color: '#ffd58a',
+        color: '#d0924a',
         cls: 1,
         draw: (c) => {
-          for (let x = 32; x < 188; x += 5) c.fillRect(x, 34, 2, 2);
-          for (let x = 46; x < 174; x += 5) c.fillRect(x, 24, 2, 2);
-          for (let x = 66; x < 152; x += 6) c.fillRect(x, 15, 2, 2);
-          for (let x = 22; x < 202; x += 7) c.fillRect(x, 49, 1.5, 1.5);
+          // 窓は小さく数を多くして、遠くの大きな船に見せる。ところどころ消えている
+          DECKS.forEach((y, i) => {
+            for (let n = 0; n < (332 - i * 9) / 3.6; n++) if (Math.abs(Math.sin(n * 12.9898 + i * 78.233) * 43758.5453) % 1 > 0.42) c.fillRect(50 + i * 7 + n * 3.6, y + 1.3, 1.2, 1.2);
+          });
+          for (let x = 108; x < 326; x += 5) c.fillRect(x, 20, 2.4, 1.2);
+          for (let x = 40; x < 384; x += 6) c.fillRect(x, 58, 1.1, 1.1);
         },
       },
     ],
   },
   // 岩に座って左（太陽）を眺める、麦わら帽子の女の子（後ろ姿）
   girl: {
-    w: 124, h: 152, ox: 62, oy: 152, step: 0.8,
+    w: 124, h: 152, ox: 62, oy: 152,
     layers: [
       { color: '#c07a4e', draw: (c) => poly(c, ROCK, 0, -2.5) },
       { color: '#2b2532', draw: (c) => poly(c, ROCK) },
@@ -96,7 +144,7 @@ const SPRITES: Record<string, SpriteDef> = {
   },
   // 魚（頭が左）
   fish: {
-    w: 26, h: 12, ox: 13, oy: 6, step: 0.6,
+    w: 26, h: 12, ox: 13, oy: 6,
     layers: [
       { color: '#c9d4e2', draw: (c) => { ellipse(c, 11, 6, 9, 3.6); poly(c, [18, 6, 26, 1, 26, 11]); } },
       { color: '#1b2030', draw: (c) => ellipse(c, 5.5, 5, 0.9, 0.9) },
@@ -104,7 +152,7 @@ const SPRITES: Record<string, SpriteDef> = {
   },
   // イルカ（頭が左）
   dolphin: {
-    w: 64, h: 26, ox: 32, oy: 13, step: 0.8,
+    w: 64, h: 26, ox: 32, oy: 13,
     layers: [
       {
         color: '#58708f',
@@ -129,7 +177,7 @@ const SPRITES: Record<string, SpriteDef> = {
   },
   // クジラの尾びれ（下端が水面）
   whale: {
-    w: 64, h: 40, ox: 32, oy: 40, step: 0.8,
+    w: 64, h: 40, ox: 32, oy: 40,
     layers: [
       {
         color: '#2c3650',
@@ -152,11 +200,11 @@ const SPRITES: Record<string, SpriteDef> = {
   },
   // 熱気球（縞の球皮・かご・バーナーの火）
   balloon: {
-    w: 40, h: 58, ox: 20, oy: 29, step: 0.7,
+    w: 40, h: 58, ox: 20, oy: 29,
     layers: [
       ...['#e8663d', '#f6e7c9', '#d64545', '#f6e7c9', '#e8663d'].map((color, k) => ({
         color,
-        draw: (c: OffscreenCanvasRenderingContext2D) => {
+        draw: (c: Ctx) => {
           c.save();
           ENVELOPE(c);
           c.clip();
@@ -171,7 +219,7 @@ const SPRITES: Record<string, SpriteDef> = {
   },
   // ヨット
   sailboat: {
-    w: 40, h: 46, ox: 20, oy: 44, step: 0.7,
+    w: 40, h: 46, ox: 20, oy: 44,
     layers: [
       { color: '#2a2433', draw: (c) => { poly(c, [4, 38, 36, 38, 31, 44, 9, 44]); c.fillRect(20, 3, 1.2, 35); } },
       { color: '#f1e7d0', draw: (c) => poly(c, [21.5, 4, 21.5, 36, 34, 36]) },
@@ -180,128 +228,26 @@ const SPRITES: Record<string, SpriteDef> = {
   },
 };
 
-/* ── 描画 ── */
-const KIND = { sprite: 0, gulls: 1, splash: 2, lanterns: 3, spout: 4 };
-/** 乱数と時刻から描く出来事の粒の数 */
-const PROC_COUNT: Record<number, number> = { 1: 5 * 40, 2: 48, 3: 16 * 2, 4: 70 };
-const SLOTS = 10;
-
-const SEASIDE_WGSL = (common: string) => /* wgsl */ `
-${common}
-// 1つの出来事（この描画呼び出しの分）
-struct Slot {
-  a: vec4f, // 位置 x, y（画面の割合。左下が 0,0）, 倍率, 不透明度
-  b: vec4f, // 回転, 左右反転（1 / -1）, 種類, 経過秒
-  c: vec4f, // 水面の高さ（これより下は隠す。-1 なら隠さない）, 粒の大きさ（px）, 乱数, -
-  d: vec4f, // CSS の幅, 高さ, 時刻, 日の出
-}
-@group(0) @binding(1) var<uniform> S: Slot;
-@group(0) @binding(2) var<storage, read> pts: array<vec4f>;
-@group(0) @binding(3) var<storage, read> cols: array<vec4f>;
-struct VOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1) col: vec4f }
-fn h1(n: u32) -> f32 {
-  var x = n * 747796405u + 2891336453u;
-  x = ((x >> ((x >> 28u) + 4u)) ^ x) * 277803737u;
-  x = (x >> 22u) ^ x;
-  return f32(x) / 4294967295.0;
-}
-@vertex
-fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut {
-  var o: VOut;
-  o.pos = vec4f(2.0, 2.0, 2.0, 1.0);
-  let kind = u32(S.b.z);
-  let t = S.b.w;
-  let time = S.d.z;
-  let rise = S.d.w;
-  // 朝の光の当たり具合（夜は暗く沈む）
-  // 月夜は月明かりで少し明るい
-  let lit = mix(0.22 + F.world.y * 0.2, 0.7, rise);
-  let seed = u32(S.c.z * 1000.0);
-  var lp = vec2f(0.0);
-  var col = vec3f(1.0);
-  var a = 1.0;
-  var size = S.c.y;
-  if (kind == 0u) {
-    let p = pts[ii];
-    let c = cols[ii];
-    lp = p.xy;
-    if (p.z > 1.5) {
-      // 風になびく（リボン・おさげ）
-      lp += vec2f(sin(time * 5.0 + lp.y * 0.35), cos(time * 4.3 + lp.x * 0.4)) * 0.9;
-    }
-    if (p.z > 0.5 && p.z < 1.5) {
-      // 灯り: 夜も明るく、ひとつずつ瞬く
-      col = c.rgb * 1.8 * (0.7 + 0.3 * sin(time * 2.0 + f32(ii) * 1.7));
-    } else {
-      col = c.rgb * lit;
-    }
-    a = c.a;
-  } else if (kind == 1u) {
-    // カモメの群れ: 5羽が V の字に並び、羽ばたく
-    let bird = ii / 40u;
-    let s = f32(ii % 40u) / 39.0 * 2.0 - 1.0;
-    let fb = f32(bird);
-    let flap = sin(time * 7.0 + fb * 1.3);
-    let off = vec2f(fb * 20.0 + h1(bird + seed) * 8.0, -abs(fb - 2.0) * 9.0 + h1(bird * 7u + seed) * 5.0);
-    lp = off + vec2f(s * 8.0, abs(s) * flap * 4.0 - abs(s) * abs(s) * 1.5);
-    col = vec3f(0.045, 0.03, 0.055);
-    a = 0.9 * smoothstep(0.1, 0.4, rise);
-    size = 1.7;
-  } else if (kind == 2u) {
-    // 水しぶき（チャプン）
-    let ang = (h1(ii * 3u + seed) - 0.5) * 1.3;
-    let sp = 40.0 + h1(ii * 7u + seed) * 55.0;
-    let v = vec2f(sin(ang), cos(ang)) * sp;
-    lp = v * t + vec2f(0.0, -0.5 * 300.0 * t * t);
-    col = vec3f(0.8, 0.86, 1.0) * mix(0.45, 1.1, rise);
-    a = clamp(1.0 - t / 0.85, 0.0, 1.0);
-    size = 1.5;
-  } else if (kind == 3u) {
-    // 天灯: 海から灯りがゆっくり昇り、揺れて瞬きながら消える
-    let li = ii / 2u;
-    let glow = (ii % 2u) == 1u;
-    let tl = t - f32(li) * 0.55;
-    if (tl < 0.0) { return o; }
-    let hx = h1(li * 13u + seed);
-    lp = vec2f((hx - 0.5) * 170.0 + sin(tl * 0.8 + hx * 6.0) * 7.0 + tl * 3.0, tl * (12.0 + h1(li * 5u + seed) * 10.0));
-    let flick = 0.8 + 0.2 * sin(time * 9.0 + hx * 30.0);
-    col = vec3f(1.0, 0.52, 0.18) * select(2.4, 1.2, glow) * flick;
-    a = smoothstep(0.0, 1.0, tl) * (1.0 - smoothstep(10.0, 14.0, tl)) * select(0.95, 0.22, glow);
-    size = select(3.2, 11.0, glow);
-  } else {
-    // クジラの潮吹き
-    let e = h1(ii * 5u + seed) * 0.7;
-    let tt = t - e;
-    if (tt < 0.0 || tt > 1.0) { return o; }
-    let ang = (h1(ii * 3u + seed) - 0.5) * 0.5;
-    let sp = 70.0 + h1(ii * 11u + seed) * 45.0;
-    lp = vec2f(sin(ang), cos(ang)) * sp * tt + vec2f(0.0, -0.5 * 170.0 * tt * tt);
-    col = vec3f(0.85, 0.9, 1.0) * mix(0.45, 1.1, rise);
-    a = (1.0 - tt) * 0.8;
-    size = 1.6;
-  }
-  // 左右反転 → 回転 → 倍率
-  lp.x *= S.b.y;
-  let cr = cos(S.b.x);
-  let sr = sin(S.b.x);
-  lp = vec2f(lp.x * cr - lp.y * sr, lp.x * sr + lp.y * cr) * S.a.z;
-  let q = S.a.xy + lp / S.d.xy;
-  // 水面より下（潜っている部分）は見せない
-  if (q.y < S.c.x) { return o; }
-  a *= S.a.w * F.look.w;
-  if (a < 0.003) { return o; }
-  let corner = vec2f(f32(vi & 1u) * 2.0 - 1.0, f32((vi >> 1u) & 1u) * 2.0 - 1.0);
-  o.pos = vec4f(q * 2.0 - 1.0 + corner * size * S.a.z * (F.res.x / S.d.x) / F.res.xy, 0.0, 1.0);
-  o.uv = corner;
-  o.col = vec4f(col, a);
-  return o;
-}
-@fragment
-fn fs(in: VOut) -> @location(0) vec4f {
-  let m = smoothstep(1.0, 0.4, length(in.uv)) * in.col.a;
-  return vec4f(in.col.rgb * m, m);
-}
-`;
+/**
+ * 404 の海の小舟。黒い影がひとり、穴のほうを向いて立っている（右へ進む）。
+ * 影は public/stage/rider.webp（/karu の主人公の立ち姿を、黒い影と細い縁の光に焼いたもの）。届くまでは、舟だけを描く
+ */
+const RIDER = { src: '/stage/rider.webp', x: 28, y: 5, w: 202, h: 196 };
+const skiff = (rider: ImageBitmap | null): PrintDef => ({
+  w: 270, h: 232, ox: 135, oy: 212,
+  layers: [
+    // 向こう側の舷
+    { color: '#0b0a0c', draw: (c) => { c.beginPath(); c.moveTo(18, 160); c.quadraticCurveTo(74, 186, 138, 186); c.quadraticCurveTo(206, 186, 254, 150); c.quadraticCurveTo(214, 200, 138, 202); c.quadraticCurveTo(64, 202, 18, 160); c.fill(); } },
+    { color: '#fff', draw: (c) => { if (rider) c.drawImage(rider, RIDER.x, RIDER.y, RIDER.w, RIDER.h); } },
+    // 手前の舷。板の継ぎ目と、縁に当たるわずかな光
+    { color: '#0d0c0e', draw: (c) => { c.beginPath(); c.moveTo(12, 152); c.quadraticCurveTo(70, 194, 138, 194); c.quadraticCurveTo(208, 194, 262, 138); c.quadraticCurveTo(250, 196, 214, 226); c.lineTo(58, 226); c.quadraticCurveTo(26, 200, 12, 152); c.fill(); } },
+    { color: 'rgba(120, 128, 136, 0.35)', draw: (c) => line(c, 0.7, () => { c.moveTo(22, 172); c.quadraticCurveTo(76, 206, 138, 206); c.quadraticCurveTo(206, 206, 252, 166); }) },
+    { color: 'rgba(214, 224, 234, 0.85)', draw: (c) => line(c, 1.1, () => { c.moveTo(150, 194); c.quadraticCurveTo(212, 191, 262, 138); }) },
+    { color: 'rgba(170, 180, 190, 0.4)', draw: (c) => line(c, 0.8, () => { c.moveTo(12, 152); c.quadraticCurveTo(70, 194, 150, 194); }) },
+    // 腰の灯。まわりの光は layers.ts の aura が足す
+    { color: '#ffb060', cls: 1, draw: (c) => { if (rider) ellipse(c, RIDER.x + 107, RIDER.y + 87, 3.4, 4.2); } },
+  ],
+});
 
 /* ── 出来事 ── */
 interface Env {
@@ -312,9 +258,11 @@ interface Env {
   wide: boolean;
   /** 右の余白（CSS px。フッターの本文の列の右端から画面の右端まで） */
   gutter: number;
+  /** 旅の終わりの海（dawn.ts）にいるか。false なら Hero か 404 の海 */
+  ending: boolean;
 }
 interface SlotState {
-  sprite: string | null;
+  picture: string | null;
   kind: number;
   x: number;
   y: number;
@@ -324,7 +272,6 @@ interface SlotState {
   flip: number;
   t: number;
   water: number;
-  size: number;
   seed: number;
 }
 interface Happening {
@@ -334,72 +281,42 @@ interface Happening {
   /** 進める。false を返したら終わり */
   step(dt: number, env: Env, s: SlotState[]): boolean;
 }
-
-export interface SeasideOptions {
-  device: GPUDevice;
-  common: string;
-  frameBuf: GPUBuffer;
-  hdr: GPUTextureFormat;
-  world: StageWorld;
+export interface SeaState {
+  width: number;
+  height: number;
+  time: number;
+  dt: number;
+  /** 動きを減らす設定 */
+  still: boolean;
+  horizon: number;
+  sunrise: number;
+  /** 旅の終わりの海か（船が水面に映る。最初の海とは、客船の現れる場所も違う） */
+  ending: boolean;
+  /** 海の見える度合い 0〜1 */
+  sea: number;
+  /** 帆船の x と大きさ（0 なら出さない）。404 の小舟は、水面の高さと濃さも決めて渡す */
+  boat: [number, number, number?, number?];
+  /** 灯台の x と明るさ（0 なら出さない） */
+  beacon: [number, number];
 }
+/** 灯台の灯の、水面からの高さ（CSS px） */
+export const BEACON_LAMP = 37;
+/** 豪華客船が見えている秒数 */
+const SHIP_TIME = 46;
 
-export function createSeaside(o: SeasideOptions) {
-  const { device, common, frameBuf, hdr, world } = o;
-
-  // 絵を粒にして 1 本のバッファに並べる
-  const ranges: Record<string, { first: number; count: number; step: number }> = {};
-  const allPts: number[] = [];
-  const allCols: number[] = [];
-  for (const [name, def] of Object.entries(SPRITES)) {
-    const { pts, cols } = rasterize(def);
-    ranges[name] = { first: allPts.length / 4, count: pts.length / 4, step: def.step };
-    allPts.push(...pts);
-    allCols.push(...cols);
+/** useImage = 絵をまとめた画像を描画側へ渡す。splash = 海に波紋を立てる（x, y は画面の割合）。nightmare = 404 の海（小舟だけがいる） */
+export function createSeaside(useImage: (image: OffscreenCanvas) => void, splash: (x: number, y: number, strength: number) => void, nightmare: boolean) {
+  const { image, prints } = createAtlas(nightmare ? { skiff: skiff(null) } : PICTURES);
+  useImage(image);
+  if (nightmare) {
+    fetch(RIDER.src).then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`${r.status}`)))).then((b) => createImageBitmap(b))
+      .then((rider) => useImage(createAtlas({ skiff: skiff(rider) }).image)).catch((e) => console.warn('[stage] 小舟の影を読み込めない', e));
   }
-  const buf = (data: Float32Array) => {
-    const b = device.createBuffer({ size: Math.max(16, data.byteLength), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    device.queue.writeBuffer(b, 0, data);
-    return b;
-  };
-  const ptsBuf = buf(new Float32Array(allPts));
-  const colsBuf = buf(new Float32Array(allCols));
 
-  const mod = device.createShaderModule({ code: SEASIDE_WGSL(common) });
-  const pipe = device.createRenderPipeline({
-    layout: 'auto',
-    vertex: { module: mod, entryPoint: 'vs' },
-    fragment: {
-      module: mod,
-      entryPoint: 'fs',
-      targets: [
-        {
-          format: hdr,
-          blend: {
-            color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
-            alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
-          },
-        },
-      ],
-    },
-    primitive: { topology: 'triangle-strip' },
-  });
-  const slotBufs = Array.from({ length: SLOTS }, () =>
-    device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }),
-  );
-  const groups = slotBufs.map((b) =>
-    device.createBindGroup({
-      layout: pipe.getBindGroupLayout(0),
-      entries: [
-        { binding: 0, resource: { buffer: frameBuf } },
-        { binding: 1, resource: { buffer: b } },
-        { binding: 2, resource: { buffer: ptsBuf } },
-        { binding: 3, resource: { buffer: colsBuf } },
-      ],
-    }),
-  );
-  const blank = (): SlotState => ({ sprite: null, kind: -1, x: 0, y: 0, scale: 1, alpha: 0, rot: 0, flip: 1, t: 0, water: -1, size: 1.4, seed: 0 });
+  const blank = (): SlotState => ({ picture: null, kind: -1, x: 0, y: 0, scale: 1, alpha: 0, rot: 0, flip: 1, t: 0, water: -1, seed: 0 });
   const slots: SlotState[] = Array.from({ length: SLOTS }, blank);
   const used = new Array<boolean>(SLOTS).fill(false);
+  const order = slots.map((_, k) => k);
   const take = (): number => {
     const k = used.indexOf(false);
     if (k >= 0) {
@@ -414,14 +331,13 @@ export function createSeaside(o: SeasideOptions) {
       slots[k] = blank();
     }
   };
-  const data = new Float32Array(16);
 
   /* 出来事の作り方 */
   const rand = (a: number, b: number) => a + Math.random() * (b - a);
   const seaY = (env: Env, v: number) => env.horizon * (1 - Math.pow(v, 1.7));
   /** 水しぶき（チャプン）と海の波紋 */
   const splashAt = (x: number, y: number, scale: number, strength: number): Happening | null => {
-    world.splash(x, y, strength);
+    splash(x, y, strength);
     const k = take();
     if (k < 0) return null;
     Object.assign(slots[k], { kind: KIND.splash, x, y, scale, alpha: 1, water: y });
@@ -439,14 +355,14 @@ export function createSeaside(o: SeasideOptions) {
   const extra: Happening[] = [];
 
   /** 跳ねる生き物（魚・イルカ）。p = 0〜1 で弧を描いて海に戻る */
-  const jumper = (sprite: string, env: Env, x0: number, v: number, dir: number, dist: number, height: number, dur: number, delay: number, scale: number): Happening | null => {
+  const jumper = (picture: string, env: Env, x0: number, v: number, dir: number, dist: number, height: number, dur: number, delay: number, scale: number): Happening | null => {
     const k = take();
     if (k < 0) return null;
     const y0 = seaY(env, v);
-    Object.assign(slots[k], { sprite, kind: KIND.sprite, scale, water: y0, flip: dir < 0 ? 1 : -1, alpha: 0 });
+    Object.assign(slots[k], { picture, kind: KIND.print, scale, water: y0, flip: dir < 0 ? 1 : -1, alpha: 0 });
     let landed = false;
     return {
-      name: sprite,
+      name: picture,
       t: -delay,
       slots: [k],
       step(dt, e) {
@@ -454,13 +370,12 @@ export function createSeaside(o: SeasideOptions) {
         const s = slots[k];
         if (this.t < 0) return true;
         const p = Math.min(1, this.t / dur);
-        if (!s.alpha) world.splash(x0, y0, 0.5 * scale);
+        if (!s.alpha) splash(x0, y0, 0.5 * scale);
         s.alpha = 1;
         s.x = x0 + (dir * dist * scale * p) / e.w;
         s.y = y0 + (height * scale * 4 * p * (1 - p)) / e.h;
         const dy = height * 4 * (1 - 2 * p);
         s.rot = Math.atan2(dir < 0 ? -dy : dy, dist);
-        s.size = ranges[sprite].step * 1.5;
         if (p >= 1 && !landed) {
           landed = true;
           const sp = splashAt(s.x, y0, scale, 1.4 * scale);
@@ -474,12 +389,14 @@ export function createSeaside(o: SeasideOptions) {
   const MAKERS: Record<string, { weight: number; ok: (e: Env) => boolean; make: (e: Env) => Happening[] }> = {
     ship: {
       weight: 2,
-      ok: () => !running('ship'),
+      ok: (e) => (e.ending || e.wide) && !running('ship'),
       make: (e) => {
+        if (running('ship')) return [];
         const k = take();
         if (k < 0) return [];
-        const scale = e.wide ? 1 : 0.55;
-        Object.assign(slots[k], { sprite: 'ship', kind: KIND.sprite, scale, alpha: 1, x: 1.1 + (112 * scale) / e.w, size: 1.5 });
+        // 水平線の霞の向こうに現れ、ゆっくり進んで、また霞に消える。Hero では縦書きの見出しを、日の出では太陽をよける
+        const x = e.ending ? (e.wide ? 0.87 : 0.92) : 0.75 - 200 / e.w;
+        Object.assign(slots[k], { picture: 'ship', kind: KIND.print, scale: e.wide ? 1 : 0.46, x });
         return [
           {
             name: 'ship',
@@ -488,10 +405,12 @@ export function createSeaside(o: SeasideOptions) {
             step(dt, env) {
               this.t += dt;
               const s = slots[k];
-              s.x -= dt * (env.wide ? 0.024 : 0.04);
-              s.y = env.horizon;
-              s.water = env.horizon - 1 / env.h;
-              return s.x > -0.1 - (112 * scale) / env.w;
+              s.x -= dt * 0.003;
+              s.y = env.horizon - 2 / env.h;
+              s.water = env.horizon;
+              // 遠い空気ごしなので、後ろの空が少し透ける
+              s.alpha = 0.74 * Math.min(1, this.t / 4, (SHIP_TIME - this.t) / 6);
+              return this.t < SHIP_TIME;
             },
           },
         ];
@@ -505,7 +424,7 @@ export function createSeaside(o: SeasideOptions) {
         if (k < 0) return [];
         const scale = e.wide ? 0.9 : 0.6;
         const v = rand(0.04, 0.09);
-        Object.assign(slots[k], { sprite: 'sailboat', kind: KIND.sprite, scale, alpha: 1, x: -0.05, size: 1.1 });
+        Object.assign(slots[k], { picture: 'sailboat', kind: KIND.print, scale, alpha: 1, x: -0.05 });
         return [
           {
             name: 'sailboat',
@@ -566,7 +485,7 @@ export function createSeaside(o: SeasideOptions) {
           return [];
         }
         Object.assign(slots[spout], { kind: KIND.spout, x, y: y0, scale, alpha: 1, water: y0 });
-        Object.assign(slots[tail], { sprite: 'whale', kind: KIND.sprite, x: x + (30 * scale) / e.w, y: y0, scale, alpha: 0, water: y0, size: 1.2 });
+        Object.assign(slots[tail], { picture: 'whale', kind: KIND.print, x: x + (30 * scale) / e.w, y: y0, scale, alpha: 0, water: y0 });
         let splashed = false;
         return [
           {
@@ -649,7 +568,7 @@ export function createSeaside(o: SeasideOptions) {
         const k = take();
         if (k < 0) return [];
         const scale = e.wide ? 1 : 0.65;
-        Object.assign(slots[k], { sprite: 'balloon', kind: KIND.sprite, scale, alpha: 0, x: e.wide ? 1.04 : 1.08, y: e.wide ? 0.68 : 0.9, size: 1.05 });
+        Object.assign(slots[k], { picture: 'balloon', kind: KIND.print, scale, alpha: 0, x: e.wide ? 1.04 : 1.08, y: e.wide ? 0.68 : 0.9 });
         return [
           {
             name: 'balloon',
@@ -671,11 +590,11 @@ export function createSeaside(o: SeasideOptions) {
     girl: {
       weight: 2.5,
       ok: (e) => e.wide && e.rise > 0.5 && e.gutter >= 128 && !running('girl'),
-      make: (e) => {
+      make: () => {
         const k = take();
         if (k < 0) return [];
         const stay = rand(28, 40);
-        Object.assign(slots[k], { sprite: 'girl', kind: KIND.sprite, scale: 1, alpha: 0, size: 1.25 });
+        Object.assign(slots[k], { picture: 'girl', kind: KIND.print, scale: 1, alpha: 0 });
         return [
           {
             name: 'girl',
@@ -699,8 +618,9 @@ export function createSeaside(o: SeasideOptions) {
   };
 
   const active: Happening[] = [];
-  // 帆船は出来事とは別に、いつも海にいる（位置と大きさは scene.ts の voyage が決める）
+  // 帆船は出来事とは別に、いつも海にいる（位置と大きさは scene.ts が決める）
   let boat = -1;
+  let beacon = -1;
   const running = (name: string) => active.some((h) => h.name === name || h.name.startsWith(name));
   const params = new URLSearchParams(location.search);
   const debug = params.has('sea');
@@ -709,7 +629,7 @@ export function createSeaside(o: SeasideOptions) {
   let clock = 0;
 
   const spawn = (env: Env) => {
-    if (forced === 'none') return;
+    if (forced === 'none' || nightmare) return;
     const names = forced && MAKERS[forced] ? [forced] : Object.keys(MAKERS).filter((n) => MAKERS[n].ok(env));
     if (!names.length) return;
     const total = names.reduce((s, n) => s + MAKERS[n].weight, 0);
@@ -736,81 +656,76 @@ export function createSeaside(o: SeasideOptions) {
     extra.splice(0).forEach((h) => h.slots.forEach(free));
   };
 
-  const write = (f: FrameState, cssW: number, cssH: number) => {
-    for (let k = 0; k < SLOTS; k++) {
-      if (!used[k]) continue;
+  /** 枠を frame に書き、描くものの一覧に足す */
+  const write = (frame: Frame, draws: Draw[], reflect: boolean) => {
+    // 水面の位置が高い（遠い）ものから描き、手前のものを上に重ねる
+    order.sort((a, b) => slots[b].water - slots[a].water);
+    for (const k of order) {
       const s = slots[k];
-      data.set([s.x, s.y, s.scale, s.alpha, s.rot, s.flip, s.kind, s.t, s.water, s.size, s.seed, 0, cssW, cssH, f.time, f.sunrise]);
-      device.queue.writeBuffer(slotBufs[k], 0, data);
+      if (!used[k] || s.alpha <= 0) continue;
+      const at = S.slots + k * 5;
+      put(frame, at, s.x, s.y, s.scale, s.alpha);
+      put(frame, at + 1, s.rot, s.flip, s.kind, s.t);
+      const print = s.kind === KIND.print ? prints.get(s.picture ?? '') : null;
+      put(frame, at + 2, s.water, s.seed, print?.extra ?? 0, MORNING[s.picture ?? ''] ?? 0.7);
+      if (print) {
+        put(frame, at + 3, ...print.box);
+        put(frame, at + 4, ...print.rect);
+        if (s.picture === 'skiff' || (reflect && (s.picture === 'voyager' || s.picture === 'ship'))) draws.push({ layer: 'prints', count: 1, first: k + 256 });
+        draws.push({ layer: 'prints', count: 1, first: k });
+      } else if (KIND_COUNT[s.kind]) draws.push({ layer: 'sprites', count: KIND_COUNT[s.kind], first: slotFirst(k) });
     }
   };
 
   return {
-    update(f: FrameState, cssW: number, cssH: number) {
-      const env: Env = {
-        w: cssW,
-        h: cssH,
-        horizon: f.horizon,
-        rise: f.sunrise,
-        wide: cssW / cssH > 1,
-        gutter,
-      };
-      if (f.boat[1] <= 0 && boat >= 0) {
+    update(o: SeaState, frame: Frame, draws: Draw[]): void {
+      const env: Env = { w: o.width, h: o.height, horizon: o.horizon, rise: o.sunrise, wide: o.width / o.height > 1, gutter, ending: o.ending };
+      if (o.boat[1] <= 0 && boat >= 0) {
         free(boat);
         boat = -1;
       }
-      if (f.boat[1] > 0) {
+      if (o.boat[1] > 0) {
         if (boat < 0) boat = take();
         const s = slots[boat];
-        const sway = f.snap ? 0 : f.time;
-        Object.assign(s, { sprite: 'voyager', kind: KIND.sprite, x: f.boat[0], scale: f.boat[1], alpha: f.sea * Math.min(1, f.horizon / 0.1), size: 1.6 });
-        s.y = seaY(env, 0.1) + (Math.sin(sway * 0.9) * 1.6 * s.scale) / cssH;
-        s.water = seaY(env, 0.1) - 1 / cssH;
-        s.rot = Math.sin(sway * 0.7) * 0.022;
+        const sway = o.still ? 0 : o.time;
+        const y = o.boat[2] ?? seaY(env, 0.1);
+        Object.assign(s, {
+          picture: nightmare ? 'skiff' : 'voyager', kind: KIND.print, x: o.boat[0], scale: o.boat[1], alpha: o.sea * Math.min(1, o.horizon / 0.1) * (o.boat[3] ?? 1),
+          y: y + (Math.sin(sway * 0.9) * 1.6 * o.boat[1]) / env.h, water: y - 1 / env.h, rot: nightmare ? Math.sin(sway * 0.55) * 0.018 : Math.sin(sway * 0.7) * 0.022,
+        });
       }
-      if (f.snap || f.horizon < 0.04 || f.sea < 0.9) {
+      if (o.beacon[1] <= 0 && beacon >= 0) {
+        free(beacon);
+        beacon = -1;
+      }
+      if (o.beacon[1] > 0) {
+        if (beacon < 0) beacon = take();
+        if (beacon >= 0) Object.assign(slots[beacon], { picture: 'beacon', kind: KIND.print, x: o.beacon[0], y: o.horizon, water: o.horizon - 0.5 / env.h, alpha: o.beacon[1], scale: env.wide ? 1 : 0.7 });
+      }
+      if (o.still || o.horizon < 0.04 || o.sea < 0.9) {
         if (active.length) clear();
         next = 0;
-        write(f, cssW, cssH);
-        return;
-      }
-      clock += f.dt;
-      if (!next) next = clock + (debug ? 1 : 2.5);
-      // 同時に起きるのは 3 つまで（長い出来事が続いていても、ほかが起きる余地を残す）
-      if (clock >= next) {
-        next = clock + (debug ? rand(1.5, 3) : rand(4, 10));
-        if (active.length < 3 || debug) spawn(env);
-      }
-      for (const list of [active, extra]) {
-        for (let i = list.length - 1; i >= 0; i--) {
-          if (!list[i].step(f.dt, env, slots)) {
-            list[i].slots.forEach(free);
-            list.splice(i, 1);
+      } else {
+        clock += o.dt;
+        if (!next) next = clock + (debug ? 1 : 2.5);
+        // 同時に起きるのは 3 つまで（長い出来事が続いていても、ほかが起きる余地を残す）
+        if (clock >= next) {
+          next = clock + (debug ? rand(1.5, 3) : rand(4, 10));
+          if (active.length < 3 || debug) spawn(env);
+        }
+        for (const list of [active, extra]) {
+          for (let i = list.length - 1; i >= 0; i--) {
+            if (!list[i].step(o.dt, env, slots)) {
+              list[i].slots.forEach(free);
+              list.splice(i, 1);
+            }
           }
         }
       }
-      write(f, cssW, cssH);
+      write(frame, draws, o.ending);
     },
-    draw(rp: GPURenderPassEncoder) {
-      let set = false;
-      for (let k = 0; k < SLOTS; k++) {
-        const s = slots[k];
-        if (!used[k] || s.alpha <= 0) continue;
-        if (!set) {
-          rp.setPipeline(pipe);
-          set = true;
-        }
-        rp.setBindGroup(0, groups[k]);
-        if (s.kind === KIND.sprite && s.sprite) {
-          const r = ranges[s.sprite];
-          rp.draw(4, r.count, 0, r.first);
-        } else rp.draw(4, PROC_COUNT[s.kind] ?? 0);
-      }
-    },
-    destroy() {
+    destroy(): void {
       ro.disconnect();
-      clear();
-      [ptsBuf, colsBuf, ...slotBufs].forEach((b) => b.destroy());
     },
   };
 }

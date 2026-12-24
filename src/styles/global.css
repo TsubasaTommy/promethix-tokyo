@@ -4,7 +4,7 @@
    DOM は静かな組版に徹し、火の色は灯（リンクの下線・通り過ぎた工程・ホバー）にだけ使う。
 
    書体は2つ。見出し・数字・技術名は明朝（Zen Old Mincho）、本文と UI は Zen Kaku Gothic New。
-   フォントは public/fonts.css で自己ホスト（Base.astro が <link> で読み込む）。 */
+   フォントは fonts.css（scripts/subset-fonts.py が作る）で自己ホスト。 */
 :root {
   /* 夜の地。背面のステージが描けないときの背景 */
   --night:       #0d1d30;
@@ -98,12 +98,18 @@ p { margin: 0; line-break: strict; word-break: auto-phrase; text-wrap: pretty; }
 /* ── 背面の WebGPU / WebGL2 ステージ（src/lib/stage/） ── */
 .ember-stage {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
   width: 100%;
-  height: 100%;
+  /* スマホのアドレスバーが出入りしても大きさが変わらない高さにする（変わるたびに描画先を作り直すことになる） */
+  height: 100vh;
+  height: 100lvh;
   z-index: 0;
   pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.9s ease;
 }
+html.has-ember .ember-stage { opacity: 1; }
 main, .site-footer { position: relative; z-index: 1; }
 
 /* ── 点火（一字ずつ火がつく文字） ──
@@ -186,7 +192,7 @@ main, .site-footer { position: relative; z-index: 1; }
   width: min(33em, 46vw);
   animation: rise 1.4s var(--ease-out) 1.6s both;
 }
-.hero__pitch p { font-size: 0.98rem; line-height: 2; color: var(--ash); }
+.hero__pitch p { font-size: 0.98rem; line-height: 2; color: var(--ash); text-shadow: 0 0 10px rgba(4, 10, 24, 0.85), 0 0 3px rgba(4, 10, 24, 0.6); }
 .hero__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 30px; margin-top: 22px; }
 /* 幅が狭いときは、中央の月の道に文字がかからないように細くする */
 @media (max-width: 1100px) { .hero__br { display: none; } .hero__pitch { width: 35vw; } }
@@ -336,38 +342,56 @@ main, .site-footer { position: relative; z-index: 1; }
 [data-copy-badge][data-state='ok'] { color: var(--gold); }
 [data-copy-badge][data-state='error'] { color: #f0a0a0; }
 
-/* ── 火の核の仕掛け（src/lib/stage/gimmicks.ts） ── */
-/* カーソルの案内: 火を持っている間だけ運び先を出す（火の核に乗せただけでは何も出さない） */
-[data-cursor]::before {
-  position: absolute;
-  left: calc(100% + 12px);
-  top: 50%;
-  transform: translateY(-50%);
-  white-space: nowrap;
-  font-family: var(--font-body);
-  font-size: 0.72rem;
-  letter-spacing: 0.04em;
-  color: var(--gold);
-  /* 火の上でも読めるよう、夜色の札に載せる */
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: rgba(5, 8, 34, 0.85);
+/* ── 背面のステージの仕掛け（src/lib/stage/play.ts） ── */
+/* 長押しで星を集めている間、カーソルの輪が満ちていく（<html data-gather>。満ちるまでの 2.2 秒は play.ts の FULL） */
+html[data-gather] [data-cursor] {
+  border-color: var(--gold);
+  background: rgba(255, 213, 138, 0.28);
+  box-shadow: 0 0 34px 8px rgba(255, 178, 92, 0.5);
+  transition: opacity 0.3s ease, background 2.2s linear, box-shadow 2.2s linear, border-color 0.4s ease;
 }
-html[data-torch] [data-cursor]::before { content: 'お問い合わせのボタンへ運ぶ'; }
-html[data-torch] [data-cursor] { border-color: var(--ember); }
 
-/* 運んできた火が灯ったボタン */
-html [data-torch-target].is-lit {
-  border-color: var(--ember);
-  background: rgba(255, 138, 61, 0.16);
-  box-shadow: 0 0 0 1px rgba(255, 138, 61, 0.45), 0 0 46px rgba(255, 138, 61, 0.42);
+/* 指した星座の名前。位置は scene.ts が transform で書く */
+.star-name {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  letter-spacing: 0.2em;
+  color: #d9e6f7;
+  text-shadow: 0 0 12px rgba(4, 10, 24, 0.9);
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.5s ease;
 }
-@media (prefers-reduced-motion: no-preference) {
-  html [data-torch-target].is-lit { animation: torch-lit 0.9s var(--ease-out); }
+.star-name.is-on { opacity: 0.85; }
+
+/* 旅の時刻（Base.astro の [data-night-clock]。文言は scene.ts が入れる）。左の余白が十分にある画面だけ */
+.night-clock {
+  position: fixed;
+  left: 34px;
+  top: 50%;
+  z-index: 2;
+  margin: 0;
+  transform: translateY(-50%);
+  writing-mode: vertical-rl;
+  font-family: var(--font-display);
+  font-size: 0.82rem;
+  letter-spacing: 0.32em;
+  white-space: nowrap;
+  color: var(--smoke);
+  text-shadow: 0 0 8px rgba(2, 6, 16, 0.9), 0 0 2px rgba(2, 6, 16, 0.7);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 1.2s ease 0.6s;
 }
-@keyframes torch-lit {
-  from { transform: scale(1.08); }
-}
+.night-clock.is-on { opacity: 0.82; }
+html[data-dawn] .night-clock { color: var(--ash); }
+@media (max-width: 1260px) { .night-clock { display: none; } }
 
 /* 短い知らせ（文言は scene.ts が入れて .is-on を付ける）。backdrop-filter は使わず半透明の塗りにする */
 .stage-toast {
@@ -414,12 +438,33 @@ html [data-torch-target].is-lit {
   will-change: transform, opacity;
 }
 
-/* 火で線を描く・火の核をつかんでいる間は文字を選択しない（src/lib/stage/gimmicks.ts が <html data-no-select> を付ける） */
+/* 星屑の線を描く・星を集めている間は文字を選択しない（src/lib/stage/play.ts が <html data-no-select> を付ける） */
 html[data-no-select] { user-select: none; -webkit-user-select: none; }
 
 /* 章のあいだの、文字のない区間。背面のステージが見せ場を描く（使えない環境では詰める） */
-.interlude { height: 30svh; }
+.interlude { position: relative; height: 30svh; }
+/* 景色に添えるひとこと。月は左上の暗い空、突入は炎のまん中に置く。雲と最後の海は、景色だけを見せる */
+.interlude__line {
+  position: absolute;
+  top: 34%;
+  left: max(11vw, calc((100vw - 1128px) / 2));
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(1.3rem, 2.2vw, 2.1rem);
+  line-height: 1;
+  letter-spacing: 0.22em;
+  writing-mode: vertical-rl;
+  white-space: nowrap;
+  color: var(--ash);
+  text-shadow: 0 0 26px rgba(2, 6, 16, 0.85), 0 0 5px rgba(2, 6, 16, 0.6);
+  /* 夜空のダブルクリック（流星群）で選択されないようにする */
+  -webkit-user-select: none;
+  user-select: none;
+}
+.interlude[data-interlude='entry'] .interlude__line { top: 30%; left: 50%; transform: translateX(-50%); }
 html.has-ember .interlude { height: 135svh; }
 html.has-ember .interlude[data-interlude='clouds'] { height: 190svh; }
+html.has-ember .interlude[data-interlude='landfall'] { height: 170svh; }
 @media (max-width: 760px) { html.has-ember .interlude { height: 105svh; } html.has-ember .interlude[data-interlude='clouds'] { height: 150svh; } }
 @media (prefers-reduced-motion: reduce) { html.has-ember .interlude[data-interlude] { height: 70svh; } }

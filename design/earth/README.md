@@ -1,6 +1,6 @@
-# 網の地球の元データ
+# 夜の地球の元データ
 
-背面の火のステージの形 3「網の地球」（`src/lib/stage/`）が引く表 `public/stage/earth-mesh.bin` の元画像。
+背面のステージの旅（`src/lib/stage/journey.ts`）で、地球の球に貼る画像 `public/stage/earth.webp` の元画像。
 
 ## 出典
 
@@ -15,10 +15,7 @@ curl -sL -A 'Mozilla/5.0' -o design/earth/earth-at-night-2048.jpg \
 ## 再生成
 
 ```sh
-pnpm gen:earth                          # 画像 → public/stage/earth-mesh.bin（続けて検証も走る）
-node scripts/generate-earth.mjs --check # 検証だけ
+pnpm gen:globes   # design/moon/・design/earth/ の画像 → public/stage/moon.webp / earth.webp
 ```
 
-同じ画像から、旅の地球 `public/stage/earth.webp` も作る（`pnpm gen:globes`。`scripts/generate-globes.mjs`）。
-
-形式・点の数・東京の向きは `scripts/generate-earth.mjs` の冒頭と `src/lib/stage/geo.ts` に書いてある（両方を一致させること）。
+形式は `scripts/generate-globes.mjs` の冒頭に書いてある（`journey.ts` と一致させること）。

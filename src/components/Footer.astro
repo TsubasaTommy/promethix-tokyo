@@ -1,6 +1,6 @@
 ---
 import Brand from '@/components/Brand.astro';
-import { company, companyFullName, siteNav } from '@/data/site';
+import { addressLine, company, companyFullName, siteNav } from '@/data/site';
 
 const year = new Date().getFullYear();
 // トップ以外（404 など）からはトップへ戻ってから各 section へ移る
@@ -18,6 +18,7 @@ const base = Astro.url.pathname === '/' ? '' : '/';
 
     <div class="site-footer__bottom">
       <a class="site-footer__mail" href={`mailto:${company.email}`}>{company.email}</a>
+      <address class="site-footer__address">{addressLine}</address>
       <small class="site-footer__copy">© {year} {companyFullName}</small>
     </div>
   </div>
@@ -36,10 +37,12 @@ const base = Astro.url.pathname === '/' ? '' : '/';
 
 <style>
   .site-footer {
-    background: linear-gradient(180deg, transparent, rgba(5, 11, 24, 0.6));
+    background: linear-gradient(180deg, transparent, rgba(5, 11, 24, 0.45) 40%, rgba(5, 11, 24, 0.65));
     color: var(--ash);
     padding: 44px 0 36px;
     border-top: var(--rule);
+    /* 海にのびる太陽と月の光の道に重なっても読めるように、文字のまわりだけを暗くする */
+    text-shadow: 0 0 2px rgba(20, 9, 30, 0.95), 0 0 5px rgba(20, 9, 30, 0.95), 0 0 10px rgba(20, 9, 30, 0.85), 0 0 18px rgba(20, 9, 30, 0.75);
   }
 
   .site-footer__top {
@@ -57,12 +60,16 @@ const base = Astro.url.pathname === '/' ? '' : '/';
     flex-wrap: wrap;
     gap: 6px 20px;
   }
+  /* 4つずつ2段に組み、中央にのびる太陽の光の道をよける */
+  @media (min-width: 601px) {
+    .site-footer__nav { display: grid; grid-template-columns: repeat(4, auto); gap: 8px 26px; }
+  }
   .site-footer__nav a {
     font-family: var(--font-ui);
     font-size: 0.78rem;
     font-weight: 600;
-    /* 背面は波の粒が動く海なので、淡すぎない色にする */
-    color: var(--smoke);
+    /* 背面は波の粒が動く海なので、明るい色にする */
+    color: var(--ash);
   }
   .site-footer__nav a:hover { color: var(--gold); }
 
@@ -82,6 +89,12 @@ const base = Astro.url.pathname === '/' ? '' : '/';
     color: var(--smoke);
   }
   .site-footer__mail:hover { color: var(--gold); }
+
+  .site-footer__address {
+    font-style: normal;
+    font-size: 0.76rem;
+    color: var(--smoke);
+  }
 
   .site-footer__copy {
     font-family: var(--font-ui);

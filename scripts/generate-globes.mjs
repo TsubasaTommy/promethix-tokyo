@@ -2,7 +2,8 @@
 // 背面のステージの旅（src/lib/stage/journey.ts）が、月と地球の球に貼る。
 //
 // 形式（journey.ts と一致させること）: どちらもグレースケールで、正距円筒図法の帯を縦に積む。
-//   moon.webp   上から 明るさ / 法線の東向き成分 / 法線の北向き成分（0.5 = 傾きなし）。経度は表側の ±130° だけ
+//   moon.webp   上の 2/3 に明るさ（経度は表側の ±130° だけ）。下の 1/3 に、半分の大きさの傾きを
+//               東向き・北向きの順に横に並べる（0〜1 が傾き -2〜2）。さらに細かい凹凸は、シェーダーが明るさの差から足す
 //   earth.webp  上から 街の灯 / 陸の明るさ。経度は ±180°
 //
 // 元画像と出典は design/moon/README.md と design/earth/README.md
@@ -27,60 +28,55 @@ function loadSharp() {
 const sharp = loadSharp();
 const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
 
-async function write(name, w, h, tiles, quality) {
+async function write(name, width, height, data, quality) {
   const out = resolve(root, 'public/stage', name);
   mkdirSync(dirname(out), { recursive: true });
-  const buf = Buffer.concat(tiles.map((t) => Buffer.from(t)));
-  await sharp(buf, { raw: { width: w, height: h * tiles.length, channels: 1 } })
-    .webp({ quality, effort: 6 })
-    .toFile(out);
-  console.log(`${name}: ${w}×${h * tiles.length}, ${Math.round(statSync(out).size / 1024)}KB`);
+  await sharp(data, { raw: { width, height, channels: 1 } }).webp({ quality, effort: 6 }).toFile(out);
+  console.log(`${name}: ${width}×${height}, ${Math.round(statSync(out).size / 1024)}KB`);
 }
 
 async function moon() {
   const LON = 130;
-  const W = 1408;
-  const H = 832;
-  const FULL = Math.round((W * 180) / LON);
-  const left = Math.round((FULL - W) / 2);
-  const read = (file) =>
-    sharp(resolve(root, 'design/moon', file)).resize(FULL, H, { fit: 'fill' }).extract({ left, top: 0, width: W, height: H }).greyscale().raw();
-  const color = await read('moon-color.jpg').toBuffer();
-  // 標高図は 8bit・1280px なので、ならして階段を消し、細かい凹凸は明るさの差（クレーターの縁は明るい）から足す
-  const smooth = await sharp(resolve(root, 'design/moon/moon-height.jpg'))
-    .greyscale()
-    .blur(1.1)
-    .resize(FULL, H, { fit: 'fill', kernel: 'cubic' })
-    .extract({ left, top: 0, width: W, height: H })
-    .raw()
-    .toBuffer();
-  const wide = await sharp(color, { raw: { width: W, height: H, channels: 1 } }).blur(5).toColourspace('b-w').raw().toBuffer();
-  for (const [name, b] of Object.entries({ color, smooth, wide })) if (b.length !== W * H) throw new Error(`${name} が1チャンネルではありません（${b.length / W / H}）`);
-  // 8bit の段が傾きの縞になるので、小数のままもう一度ならす
-  let soft = Float32Array.from(smooth);
-  for (let pass = 0; pass < 6; pass++) {
-    const step = pass % 2 ? W : 1;
+  // 元画像（2600×1300）の解像度をそのまま使う
+  const W = 1872;
+  const H = 1296;
+  const SMALL = 2;
+  const [w, h] = [W / SMALL, H / SMALL];
+  /** 表側の ±130° だけを切り出す */
+  const cut = (file, width, height, prepare = (image) => image) => {
+    const full = Math.round((width * 180) / LON);
+    return prepare(sharp(resolve(root, 'design/moon', file)).greyscale())
+      .resize(full, height, { fit: 'fill', kernel: 'cubic' })
+      .extract({ left: Math.round((full - width) / 2), top: 0, width, height })
+      .toColourspace('b-w')
+      .raw()
+      .toBuffer();
+  };
+  const color = await cut('moon-color.jpg', W, H);
+  // 標高図は 8bit なので、縮める前にならして階段を消す
+  const height = await cut('moon-height.jpg', w, h, (image) => image.blur(1.1));
+  if (color.length !== W * H || height.length !== w * h) throw new Error('1チャンネルになっていません');
+  let soft = Float32Array.from(height);
+  for (const step of [1, w]) {
     const next = Float32Array.from(soft);
-    for (let i = step * 2; i < W * H - step * 2; i++)
-      next[i] = (soft[i - step * 2] + soft[i + step * 2] + 4 * (soft[i - step] + soft[i + step]) + 6 * soft[i]) / 16;
+    for (let i = step; i < w * h - step; i++) next[i] = (soft[i - step] + soft[i + step] + 2 * soft[i]) / 4;
     soft = next;
   }
-  const relief = new Float32Array(W * H);
-  for (let i = 0; i < W * H; i++) relief[i] = soft[i] + (color[i] - wide[i]) * 0.16;
-  const at = (x, y) => relief[Math.max(0, Math.min(H - 1, y)) * W + Math.max(0, Math.min(W - 1, x))];
-  const nx = new Uint8Array(W * H);
-  const ny = new Uint8Array(W * H);
+  const at = (x, y) => soft[Math.max(0, Math.min(h - 1, y)) * w + Math.max(0, Math.min(w - 1, x))];
   // 傾きは実物より強調する（大写しでもクレーターの陰影が読めるように）
-  const K = 13;
-  for (let y = 0; y < H; y++) {
-    const c = Math.max(0.2, Math.cos((0.5 - (y + 0.5) / H) * Math.PI));
-    for (let x = 0; x < W; x++) {
-      const i = y * W + x;
-      nx[i] = clamp(127.5 - ((at(x + 1, y) - at(x - 1, y)) * K) / c);
-      ny[i] = clamp(127.5 + (at(x, y + 1) - at(x, y - 1)) * K);
+  const K = 17 / SMALL;
+  const pack = (slope) => clamp(127.5 + slope * 0.5);
+  const sheet = Buffer.alloc(W * (H + h), 128);
+  color.copy(sheet);
+  for (let y = 0; y < h; y++) {
+    const c = Math.max(0.2, Math.cos((0.5 - (y + 0.5) / h) * Math.PI));
+    for (let x = 0; x < w; x++) {
+      const i = (H + y) * W + x;
+      sheet[i] = pack(-((at(x + 1, y) - at(x - 1, y)) * K) / c);
+      sheet[i + w] = pack((at(x, y + 1) - at(x, y - 1)) * K);
     }
   }
-  await write('moon.webp', W, H, [color, nx, ny], 46);
+  await write('moon.webp', W, H + h, sheet, 58);
 }
 
 async function earth() {
@@ -102,7 +98,7 @@ async function earth() {
   // JPEG のざらつきが海岸線に出るので、陸だけならす
   const coast = await sharp(land, { raw: { width: W, height: H, channels: 1 } }).median(3).blur(1).toColourspace('b-w').raw().toBuffer();
   if (coast.length !== W * H) throw new Error('coast が1チャンネルではありません');
-  await write('earth.webp', W, H, [lights, coast], 70);
+  await write('earth.webp', W, H * 2, Buffer.concat([lights, coast]), 70);
 }
 
 await Promise.all([moon(), earth()]);

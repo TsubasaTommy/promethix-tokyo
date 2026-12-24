@@ -1,4 +1,5 @@
 ---
+import '../styles/fonts.css';
 import '../styles/global.css';
 import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
@@ -47,13 +48,10 @@ const ogImageUrl = Astro.site ? new URL(ogImage, Astro.site).href : ogImage;
          描画前に実行される必要があるため <head> のインラインで置く -->
     <script is:inline>document.documentElement.dataset.js = '';</script>
 
-    <!-- 自己ホストフォント（Zen Kaku Gothic New / Zen Old Mincho）。実体は public/fonts/。
-         描画をブロックしないよう media="print" で読み込み、下のモジュールスクリプトが
-         media を all に切り替える（font-display: swap なのでフォント到着前もフォールバックで
-         本文が読める）。onload 属性を使わないのは、インラインイベントハンドラだと
-         CSP を厳しくした際に動かなくなるため -->
-    <link rel="stylesheet" href="/fonts.css" media="print" data-font-css />
-    <noscript><link rel="stylesheet" href="/fonts.css" /></noscript>
+    <!-- 自己ホストフォント。@font-face は src/styles/fonts.css（scripts/subset-fonts.py が作る）。
+         最初の画面に出る見出しと本文の2つだけ、先に取りに行かせる -->
+    <link rel="preload" href="/fonts/zen-old-mincho-700.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/zen-kaku-gothic-new-400.woff2" as="font" type="font/woff2" crossorigin />
 
     <link rel="canonical" href={canonical} />
 
@@ -89,8 +87,8 @@ const ogImageUrl = Astro.site ? new URL(ogImage, Astro.site).href : ogImage;
     <!-- カスタムカーソル。視覚的な演出だけなので支援技術からは隠す。制御は src/lib/ui-chrome.ts -->
     <div data-cursor aria-hidden="true"></div>
 
-    <!-- ページ全体の背面に敷く WebGPU / WebGL2 のステージ（夜空と火の核）。装飾なので支援技術からは隠す。
-         制御は src/lib/stage/（WebGPU、無ければ WebGL2）。形の切り替えは各 section の data-ember で決まる -->
+    <!-- ページ全体の背面に敷く WebGPU / WebGL2 のステージ（夜の航海）。装飾なので支援技術からは隠す。
+         制御は src/lib/stage/。どの景色になるかは各 section の data-journey とスクロール位置で決まる -->
     <canvas class="ember-stage" data-ember-canvas aria-hidden="true"></canvas>
 
     <a href="#main" class="skip-link">本文へスキップ</a>
@@ -100,13 +98,16 @@ const ogImageUrl = Astro.site ? new URL(ogImage, Astro.site).href : ogImage;
     </main>
     <Footer />
 
-    <!-- 火の核の仕掛け（火を受け取った・届いた・花火）の短い知らせ。文言は src/lib/stage/scene.ts が入れる -->
+    <!-- ポインタで指した星座の名前（src/lib/stage/scene.ts が入れて動かす） -->
+    <p class="star-name" data-star-name aria-hidden="true"></p>
+
+    <!-- 旅の時刻。出発は午後十一時三十五分、着くのは日の出の午前四時四十七分（src/lib/stage/scene.ts が進める） -->
+    <p class="night-clock" data-night-clock aria-hidden="true"></p>
+
+    <!-- 仕掛け（花火・おかえり）の短い知らせ。文言は src/lib/stage/ が入れる -->
     <p class="stage-toast" data-stage-toast role="status" aria-live="polite"></p>
 
     <script>
-      // 非ブロッキングで読み込んだフォントCSSを有効化する（<head> の media="print" を外す）
-      document.querySelector('link[data-font-css]')?.setAttribute('media', 'all');
-
       // 全ページ共通の挙動（出現アニメ・カーソル・進捗・カウンタ・コピー / 点火・火影・工程の火・ヘッダー）
       import { initUiChrome } from '@/lib/ui-chrome';
       import { initMotion } from '@/lib/motion';

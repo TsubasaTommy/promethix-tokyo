@@ -17,7 +17,7 @@
 - **OGP**: 絵は描き起こさず、本体の背面のステージ（月夜の海）をそのまま撮り、Hero と同じ縦書きの見出しを重ねる。
   正方形に切り抜かれても、月と船と光の道が残る。
 
-`moon/` と `earth/` は、背面のステージが使う画像の元データです（それぞれの README を参照）。
+`moon/`・`earth/`・`stars/` は、背面のステージが使う画像と星空の元データです（それぞれの README を参照）。
 
 ## 再生成
 
@@ -27,7 +27,7 @@ pnpm gen:images
 pnpm build       # 作り直した画像を dist/ に入れる
 ```
 
-実体は `scripts/generate-images.mjs`。ロゴと OGP は手元の Google Chrome（別の場所にあるときは環境変数 `CHROME_PATH`）で描き、
+実体は `scripts/generate-images.mjs`。ロゴと OGP は手元の Google Chrome（`scripts/chrome.mjs` が起動する。別の場所にあるときは環境変数 `CHROME_PATH`）で描き、
 縮小と圧縮には Astro が依存として持つ `sharp` を使います。
 
 > SNS は OGP 画像をしばらくキャッシュします。`og.jpg` を差し替えたら、Facebook などの共有デバッガで取得し直してください。

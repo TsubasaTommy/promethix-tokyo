@@ -1,0 +1,193 @@
+/* 「海図の外」の画面。景色が主役なので、文字は端に小さく置く */
+.depths {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: #000;
+  color: #ece6da;
+  font-family: var(--font-body);
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  overscroll-behavior: none;
+}
+.depths::backdrop { background: #000; }
+.depths canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.depths p { margin: 0; }
+.depths button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.depths:focus-visible { outline: none; }
+.depths :focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; }
+
+/* ── 遊んでいる間の表示 ── */
+.depths__hud { position: absolute; inset: 0; pointer-events: none; transition: opacity 0.5s ease; text-shadow: 0 0 10px #000, 0 0 4px #000, 0 0 2px #000, 0 1px 2px #000; }
+.depths[data-state]:not([data-state='play']) .depths__hud { opacity: 0; }
+.depths__dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  margin: -2px;
+  border-radius: 50%;
+  background: rgba(236, 230, 218, 0.42);
+  transition: transform 0.2s ease, background 0.2s ease;
+}
+.depths[data-focus] .depths__dot { background: var(--gold); transform: scale(1.9); }
+.depths__prompt {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 34px);
+  transform: translateX(-50%);
+  font-size: 0.94rem;
+  white-space: nowrap;
+  padding: 0.35em 2em;
+  background: linear-gradient(90deg, transparent, rgba(3, 4, 7, 0.72) 16%, rgba(3, 4, 7, 0.72) 84%, transparent);
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+.depths[data-focus] .depths__prompt { opacity: 1; }
+.depths__goal { position: absolute; left: max(24px, env(safe-area-inset-left)); top: max(22px, env(safe-area-inset-top)); font-size: 0.86rem; color: #c3cddb; }
+.depths__kana {
+  position: absolute;
+  right: max(28px, env(safe-area-inset-right));
+  top: max(16px, env(safe-area-inset-top));
+  display: flex;
+  gap: 0.5em;
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+}
+.depths__kana span { opacity: 0; transition: opacity 1.4s ease; color: #8fe6cd; }
+.depths__kana span.is-on { opacity: 1; }
+/* 油の残り。灯のそばの細い線 */
+.depths__oil { position: absolute; left: max(24px, env(safe-area-inset-left)); bottom: max(26px, env(safe-area-inset-bottom)); width: 128px; opacity: 0; transition: opacity 0.6s ease; }
+.depths__oil.is-on { opacity: 1; }
+.depths__oil i { display: block; height: 2px; background: rgba(236, 230, 218, 0.2); }
+.depths__oil b { display: block; height: 2px; margin-top: -2px; background: var(--gold); transform-origin: left; }
+.depths__oil.is-low b { background: var(--ember); }
+.depths__say {
+  position: absolute;
+  left: 50%;
+  bottom: 13%;
+  width: max-content;
+  max-width: min(36em, calc(100% - 24px));
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  padding: 0.35em 2.4em;
+  background: linear-gradient(90deg, transparent, rgba(3, 4, 7, 0.6) 16%, rgba(3, 4, 7, 0.6) 84%, transparent);
+  font-size: 1.08rem;
+  line-height: 1.9;
+  text-align: center;
+  text-wrap: balance;
+  opacity: 0;
+  transition: opacity 0.5s ease;
+}
+.depths__say.is-on { opacity: 1; }
+.depths__saved { position: absolute; right: max(28px, env(safe-area-inset-right)); bottom: max(24px, env(safe-area-inset-bottom)); font-size: 0.82rem; color: #c3cddb; opacity: 0; transition: opacity 0.6s ease; }
+.depths__saved.is-on { opacity: 1; }
+
+/* ── タッチの操作 ── */
+.depths__touch { display: none; position: absolute; inset: 0; pointer-events: none; }
+.depths[data-touch][data-state='play'] .depths__touch { display: block; }
+.depths__stick { position: absolute; width: 112px; height: 112px; margin: -56px; border: 1px solid rgba(236, 230, 218, 0.22); border-radius: 50%; opacity: 0; }
+.depths__stick.is-on { opacity: 1; }
+.depths__stick i { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px; border-radius: 50%; background: rgba(236, 230, 218, 0.24); }
+.depths__touch button {
+  position: absolute;
+  min-width: 64px;
+  height: 64px;
+  padding: 0 14px;
+  border: 1px solid rgba(236, 230, 218, 0.34);
+  border-radius: 999px;
+  background: rgba(4, 5, 8, 0.5);
+  font-size: 0.86rem;
+  pointer-events: auto;
+}
+.depths__touch [data-act='light'] { right: 24px; bottom: max(30px, env(safe-area-inset-bottom)); }
+.depths__touch [data-act='use'] { right: 24px; bottom: calc(max(30px, env(safe-area-inset-bottom)) + 84px); opacity: 0; transition: opacity 0.2s ease; }
+.depths[data-focus] .depths__touch [data-act='use'] { opacity: 1; border-color: var(--gold); }
+.depths__touch [data-act='pause'] { right: 16px; top: max(64px, calc(env(safe-area-inset-top) + 56px)); height: 44px; }
+.depths[data-touch] .depths__oil { bottom: auto; top: calc(max(22px, env(safe-area-inset-top)) + 30px); }
+.depths[data-touch] .depths__prompt { display: none; }
+.depths[data-touch] .depths__say { bottom: 25%; font-size: 1rem; }
+.depths[data-touch] .depths__saved { bottom: auto; top: calc(max(22px, env(safe-area-inset-top)) + 44px); right: auto; left: 24px; }
+
+/* ── 題・ひと休み・選択肢・結末 ── */
+.depths__panel {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 1.5rem;
+  padding: max(28px, env(safe-area-inset-top)) max(24px, 9vw) max(28px, env(safe-area-inset-bottom));
+  overflow: auto;
+  touch-action: pan-y;
+  background: linear-gradient(90deg, rgba(2, 3, 5, 0.9) 0%, rgba(2, 3, 5, 0.66) 40%, rgba(2, 3, 5, 0.04) 100%);
+}
+.depths__panel[hidden] { display: none; }
+.depths__panel h2 { font-size: clamp(2.2rem, 5.4vw, 4rem); line-height: 1.25; }
+.depths__about { max-width: 32em; line-height: 1.95; color: #c3cddb; }
+.depths__list { display: grid; gap: 0.5rem; justify-items: start; margin: 0; padding: 0; list-style: none; }
+.depths .depths__pick {
+  min-height: 44px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.34rem;
+  text-align: left;
+  border-bottom: 1px solid transparent;
+  transition: color 0.2s ease, border-color 0.2s ease;
+}
+.depths .depths__pick:hover, .depths .depths__pick:focus-visible { color: var(--gold); border-color: var(--ember); }
+.depths__set { display: grid; grid-template-columns: auto auto; gap: 0.35rem 1.6rem; align-items: center; font-size: 0.92rem; color: #c3cddb; }
+.depths__set button { min-height: 40px; min-width: 3em; text-align: left; color: #ece6da; border-bottom: 1px solid rgba(236, 230, 218, 0.3); }
+.depths__set input { width: min(180px, 40vw); height: 40px; accent-color: #ffd58a; }
+.depths__hint { font-size: 0.82rem; line-height: 1.8; color: #abb9cb; max-width: 44em; }
+
+/* 紙。縦に組む */
+.depths__panel--note { justify-items: center; background: rgba(2, 3, 5, 0.66); }
+.depths__paper {
+  box-sizing: border-box;
+  max-width: min(46em, 100%);
+  max-height: min(34rem, 76vh);
+  padding: 2.4rem 2.6rem;
+  overflow: auto;
+  writing-mode: vertical-rl;
+  touch-action: pan-x pan-y;
+  color: #2b221b;
+  background:
+    radial-gradient(120% 90% at 80% 10%, rgba(255, 246, 222, 0.5), transparent 60%),
+    radial-gradient(60% 50% at 8% 96%, rgba(94, 62, 30, 0.42), transparent 70%),
+    radial-gradient(40% 40% at 98% 98%, rgba(94, 62, 30, 0.3), transparent 70%),
+    #d9c8a6;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.8), inset 0 0 60px rgba(96, 66, 34, 0.35);
+}
+.depths__paper h2 { font-size: 1.22rem; margin: 0 0 0 1.5rem; }
+.depths__paper p { font-family: var(--font-display); font-weight: 700; font-size: 1.02rem; line-height: 2.05; margin-left: 0.7rem; text-wrap: auto; }
+
+/* 記録の一覧 */
+.depths__notes { display: grid; gap: 0.3rem; }
+.depths__panel--ask { align-content: end; justify-items: center; text-align: center; padding-bottom: 14vh; background: linear-gradient(0deg, rgba(2, 3, 5, 0.86), rgba(2, 3, 5, 0.1) 75%); }
+.depths__panel--ask .depths__list { justify-items: center; }
+.depths__panel--ask p { font-size: 1.12rem; line-height: 1.9; max-width: 32em; }
+.depths__panel--end { justify-items: center; text-align: center; background: rgba(0, 0, 0, 0.9); }
+.depths[data-ending='found'] .depths__panel--end { background: linear-gradient(0deg, rgba(20, 10, 10, 0.82), rgba(30, 14, 12, 0.44)); }
+.depths__panel--end p { line-height: 2.2; }
+.depths__panel--end > * { opacity: 0; animation: depths-in 1.8s ease forwards; animation-delay: calc(var(--i, 0) * 1.7s + 0.8s); }
+.depths__panel--end .depths__list { justify-items: center; }
+.depths__load { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 0.92rem; color: #c3cddb; }
+@keyframes depths-in { to { opacity: 1; } }
+
+@media (max-width: 760px) {
+  .depths__panel { gap: 1.1rem; }
+  .depths__paper { padding: 1.6rem 1.4rem; max-height: 70vh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .depths__panel--end > * { animation-duration: 0.01s; animation-delay: 0s; }
+}

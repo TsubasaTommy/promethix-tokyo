@@ -1,0 +1,5 @@
+import sys; sys.path.insert(0,'/tmp/kari'); import gen as G, comfy as C
+N=G.NEG+', human, armor, full body, legs, multiple heads, cute, front view, color'
+for name,t,sd in (('dragon','side profile of an enormous ancient dragon head facing right, long swept back horns, jaws wide open, rows of long fangs, layered bone scales, spiked neck fading into smoke',5),('wolf','side profile of a giant snarling dire wolf head facing right, jaws wide open howling, long fangs, wild ragged fur mane streaming back into smoke',5),('dragon','side profile of an enormous ancient dragon head facing right, long swept back horns, jaws wide open, rows of long fangs, layered bone scales, spiked neck fading into smoke',6),('wolf','side profile of a giant snarling dire wolf head facing right, jaws wide open howling, long fangs, wild ragged fur mane streaming back into smoke',6)):
+    d=G.cut(G.g(G.Q+'no humans, head only, '+t+', monochrome grey stone sculpture look, strong rim light, deep black shadows, centered, plain flat grey background',N,1024,1024,sd))
+    o,s=C.run(d,900); C.fetch(o['s']['images'][0],f'/tmp/kari/g/{name}_{sd}.png'); print(name,sd,round(s),flush=True)

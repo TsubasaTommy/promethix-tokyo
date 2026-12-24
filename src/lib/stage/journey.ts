@@ -1,23 +1,19 @@
 /**
  * 旅の景色（トップページの途中の章）。月夜の海（Hero）から月へ昇り、月をかすめて飛び、昇る地球へ向かい、
- * 街の灯のともる夜の側から大気圏へ突入し、雲海を抜けて、最後の章の海へ降りる。
+ * 街の灯のともる夜の側から大気圏へ突入し、雲海を抜けて、その先の海（dawn.ts）へ降りる。
  *
  *   - 行程は「旅の位置」v（0 = Hero, 1 = About, 2 = Services, 3 = Works, 4 = Tech, 5 = Process, 6 = FAQ・会社概要, 7 = Contact）。
  *     章の data-journey の番号とスクロール位置から scene.ts が求め、下の TRACKS を補間して画面上の配置にする
  *   - 月と地球は、画面上の円（中心・半径）に球の法線を立てて描く。半径を画面の高さより大きくすると、そのまま地平線になる
  *   - 雲海は半分の解像度でレイマーチし、合成のときに拡大する
- *   - シェーダーは WGSL で1つだけ書き、toGlsl() で GLSL に直して両方のレンダラーが使う。
- *     そのため CORE では、変数の型をかならず書く・select と行列を使わない・uniform は J_名前 で読む、を守ること
+ *   - シェーダーは WGSL で1つだけ書く（書き方の決まりは shader.ts の冒頭）
  */
 
 import { clamp01 } from '@/lib/env';
-
-/** uniform の並び（vec4 の番号） */
-const J = { moon: 0, moonRot: 1, earth: 2, earthRot: 3, cloud: 4, fx: 5, misc: 6 } as const;
-export const JOURNEY_VEC4 = 7;
+import { J, put, type Frame } from './frame';
 
 /* ── 行程 ── */
-type Track = [at: number, value: number][];
+export type Track = [at: number, value: number][];
 interface Tracks {
   /** 月の中心（画面の割合）・半径（画面の高さの割合）・見える度合い */
   moonX: Track;
@@ -45,10 +41,11 @@ const TALL: Tracks = {
 };
 /** 画面の形によらない値 */
 const COMMON_TRACKS = {
-  // 月: 表側の経度のずれ・光の向き（0 = 満月、π/2 = 右から差す）・光の高さ・見える度合い
+  // 月: 表側の経度のずれ・光の向き（0 = 満月、π/2 = 右から差す）・光の高さ・ポインタで光を動かせる度合い・見える度合い
   moonLon: [[0, 0], [1, 0.25], [1.3, 0.35], [2, 0.8], [2.3, 0.9], [3, 1], [3.01, 0]],
   moonSun: [[0, 0], [1, 1.55], [1.3, 1.62], [1.65, 1.25], [2, 1.05], [3, 1.05], [3.01, 0]],
   moonSunUp: [[0, 0], [1, 0.25], [1.65, 0.55], [2, 0.75], [3, 0.75], [3.01, 0]],
+  moonLamp: [[0.45, 0], [0.9, 1], [2.1, 1], [2.7, 0]],
   moonAlpha: [[0, 1], [2.8, 1], [3, 0], [3.82, 0], [4.05, 1], [5.3, 1], [5.55, 0]],
   // 地球: 正面の経度・緯度（度）、光の向き
   earthLon: [[1.5, 60], [2, 84], [3, 128], [3.3, 134], [4, 138]],
@@ -58,19 +55,20 @@ const COMMON_TRACKS = {
   // 雲海: 目の高さ（雲の層は 0〜1）・地平線の高さ・見える度合い
   cloudAlt: [[3.6, 5], [4, 2.4], [4.3, 2.1], [5, 1.6], [5.3, 1.4], [5.45, 0.85], [5.58, 0.3], [5.68, -0.15], [5.85, -0.7], [6.4, -1.4]],
   cloudH: [[3.6, 0.52], [4, 0.62], [5, 0.56], [5.3, 0.5], [5.56, 0.46]],
-  cloudAmount: [[3.7, 0], [4, 1], [5.64, 1], [5.8, 0.75], [6.3, 0.4], [6.8, 0]],
+  cloudAmount: [[3.7, 0], [4, 1], [5.64, 1], [5.78, 0.62], [5.95, 0.16], [6.15, 0]],
   // 突入の炎・夜空の暗さ（宇宙）・月のにじみと海の光の道・雲の下の水平線・海の見える度合い
   entry: [[3.32, 0], [3.58, 1], [3.75, 0.8], [3.98, 0]],
   space: [[0.1, 0], [0.9, 0.86], [3.4, 0.86], [4, 0.2], [5.4, 0.2], [6, 0]],
-  moonlight: [[0, 1], [1, 0.42], [1.5, 0], [3.8, 0], [4.1, 0.9], [5.3, 0.8], [5.55, 0], [5.6, 0], [5.78, 1], [6.8, 0.6]],
+  moonlight: [[0, 1], [1, 0.42], [1.5, 0], [3.8, 0], [4.1, 0.9], [5.3, 0.8], [5.55, 0], [5.6, 0], [5.78, 1], [6.5, 0.8], [6.75, 0]],
   leaveSea: [[0, 1], [0.75, 0]],
-  arriveH: [[5.56, 0.46], [5.7, 0.44], [6, 0.34], [6.5, 0.22], [6.9, 0.13]],
+  arriveH: [[5.56, 0.46], [5.7, 0.44], [6, 0.34], [6.4, 0.26], [6.64, 0.4], [6.84, 0.42], [7, 0.16]],
   sea: [[0, 1], [0.7, 1], [0.75, 0], [5.58, 0], [5.72, 1]],
-  boatScale: [[0, 1], [0.8, 0.8], [1, 0], [5.6, 0.16], [5.8, 0.24], [6, 0.32], [6.5, 0.46], [6.9, 0.62]],
+  boatScale: [[0, 1], [0.8, 0.8], [1, 0], [5.6, 0.16], [5.8, 0.24], [6, 0.32], [6.5, 0.46], [6.74, 1.05], [7, 0.7]],
 } satisfies Record<string, Track>;
 
 const smooth = (t: number) => t * t * (3 - 2 * t);
-function at(track: Track, v: number): number {
+/** 折れ線をなめらかに補間する */
+export function at(track: Track, v: number): number {
   if (v <= track[0][0]) return track[0][1];
   for (let i = 1; i < track.length; i++) {
     const [b, y1] = track[i];
@@ -83,8 +81,6 @@ function at(track: Track, v: number): number {
 }
 
 export interface JourneyPose {
-  /** uniform にそのまま送る値 */
-  data: Float32Array;
   /** 描くものがあるか */
   active: boolean;
   /** 雲を描くか */
@@ -102,7 +98,6 @@ export interface JourneyPose {
 
 export function createPose(): JourneyPose {
   return {
-    data: new Float32Array(JOURNEY_VEC4 * 4),
     active: false,
     clouds: false,
     space: 0,
@@ -116,12 +111,16 @@ export function createPose(): JourneyPose {
 
 /**
  * 旅の位置 v の配置を求める。px, py は -1〜1 のポインタ（奥のものほど小さく動かす）。
- * rise は月の出の進み具合（404 ページだけ 0 から始まる。ほかは常に 1）
+ * height は描画の高さ（px）、ready は読み込んだ画像（月 1・地球 2 の足し算）
  */
-export function poseAt(v: number, o: JourneyPose, env: { aspect: number; time: number; wind: number; px: number; py: number; horizon: number; rise: number }): void {
+export function poseAt(
+  v: number,
+  o: JourneyPose,
+  frame: Frame,
+  env: { aspect: number; time: number; wind: number; px: number; py: number; horizon: number; height: number; ready: number },
+): void {
   const T = env.aspect >= 0.95 ? WIDE : TALL;
   const C = COMMON_TRACKS;
-  const d = o.data;
   const mr = at(T.moonR, v);
   const er = at(T.earthR, v);
   // Hero の月は動かさない（海の光の道とそろえる）
@@ -129,36 +128,29 @@ export function poseAt(v: number, o: JourneyPose, env: { aspect: number; time: n
   o.moon[0] = at(T.moonX, v) - env.px * 0.014 * free * Math.min(1, mr * 2);
   o.moon[1] = at(T.moonY, v) - env.py * 0.02 * free * Math.min(1, mr * 2);
   o.moon[2] = at(C.moonlight, v);
-  if (env.rise < 1) {
-    const from = env.horizon - mr * 1.25;
-    o.moon[1] = from + (o.moon[1] - from) * env.rise;
-    o.moon[2] *= Math.min(1, env.rise * 2.4);
-  }
-  d.set([o.moon[0], o.moon[1], mr, at(C.moonAlpha, v)], J.moon * 4);
-  d.set([at(C.moonLon, v), 0, at(C.moonSun, v), at(C.moonSunUp, v)], J.moonRot * 4);
-  d.set([at(T.earthX, v) - env.px * 0.008, at(T.earthY, v) - env.py * 0.012, er, at(C.earthAlpha, v)], J.earth * 4);
+  const moonAlpha = at(C.moonAlpha, v);
+  const earthAlpha = at(C.earthAlpha, v);
+  const entry = at(C.entry, v);
+  put(frame, J.moon, o.moon[0], o.moon[1], mr, moonAlpha);
+  // 月の上空では、ポインタが太陽になる。右へ動かすと光が正面へ回り、クレーターの影が動く。触れなくても影はゆっくり這う
+  const lamp = at(C.moonLamp, v);
+  put(frame, J.moonRot, at(C.moonLon, v), 0, at(C.moonSun, v) - (env.px * 0.5 + Math.sin(env.time * 0.13) * 0.09) * lamp, at(C.moonSunUp, v) + env.py * 0.3 * lamp);
+  put(frame, J.earth, at(T.earthX, v) - env.px * 0.008, at(T.earthY, v) - env.py * 0.012, er, earthAlpha);
   const rad = Math.PI / 180;
-  d.set([at(C.earthLon, v) * rad + env.time * 0.004, at(C.earthLat, v) * rad, at(C.earthSun, v), 0.35], J.earthRot * 4);
+  put(frame, J.earthRot, at(C.earthLon, v) * rad + env.time * 0.004, at(C.earthLat, v) * rad, at(C.earthSun, v), 0.35);
   const amount = at(C.cloudAmount, v);
   // 雲の下では、雲の遠近の地平線を海の水平線にそろえる
   const h = v > 5.56 ? env.horizon : at(C.cloudH, v);
-  d.set([at(C.cloudAlt, v), h + env.py * 0.01, amount, v * 9 + env.time * 0.22], J.cloud * 4);
-  d.set([at(C.entry, v), env.wind, env.time, env.aspect], J.fx * 4);
-  d[J.misc * 4] = env.horizon;
-  d[J.misc * 4 + 1] = o.moon[2];
+  put(frame, J.cloud, at(C.cloudAlt, v), h + env.py * 0.01, amount, v * 9 + env.time * 0.22);
+  put(frame, J.fx, entry, env.wind, env.time, env.aspect);
+  put(frame, J.misc, env.horizon, o.moon[2], env.ready, env.height);
   o.clouds = amount > 0.004;
   o.space = at(C.space, v);
   o.leaveSea = at(C.leaveSea, v);
   o.arriveH = v > 5.56 ? at(C.arriveH, v) : 0;
   o.sea = at(C.sea, v);
   o.boatScale = at(C.boatScale, v);
-  o.active = o.clouds || d[J.moon * 4 + 3] > 0.004 || d[J.earth * 4 + 3] > 0.004 || d[J.fx * 4] > 0.004;
-}
-
-/** 画像とノイズの読み込み状況を uniform に書く */
-export function setReady(o: JourneyPose, tex: number, noise: number, height: number): void {
-  o.data[J.misc * 4 + 2] = tex;
-  o.data[J.misc * 4 + 3] = noise > 0 ? height : -height;
+  o.active = o.clouds || moonAlpha > 0.004 || earthAlpha > 0.004 || entry > 0.004;
 }
 
 /* ── 旅の位置をスクロールから求める ── */
@@ -194,106 +186,78 @@ export function journeyAt(y: number, keys: JourneyKey[]): number {
 }
 
 /* ── 素材 ── */
-/** 縮小した段（ミップ）の数。小さく映るときのちらつきを防ぐ */
-export const GLOBE_LEVELS = 5;
-export async function loadGlobe(name: 'moon' | 'earth', small: boolean): Promise<ImageBitmap[] | null> {
+export async function loadGlobe(name: 'moon' | 'earth'): Promise<ImageBitmap | null> {
   try {
     const res = await fetch(`/stage/${name}.webp`);
-    if (!res.ok) return null;
-    const blob = await res.blob();
-    const full = await createImageBitmap(blob);
-    const base = small ? 1 : 0;
-    const out: ImageBitmap[] = [];
-    for (let i = 0; i < GLOBE_LEVELS; i++) {
-      const w = full.width >> (i + base);
-      const h = full.height >> (i + base);
-      out.push(await createImageBitmap(full, { resizeWidth: w, resizeHeight: h, resizeQuality: 'high' }));
-    }
-    full.close();
-    return out;
+    return res.ok ? await createImageBitmap(await res.blob()) : null;
   } catch {
     return null;
   }
 }
 
+/** 雲のノイズの一辺（つなぎ目のない 3D。読み込み直後に GPU で一度だけ作る） */
 export const NOISE_SIZE = 48;
-/**
- * 雲のノイズ（つなぎ目のない 3D。r = なだらかな濃淡, g = もこもこした塊, b = 細かい塊）。
- * 1層ずつ作り、合間に描画へ戻す
- */
-export async function makeNoise(alive: () => boolean): Promise<Uint8Array | null> {
-  const N = NOISE_SIZE;
-  const out = new Uint8Array(N * N * N * 4);
-  const rnd = (x: number, y: number, z: number, s: number) => {
-    let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(z, 2147483647) ^ Math.imul(s, 1274126177);
-    h = Math.imul(h ^ (h >>> 13), 1274126177);
-    return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
-  };
-  const value = (x: number, y: number, z: number, f: number, s: number) => {
-    const [px, py, pz] = [x * f, y * f, z * f];
-    const [ix, iy, iz] = [Math.floor(px), Math.floor(py), Math.floor(pz)];
-    const [u, v, w] = [smooth(px - ix), smooth(py - iy), smooth(pz - iz)];
-    let sum = 0;
-    for (let k = 0; k < 8; k++) {
-      const [a, b, c] = [k & 1, (k >> 1) & 1, k >> 2];
-      sum += rnd((ix + a) % f, (iy + b) % f, (iz + c) % f, s) * (a ? u : 1 - u) * (b ? v : 1 - v) * (c ? w : 1 - w);
-    }
-    return sum;
-  };
-  const cells = (f: number, s: number) => {
-    const p = new Float32Array(f * f * f * 3);
-    for (let i = 0; i < f * f * f; i++) for (let c = 0; c < 3; c++) p[i * 3 + c] = rnd(i, c, 7, s);
-    return p;
-  };
-  const worley = (x: number, y: number, z: number, f: number, p: Float32Array) => {
-    const [px, py, pz] = [x * f, y * f, z * f];
-    const [ix, iy, iz] = [Math.floor(px), Math.floor(py), Math.floor(pz)];
-    let best = 9;
-    for (let c = -1; c < 2; c++)
-      for (let b = -1; b < 2; b++)
-        for (let a = -1; a < 2; a++) {
-          const k = (((ix + a + f) % f) + f * (((iy + b + f) % f) + f * ((iz + c + f) % f))) * 3;
-          const dx = ix + a + p[k] - px;
-          const dy = iy + b + p[k + 1] - py;
-          const dz = iz + c + p[k + 2] - pz;
-          best = Math.min(best, dx * dx + dy * dy + dz * dz);
-        }
-    return 1 - Math.min(1, Math.sqrt(best));
-  };
-  const c4 = cells(4, 1);
-  const c8 = cells(8, 2);
-  const c16 = cells(16, 3);
-  for (let z = 0; z < N; z++) {
-    for (let y = 0; y < N; y++) {
-      for (let x = 0; x < N; x++) {
-        const [u, v, w] = [x / N, y / N, z / N];
-        const k = (x + N * (y + N * z)) * 4;
-        const w8 = worley(u, v, w, 8, c8);
-        const w16 = worley(u, v, w, 16, c16);
-        out[k] = 255 * (value(u, v, w, 4, 5) * 0.55 + value(u, v, w, 8, 6) * 0.3 + value(u, v, w, 16, 7) * 0.15);
-        out[k + 1] = 255 * (worley(u, v, w, 4, c4) * 0.6 + w8 * 0.28 + w16 * 0.12);
-        out[k + 2] = 255 * (w8 * 0.55 + w16 * 0.45);
-        out[k + 3] = 255;
-      }
-    }
-    if (z % 2) {
-      await new Promise((r) => setTimeout(r, 0));
-      if (!alive()) return null;
-    }
-  }
-  return out;
+/** r = なだらかな濃淡, g = もこもこした塊, b = 細かい塊。p は 0〜1 */
+export const NOISE_CORE = /* wgsl */ `
+fn rnd(x: i32, y: i32, z: i32, s: i32) -> f32 {
+  var h: u32 = (u32(x) * 374761393u) ^ (u32(y) * 668265263u) ^ (u32(z) * 2147483647u) ^ (u32(s) * 1274126177u);
+  h = (h ^ (h >> 13u)) * 1274126177u;
+  return f32(h ^ (h >> 16u)) / 4294967295.0;
 }
+fn valueNoise(p: vec3f, f: i32, s: i32) -> f32 {
+  let q: vec3f = p * f32(f);
+  let c: vec3i = vec3i(floor(q));
+  let r: vec3f = q - floor(q);
+  let u: vec3f = r * r * (3.0 - 2.0 * r);
+  var sum: f32 = 0.0;
+  for (var k: i32 = 0; k < 8; k++) {
+    let o: vec3i = vec3i(k % 2, (k / 2) % 2, k / 4);
+    let w: vec3f = mix(1.0 - u, u, vec3f(o));
+    sum += rnd((c.x + o.x) % f, (c.y + o.y) % f, (c.z + o.z) % f, s) * w.x * w.y * w.z;
+  }
+  return sum;
+}
+fn worley(p: vec3f, f: i32, s: i32) -> f32 {
+  let q: vec3f = p * f32(f);
+  let c: vec3i = vec3i(floor(q));
+  var best: f32 = 9.0;
+  for (var k: i32 = 0; k < 27; k++) {
+    let o: vec3i = c + vec3i(k % 3 - 1, (k / 3) % 3 - 1, k / 9 - 1);
+    let id: i32 = (o.x + f) % f + f * ((o.y + f) % f + f * ((o.z + f) % f));
+    let d: vec3f = vec3f(o) + vec3f(rnd(id, 0, 7, s), rnd(id, 1, 7, s), rnd(id, 2, 7, s)) - q;
+    best = min(best, dot(d, d));
+  }
+  return 1.0 - min(1.0, sqrt(best));
+}
+fn noiseTexel(p: vec3f) -> vec4f {
+  let w8: f32 = worley(p, 8, 2);
+  let w16: f32 = worley(p, 16, 3);
+  let soft: f32 = valueNoise(p, 4, 5) * 0.55 + valueNoise(p, 8, 6) * 0.3 + valueNoise(p, 16, 7) * 0.15;
+  return vec4f(soft, worley(p, 4, 1) * 0.6 + w8 * 0.28 + w16 * 0.12, w8 * 0.55 + w16 * 0.45, 1.0);
+}
+`;
 
-/* ── シェーダー（WGSL の書き方。toGlsl() で GLSL になる） ── */
-/** 前提: noise3(p) = ノイズの rgb、moonTex(uv, lod) / earthTex(uv, lod) = 画像の明るさ、cloudTex(uv) = 雲の描画結果 */
+/* ── シェーダー ── */
+/** 前提: noise3(p) = ノイズの rgb、moonTex(uv, lod) / earthTex(uv, lod) = 画像の明るさ、moonPx() / earthPx() = 画像の幅、cloudTex(uv) = 雲の描画結果 */
 const CLOUD_CORE = /* wgsl */ `
+// 雲の大まかな形 0〜1。届きようのない高さでは、ノイズを読まずに 0 を返す（雲の費用のほとんどはノイズの読み出し）
+fn cloudShape(p: vec3f) -> f32 {
+  if (p.y <= 0.0) { return 0.0; }
+  let cap: f32 = 0.1 + 0.55 * smoothstep(0.34, 0.66, noise3(vec3f(p.x * 0.036, 0.3, p.z * 0.036)).x);
+  if (p.y > cap + 0.45) { return 0.0; }
+  let top: f32 = clamp(cap + 0.75 * (noise3(vec3f(p.x * 0.17, p.y * 0.1 + 0.2, p.z * 0.17)).y - 0.35), 0.12, 1.0);
+  return smoothstep(0.0, 0.1, p.y) * (1.0 - smoothstep(top * 0.6, top, p.y));
+}
 fn cloudDensity(p: vec3f) -> f32 {
-  let big: f32 = noise3(vec3f(p.x * 0.036, 0.3, p.z * 0.036)).x;
-  let body: vec3f = noise3(vec3f(p.x * 0.17, p.y * 0.1 + 0.2, p.z * 0.17));
-  let top: f32 = clamp(0.1 + 0.55 * smoothstep(0.34, 0.66, big) + 0.75 * (body.y - 0.35), 0.12, 1.0);
-  let shape: f32 = smoothstep(0.0, 0.1, p.y) * (1.0 - smoothstep(top * 0.6, top, p.y));
-  let fine: vec3f = noise3(p * 0.55 + vec3f(0.0, J_fx.z * 0.004, 0.0));
-  return clamp(shape * 0.95 - 0.12 - (1.0 - fine.z) * 0.62 * (1.0 - shape * 0.45), 0.0, 1.0);
+  let shape: f32 = cloudShape(p);
+  if (shape < 0.127) { return 0.0; }
+  let fine: f32 = noise3(p * 0.55 + vec3f(0.0, J_fx.z * 0.004, 0.0)).z;
+  return clamp(shape * 0.95 - 0.12 - (1.0 - fine) * 0.62 * (1.0 - shape * 0.45), 0.0, 1.0);
+}
+// 影の濃さを測るとき用。細かい凹凸は平均で済ませる
+fn cloudSoft(p: vec3f) -> f32 {
+  let shape: f32 = cloudShape(p);
+  return clamp(shape * 1.09 - 0.43, 0.0, 1.0);
 }
 fn clouds(uv: vec2f, dither: f32) -> vec4f {
   let alt: f32 = J_cloud.x;
@@ -315,23 +279,37 @@ fn clouds(uv: vec2f, dither: f32) -> vec4f {
   var col: vec3f = vec3f(0.0, 0.0, 0.0);
   var trans: f32 = 1.0;
   var t0: f32 = near;
+  var clear0: f32 = 1.0;
   for (var i: i32 = 0; i < STEPS; i++) {
     let k: f32 = (f32(i) + dither) / f32(STEPS);
     let t: f32 = near + (far - near) * k * (0.35 + 0.65 * k);
     let dt: f32 = max(t - t0, 0.01);
-    t0 = t;
-    let p: vec3f = vec3f(ray.x * t, alt + ray.y * t, ray.z * t + J_cloud.w);
+    var p: vec3f = vec3f(ray.x * t, alt + ray.y * t, ray.z * t + J_cloud.w);
     let d: f32 = cloudDensity(p);
     if (d > 0.004) {
-      let shade: f32 = cloudDensity(p + moonDir * 0.2) * 1.2 + cloudDensity(p + moonDir * 0.55) * 1.6;
+      // 雲に入った所では、手前へ戻って表面の位置を探す（刻みの粗さが、織り目のような模様になるのを防ぐ）
+      if (clear0 > 0.5 && i > 0) {
+        var lo: f32 = t0;
+        var hi: f32 = t;
+        for (var j: i32 = 0; j < 4; j++) {
+          let m: f32 = (lo + hi) * 0.5;
+          if (cloudDensity(vec3f(ray.x * m, alt + ray.y * m, ray.z * m + J_cloud.w)) > 0.004) { hi = m; } else { lo = m; }
+        }
+        p = vec3f(ray.x * hi, alt + ray.y * hi, ray.z * hi + J_cloud.w);
+      }
+      let shade: f32 = cloudSoft(p + moonDir * 0.2) * 1.2 + cloudSoft(p + moonDir * 0.55) * 1.6;
       let lit: f32 = exp(-shade * 2.6) * (0.12 + 0.88 * smoothstep(0.05, 0.85, p.y)) * under;
       let fog: f32 = 1.0 - exp(-t * 0.055);
       let c: vec3f = mix(mix(vec3f(0.012, 0.024, 0.05), vec3f(0.5, 0.58, 0.68) * silver, lit), haze * (0.8 + silver * 0.5), fog);
       let a: f32 = 1.0 - exp(-d * dt * 9.0);
       col += c * a * trans;
       trans *= 1.0 - a;
-      if (trans < 0.02) { break; }
+      if (trans < 0.03) { break; }
+      clear0 = 0.0;
+    } else {
+      clear0 = 1.0;
     }
+    t0 = t;
   }
   col += haze * floorA * trans;
   trans *= 1.0 - floorA;
@@ -339,7 +317,7 @@ fn clouds(uv: vec2f, dither: f32) -> vec4f {
 }
 `;
 
-const GLOBE_CORE = /* wgsl */ `
+export const GLOBE_CORE = /* wgsl */ `
 fn sunDir(az: f32, up: f32) -> vec3f { return normalize(vec3f(sin(az) * cos(up), sin(up) * sin(min(az, 1.57)), cos(az) * cos(up))); }
 // 画面の向き → 球の表面の向き（x = 東, y = 北, z = 経度 0）
 fn toBody(n: vec3f, lon: f32, lat: f32) -> vec3f {
@@ -353,12 +331,29 @@ fn moonShade(d: vec2f, r2: f32) -> vec3f {
   let lat: f32 = asin(clamp(b.y, -1.0, 1.0));
   let u: f32 = clamp(lon / 4.5379 + 0.5, 0.002, 0.998);
   let v: f32 = clamp(0.5 - lat / PI, 0.004, 0.996);
-  let lod: f32 = max(log2(310.0 / max(J_moon.z * abs(J_misc.w), 1.0)), 0.0);
+  let lod: f32 = max(log2(moonPx() / 4.5379 / max(J_moon.z * J_misc.w, 1.0)), 0.0);
   var albedo: f32 = 0.78;
   var bump: vec2f = vec2f(0.0, 0.0);
-  if (J_misc.z > 0.5) {
-    albedo = moonTex(vec2f(u, v / 3.0), lod);
-    bump = vec2f(moonTex(vec2f(u, (v + 1.0) / 3.0), lod), moonTex(vec2f(u, (v + 2.0) / 3.0), lod)) * 2.0 - 1.0;
+  if (fract(J_misc.z * 0.5) > 0.25) {
+    let mv: f32 = v / 1.5;
+    albedo = moonTex(vec2f(u, mv), lod);
+    // 傾き（下の 1/3）に、明るさの差から起こした細かい凹凸を足す（クレーターの縁は明るい）
+    let low: f32 = max(lod - 1.0, 0.0);
+    let vs: f32 = (2.0 + v) / 3.0;
+    bump = vec2f(moonTex(vec2f(u * 0.5, vs), low), moonTex(vec2f((u + 1.0) * 0.5, vs), low)) * 4.0 - 2.0;
+    let e: vec2f = vec2f(1.0, 0.963) * exp2(lod) / moonPx();
+    let gx: f32 = moonTex(vec2f(u + e.x, mv), lod) - moonTex(vec2f(u - e.x, mv), lod);
+    let gy: f32 = moonTex(vec2f(u, mv + e.y), lod) - moonTex(vec2f(u, mv - e.y), lod);
+    bump += vec2f(-gx / max(cos(lat), 0.2), gy) * 5.5 * exp2(-lod);
+    // 近づくほど、砂地のざらつきを足す（画像より細かいところ）
+    let close: f32 = smoothstep(0.3, 1.0, J_moon.z);
+    if (close > 0.0) {
+      let q: vec3f = b * 8.0;
+      let g0: vec3f = noise3(q);
+      let gu: vec3f = noise3(q + vec3f(b.z, 0.0, -b.x) * 0.022);
+      let gv: vec3f = noise3(q + vec3f(0.0, 0.022, 0.0));
+      bump -= vec2f(gu.y - g0.y + (gu.z - g0.z) * 0.6, gv.y - g0.y + (gv.z - g0.z) * 0.6) * 0.6 * close;
+    }
   }
   let east: vec3f = normalize(vec3f(b.z, 0.0, -b.x) + vec3f(0.00001, 0.0, 0.0));
   let north: vec3f = cross(b, east);
@@ -369,17 +364,19 @@ fn moonShade(d: vec2f, r2: f32) -> vec3f {
   let geo: f32 = smoothstep(-0.04, 0.12, dot(b, s));
   let lit: f32 = mix(pow(max(dot(nn, s), 0.0), 0.8) * geo, 1.0 - r2 * 0.12, full);
   let tone: f32 = pow(albedo, 2.1);
-  return vec3f(1.0, 0.955, 0.86) * tone * lit * mix(0.62, 1.15, full) + vec3f(0.006, 0.01, 0.018) * albedo;
+  // 影の側も、地球の照り返しで海の模様がうっすら見える
+  return vec3f(1.0, 0.955, 0.86) * tone * lit * mix(0.62, 1.15, full)
+    + vec3f(0.013, 0.02, 0.034) * tone * (1.0 - r2 * 0.45);
 }
 fn earthShade(d: vec2f, r2: f32) -> vec3f {
   let n: vec3f = vec3f(d, sqrt(max(1.0 - r2, 0.0)));
   let b: vec3f = toBody(n, J_earthRot.x, J_earthRot.y);
   let u: f32 = fract(atan2(b.x, b.z) / (2.0 * PI) + 0.5);
   let v: f32 = clamp(0.5 - asin(clamp(b.y, -1.0, 1.0)) / PI, 0.004, 0.996);
-  let lod: f32 = max(log2(326.0 / max(J_earth.z * abs(J_misc.w), 1.0)), 0.0);
+  let lod: f32 = max(log2(earthPx() / TAU / max(J_earth.z * J_misc.w, 1.0)), 0.0);
   var town: f32 = 0.0;
   var land: f32 = 0.0;
-  if (J_misc.z > 0.5) {
+  if (J_misc.z > 1.5) {
     town = earthTex(vec2f(u, v / 2.0), lod);
     land = earthTex(vec2f(u, (v + 1.0) / 2.0), lod);
   }
@@ -388,7 +385,7 @@ fn earthShade(d: vec2f, r2: f32) -> vec3f {
   let day: f32 = smoothstep(-0.1, 0.3, ndl);
   let w: vec3f = noise3(b * 0.55 + vec3f(J_fx.z * 0.0012, 0.0, 0.3));
   let w2: vec3f = noise3(b * 1.7 + w * 0.25);
-  let cloud: f32 = smoothstep(0.5, 0.82, w.x * 0.62 + w2.x * 0.3 + w2.z * 0.22) * step(0.0, J_misc.w);
+  let cloud: f32 = smoothstep(0.5, 0.82, w.x * 0.62 + w2.x * 0.3 + w2.z * 0.22);
   var night: vec3f = vec3f(0.0015, 0.006, 0.017) + vec3f(0.007, 0.013, 0.021) * smoothstep(0.02, 0.6, land);
   night += (vec3f(1.0, 0.52, 0.19) * town * 1.5 + vec3f(1.0, 0.82, 0.55) * pow(town, 4.0) * 2.2) * (1.0 - cloud * 0.75);
   night += vec3f(0.012, 0.019, 0.03) * cloud;
@@ -402,7 +399,8 @@ fn earthShade(d: vec2f, r2: f32) -> vec3f {
   col += vec3f(0.12, 0.34, 0.85) * rim * (0.1 + 0.9 * smoothstep(-0.35, 0.4, ndl));
   return col;
 }
-fn globes(uv: vec2f, px: f32) -> vec4f {
+fn globes(uv: vec2f) -> vec4f {
+  let px: f32 = 1.0 / J_misc.w;
   let asp: vec2f = vec2f(J_fx.w, 1.0);
   var col: vec3f = vec3f(0.0, 0.0, 0.0);
   var a: f32 = 0.0;
@@ -443,7 +441,28 @@ fn globes(uv: vec2f, px: f32) -> vec4f {
   col *= above;
   a *= above;
   if (J_cloud.z > 0.003) {
-    let c: vec4f = cloudTex(uv);
+    // 小さく描いた絵を、隣の画素とならして拡大する
+    let w: vec2f = vec2f(1.5 / S_view.x, 1.5 / S_view.y);
+    var c: vec4f = 0.25 * (cloudTex(uv + w) + cloudTex(uv - w) + cloudTex(uv + vec2f(w.x, -w.y)) + cloudTex(uv - vec2f(w.x, -w.y)));
+    // 雲の中を抜ける間は、雲のかたまりが奥から近づいて後ろへ抜け、切れ間から先の夜がのぞく
+    let within: f32 = smoothstep(1.02, 0.7, J_cloud.x) * smoothstep(-0.62, -0.1, J_cloud.x);
+    if (within > 0.003) {
+      let q: vec2f = (uv - vec2f(0.56, J_cloud.y - 0.12)) * asp;
+      let run: f32 = J_cloud.w * 0.3;
+      // 奥行きの違う雲を重ね、近づくほど大きくして、手前で消す
+      var shred: f32 = 0.0;
+      for (var i: i32 = 0; i < 4; i++) {
+        let k: f32 = fract(run + f32(i) * 0.25);
+        let turn: f32 = floor(run + f32(i) * 0.25) * 0.37 + f32(i) * 0.21;
+        let big: vec2f = q * exp2((1.0 - k) * 2.6);
+        let n0: vec3f = noise3(vec3f(big * vec2f(0.2, 0.3) + turn, turn));
+        let n1: vec3f = noise3(vec3f(big * vec2f(0.56, 0.8) + turn * 2.0, turn + 0.4) + n0 * 0.12);
+        shred += (n0.x * 0.7 + n1.y * 0.34 + n1.z * 0.16) * sin(k * PI) * 0.414;
+      }
+      let hole: f32 = smoothstep(0.62, 0.44, shred) * within;
+      let ridge: f32 = smoothstep(0.48, 0.72, shred);
+      c = vec4f(c.xyz / (1.0 + c.xyz * 1.1 * within) * mix(1.0, 0.42 + 0.95 * ridge, within), c.w) * (1.0 - hole * 0.8);
+    }
     col = col * (1.0 - c.w) + c.xyz;
     a = a + c.w * (1.0 - a);
   }
@@ -465,22 +484,5 @@ fn globes(uv: vec2f, px: f32) -> vec4f {
 }
 `;
 
-const steps = (small: boolean) => (small ? 30 : 54);
-const uniforms = (src: string, ref: (i: number) => string) => src.replace(/J_(\w+)/g, (_, k: keyof typeof J) => ref(J[k]));
-
-/** 型を書いた WGSL の関数を GLSL にする（この章のシェーダーで使う範囲だけ） */
-function toGlsl(src: string): string {
-  const type = (t: string) => t.replace(/vec([234])f/, 'vec$1').replace('f32', 'float').replace('i32', 'int');
-  return src
-    .replace(/fn (\w+)\(([^)]*)\) -> (\w+)/g, (_, name, args, ret) =>
-      `${type(ret)} ${name}(${args.replace(/(\w+): (\w+)/g, (__: string, n: string, t: string) => `${type(t)} ${n}`)})`)
-    .replace(/\b(?:let|var) (\w+): (\w+) =/g, (_, n, t) => `${type(t)} ${n} =`)
-    .replace(/vec([234])f\(/g, 'vec$1(')
-    .replace(/f32\(/g, 'float(')
-    .replace(/atan2\(/g, 'atan(');
-}
-
-export const cloudWgsl = (small: boolean) => `const STEPS: i32 = ${steps(small)};\n${uniforms(CLOUD_CORE, (i) => `JU[${i}]`)}`;
-export const globeWgsl = uniforms(GLOBE_CORE, (i) => `JU[${i}]`);
-export const cloudGlsl = (small: boolean) => `const int STEPS = ${steps(small)};\n${toGlsl(uniforms(CLOUD_CORE, (i) => `JU[${i}]`))}`;
-export const globeGlsl = toGlsl(uniforms(GLOBE_CORE, (i) => `JU[${i}]`));
+/** 雲海。画面の小さい端末では刻みを減らす */
+export const cloudCore = (small: boolean) => `const STEPS: i32 = ${small ? 30 : 54};\n${CLOUD_CORE}`;
