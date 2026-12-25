@@ -133,6 +133,7 @@ Astro 6 製の静的コーポレートサイト（受託開発会社 Promethix L
 
 - 2D の大群を薙ぎ払う、最後まで進む版。中身は `src/lib/karu/`。描画は生の WebGPU（`gpu.wgsl`）で、three.js は使わない。
 - 買うのは力・手数・魂呼びと、姿ごとの異能だけ。技と必殺技（`ults.ts`）は、力と手数の段（`sim.ts` の `NEED`）で勝手に覚える。
+- はじめて遊ぶときは、話のあとに導入の場面（`index.ts` の `slain()` → `risen()` → `dawn()`、動きは `scene.ts` の `slay()` / `wake()`）を挟んでから始まる。この間は `sim` を進めない。「とばす」で終わりへ飛べる。題と話の間は景色を止めておき（`index.ts` の `started`）、話を流している間は、後ろを必ず黒く覆う。
 - 敵には体力があり、大ボスを倒すごとに上がる。最初の夜だけは転生の札が無く、最初の大ボスとの決着がつくと場面に入り（`sim.ts` の `doom` → `awaken()`）、そこで最初の必殺技を得て次の夜へ進む。体の動きは `rouse.ts`、画面を覆う絵と言葉は `awake.ts`、真っ暗な画面に粒で描く字と炎は `souls.ts`、順番は `index.ts` の `roused()`。2体目からの大ボスは、会った夜には倒せず、転生が要る（`BOSS_HP` / `LOSSES`）。最後の相手だけは専用の戦い方をする（`scene.ts` の `KING`）。
 - 流体（`fluid.wgsl`）と粒は、斬撃・命中・体の気からだけ出す。何もない所から湧かせない。
 - 必殺技の帯の絵は `public/karu/cut/`（姿の番号）、話の絵は `public/karu/mov/`（`movie.ts` の `STORY`・`LEARNED`・`FINALE`）。結びのスタッフロールは `karu.astro` の `.roll` と `credits.ts`。

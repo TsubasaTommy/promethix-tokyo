@@ -27,7 +27,7 @@ import { createRenderer, MAX_FX, MAX_SPOUTS, MAX_STRIKES, O } from './render';
 import { CURRENTS, MAX_FLOWS, WAKES } from './fluid';
 import { called, levelsOf, mark, type Event, type Sim } from './sim';
 import { AFTER, charge, ULTRA } from './ults';
-import { blow, burst, drink, FALLEN, FALLEN_CUTS, HAND, HUNG, HUNT, HUNT_CUTS, LIMP, open as unseal, RISEN, RISEN_CUTS, sever, shatter, shroud } from './rouse';
+import { blow, burst, drink, FALLEN, FALLEN_CUTS, HAND, HUNG, HUNT, HUNT_CUTS, LIMP, open as unseal, RISEN, RISEN_CUTS, seep, WOKEN, WOKEN_CUTS, sever, shatter, shroud } from './rouse';
 import { COLORS, FACE, FX, HEAVY, SKILLS, type FxOpt, type Kit, type RGB } from './vfx';
 
 /** 段ごとの景色の広さ。[人数, 広がり, 届く長さ, カメラの距離, 主人公の大きさ, 群れの速さ] */
@@ -287,9 +287,20 @@ export async function createScene(canvas: HTMLCanvasElement, sim: Sim, calm: boo
     K.wait(T, () => { const low = track([[0, {}], [0.08, KNEEL], [0.75, KNEEL], [1, {}]], gait(0.6, shown, 0)); act = { f: low, t: 0, len: all - T, hop: 0, walk: -2.5 }; blaze = 0; flare = 0; K.fx(FX.crack, { r: K.H * 3.4, life: 3, under: true, seed: 1 }); K.spray(1, 200, { y: K.H, vx: -9, up: 7, out: 4, life: 1 }); cry('slam'); cry('break'); });
     K.wait(all - 1, () => { b.away = 0.001; });
   };
-  /* ── 最初の夜の終わり（rouse.ts）。敗れて死に、呪いに起こされ、ひと太刀で斬る。途中の暗い画面と言葉は、合図（onRouse）を受けた awake.ts が出す ── */
+  /* ── 死と目覚め（rouse.ts）。話のすぐあと、大きな相手に殺され（slay → doom）、憎しみで目を覚ます（wake）。最初の夜の終わりにも敗れて死に（doom）、呪いに起こされて、ひと太刀で斬る（rise）。途中の暗い画面と言葉は、合図（onRouse）を受けた awake.ts が出す ── */
   let onRouse: (beat: Beat) => void = () => {}, /** 体が倒れている割合・宙に浮いている高さと、寄せる先 */ prone = { now: 0, to: 0, v: 4 }, lift0 = { now: 0, to: 0 };
   const hush = (T: number, cuts: Cut[]) => { act = null; cine = calm ? null : { t: 0, len: T, cuts, i: -1 }; scripted = T; later = []; strikeNow = null; chain = { n: 0, t: 0 }; aweKind = -1; habitNow = -1; blaze = flare = 0; lull = 999; ward('gone', T); };
+  const slay = () => {
+    const T = 2.6; hero.rest(); hush(T + 1, []); come(0); hand = { k: 'gone', t: 99 }; glare = 0; prone.now = prone.to = 0; const b0 = boss!, base = guard(0.4, shown, 0, true); act = { f: track([[0, { ...LOOSE, headR: [0.3, 0, 0] }], [0.4, { ...LOOSE, headR: [0.1, 0, 0] }], [0.62, {}], [1, {}]], base), t: 0, len: T + 1, hop: 0, walk: 0 }; b0.next = 99;
+    if (!calm) cine = { t: 0, len: T, cuts: [[0, s0(1.7, 0.06, -0.1, 0.4, 0, -0.62), true], [0.03, s0(1.45, 0.06, -0.1, 0.36, 0, -0.6), false]], i: -1 }; later.push({ t: T, f: doom });
+  };
+  /** 目が覚める。相手はもういない。集まってきた魂の中で、体を起こし、自分の手を見る */
+  const wake = () => {
+    const U = WOKEN, T = U.end, K = kitOf(shown, 1.1, false), base = gait(0.6, shown, 0), H = K.H; hush(T + 30, []); if (!calm) cine = { t: 0, len: T, cuts: WOKEN_CUTS, i: -1 }; grey.t = dim.t = 0; still.t = 0; shake = 0; live = []; boss = null; prone.now = prone.to = 1; hand = { k: 'gone', t: T + 9 };
+    act = { f: track([[0, LIMP], [(U.kneel - 0.01) / T, LIMP], [U.kneel / T, { ...KNEEL, headR: [0.9, 0, 0] }], [(U.stand - 0.3) / T, { ...KNEEL, headR: [0.6, 0, 0] }], [(U.stand + 1.1) / T, { ...LOOSE, headR: [0.4, 0, 0] }], [(U.hand - 0.1) / T, { ...LOOSE, headR: [0.2, 0, 0] }], [(U.hand + 0.9) / T, HAND], [(T - 1) / T, HAND], [1, { ...LOOSE, chestR: [0.32, 0, 0], headR: [0.72, 0, 0] }]], base), t: 0, len: T + 30, hop: 0, walk: 0 }; const pose0 = act.f; act.f = (u) => pose0(Math.min(1, (u * (T + 30)) / T));
+    K.dim(0.55, U.kneel); seep(K, U.stand + 0.6); cry('gather'); K.wait(U.kneel, () => { prone.now = prone.to = 0; glare = 0.8; hero.glint(4); K.shake(0.4); K.fx(FX.dust, { y: 0.2, r: H, asp: 0.5, life: 1.6, col: [0.06, 0.06, 0.07], dark: 1, grow: 0.5 }); cry('mind', '1'); });
+    K.wait(U.stand, () => cry('breath')); K.wait(U.hand, () => { glare = 0; onRouse('hush'); }); K.wait(T, () => onRouse('woke'));
+  };
   const doom = () => {
     hero.rest(); const F = FALLEN, T = F.dark, K = kitOf(shown, 1.1, false), base = guard(0.4, shown, 0, true), b = boss; hush(T + 30, []); /* 暗い画面が明けるまで、このまま */ cine = calm ? null : { t: 0, len: T, cuts: FALLEN_CUTS, i: -1 }; for (const l of live) l.t = Math.max(l.t, 0.8);
     const hurl = parry(shown, false), x = () => b?.x ?? W[4] * 4, size = b?.full ?? W[4] * 4, f = track([[0, {}], [(F.broke - 0.1) / T, {}], [(F.broke + 0.25) / T, KNEEL], [(F.blow - 0.05) / T, { ...KNEEL, headR: [-0.3, 0, 0] }], [(F.blow + 0.12) / T, { ...AWAKE, chestR: [-0.5, 0, 0], headR: [-0.7, 0, 0] }], [(F.down + 0.4) / T, LIMP], [1, LIMP]], base);
@@ -661,13 +672,13 @@ export async function createScene(canvas: HTMLCanvasElement, sim: Sim, calm: boo
     set onHabit(f: typeof onHabit) { onHabit = f; }, /** 群れが畏れて、主人公が手を止めている */ get awed() { return aweKind >= 0; }, /** 頭の上の、画面での場所（0〜1）と、粒の色 */ get crown() { return spot(0, W[4] * 2.35, -0.35); }, get gemHue() { const m = Math.max(...gem); return gem.map((v) => Math.round(Math.min(1, 0.25 + (v / m) * 0.75) * 255)).join(','); },
     set onShout(f: typeof onShout) { onShout = f; }, set title(v: boolean) { title = v; if (!v) { scripted = 0; shotIn = 26; } }, get cine() { return !!cine; },
     set onCast(f: typeof onCast) { onCast = f; }, set onForm(f: (n: number) => void) { onForm = f; }, set onChief(f: typeof onChief) { onChief = f; }, set onOmen(f: (o: Omen) => void) { onOmen = f; }, get over() { return over; },
-    /** 最初の夜の終わり。合図を受け取り、暗い画面が明けたら rise、絵が済んだら hunt を呼ぶ */ set onRouse(f: typeof onRouse) { onRouse = f; }, rise, hunt, /** 揺れと強い光 */ feel, ward, /** 群れを払っている間 */ get warded() { return hand.t > 0; },
+    /** 死と目覚め。合図を受け取り、暗い画面が明けたら wake か rise、絵が済んだら hunt を呼ぶ */ set onRouse(f: typeof onRouse) { onRouse = f; }, slay, wake, rise, hunt, /** 揺れと強い光 */ feel, ward, /** 群れを払っている間 */ get warded() { return hand.t > 0; },
     /**
      * はじめての夜の始まり。敵はまだいない。うつむいて立つ体から、黒い気が噴き出し、顔を上げて歩き出す。
      * 気が噴く秒と、歩き出す秒を返す（言葉は index.ts が重ねる）
      */
     awaken() {
-      const T = 8.2, at = 2.1, go = 6.3, K = kitOf(0, 1.1, false), base = gait(0.6, 0, 0), H = K.H, rage: RGB = [1.6, 0.06, 0.05], X = K.as({ col: rage, sub: [0.9, 0.05, 0.12] }); act = null; live = []; later = []; lull = T + 1.2; scripted = go; blaze = 0; flare = 0;
+      const T = 8.2, at = 2.1, go = 6.3, K = kitOf(0, 1.1, false), base = gait(0.6, 0, 0), H = K.H; boss = null; prone.now = prone.to = glare = 0; grey.t = dim.t = still.t = 0; hand.t = 0; const rage: RGB = [1.6, 0.06, 0.05], X = K.as({ col: rage, sub: [0.9, 0.05, 0.12] }); act = null; live = []; later = []; lull = T + 1.2; scripted = go; blaze = 0; flare = 0;
       const low: Partial<Pose> = { ...LOOSE, hip: [0, -0.05, 0], chestR: [0.32, 0, 0], headR: [0.72, 0, 0] }, f = track([[0, low], [(at - 0.25) / T, low], [(at + 0.12) / T, { ...AWAKE, chestR: [-0.34, 0, 0], headR: [-0.62, 0, 0] }], [(at + 1.2) / T, { ...AWAKE, headR: [-0.2, 0, 0] }], [(go - 0.8) / T, { ...LOOSE, headR: [0.12, 0, 0] }], [go / T, {}], [1, {}]], base); act = { f, t: 0, len: go, hop: 0 };
       if (!calm) cine = { t: 0, len: T, cuts: [[0, s0(0.5, 0.2, 0.02, 0.1, 0, -0.78), true], [0.02, s0(0.56, 0.16, 0, 0.12, 0.02, -0.7), false], [at / T, s0(0.86, 0.09, -0.04, 0.2, -0.05, -0.5), true], [(at + 1) / T, s0(1.02, 0.12, -0.02, 0.26, 0, -0.46), false], [(go - 0.4) / T, { ...shotOf(0, 0, 0) }, false]], i: -1 }; K.dim(0.72, at); K.wait(0.5, () => cry('breath'));
       for (let i = 0; i < 9; i++) K.wait(0.7 + i * 0.15, () => { K.fx(FX.dust, { x: rnd(-0.4, 0.4) * H, y: H * 0.3, z: rnd(-0.2, 0.5), r: H * 0.4, asp: 1.2, life: 1, vy: H * 0.9, col: [0.01, 0.002, 0.004], dark: 1.9, grow: 0.8 }); X.spray(1, 6 + i * 4, { y: 0.1, area: H * 0.4, up: 3 + i * 0.4, life: 0.9 }); K.shake(0.04 + i * 0.03); blaze = Math.max(blaze, 0.1 + i * 0.03); });
@@ -696,5 +707,5 @@ export async function createScene(canvas: HTMLCanvasElement, sim: Sim, calm: boo
   };
 }
 /** 最初の夜の終わりの合図。曲を止める / 動けない / まぶたが落ちる / 帯 / 静けさ / 力を知る絵 / 気が弾ける / 群れが来る / 終わり */
-export type Beat = 'silent' | 'limp' | 'dark' | 'cut' | 'hush' | 'learn' | 'burst' | 'flood' | 'done';
+export type Beat = 'silent' | 'limp' | 'dark' | 'woke' | 'cut' | 'hush' | 'learn' | 'burst' | 'flood' | 'done';
 export type Scene = NonNullable<Awaited<ReturnType<typeof createScene>>>;

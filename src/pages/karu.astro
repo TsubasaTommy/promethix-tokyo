@@ -37,6 +37,7 @@ import '../styles/yoru-fonts.css';
       </section>
       <section class="opening" data-opening aria-live="polite" hidden></section>
       <section class="rouse" data-rouse aria-live="polite" hidden></section>
+      <button type="button" class="past" data-past hidden>とばす</button>
       <section class="movie" data-movie aria-label="はじまりの話" hidden><canvas></canvas><p aria-live="polite"></p><button type="button">とばす</button></section>
       <div class="fall" data-fall-veil aria-hidden="true"><i></i></div>
       <p class="narrow">Please open this night on a wide desktop screen.</p>
@@ -169,7 +170,7 @@ import '../styles/yoru-fonts.css';
   .title__go[data-sure] { color: var(--gold); }
   [data-card] .title :is(.title__go, .title__again, .title__story, .title__how) { visibility: hidden; }
   /* はじまりの話の間は、後ろの題を見せない。話のあとは、暗いまま夜が始まる */
-  [data-state='movie'] .title { opacity: 0; visibility: hidden; transition: none; } [data-state='movie'] .fall { display: block; }
+  [data-state='movie'] .title { opacity: 0; visibility: hidden; transition: none; } [data-state='movie'] .fall { display: block; } [data-state='movie'] .fall i { visibility: hidden; } /* 落ちてくる灯は、着地のときだけ */
   [data-state='ready'] .title__load, [data-state='play'] .title__load { display: none; }
   [data-state='play'] .title { opacity: 0; visibility: hidden; transition-delay: 0.7s, 1.5s; }
   .narrow { display: none; position: fixed; inset: auto 0 12vh; text-align: center; padding: 0 24px; }
@@ -363,6 +364,7 @@ import '../styles/yoru-fonts.css';
   .movie p { position: absolute; z-index: 2; right: 9vw; top: 16vh; max-height: 73vh; writing-mode: vertical-rl; font-size: clamp(24px, 2.3vw, 38px); line-height: 2; letter-spacing: .14em; color: #fff; text-shadow: 0 0 4px #000, 0 0 14px #000, 0 0 30px #000; }
   .movie p.is-left { right: auto; left: 9vw; }
   .movie p span { display: inline-block; } .movie p span:not(:last-child) { margin-bottom: .45em; }
+  .past { position: fixed; z-index: 46; right: 3vw; bottom: 2.6vh; font-size: 17px; color: var(--dim); border-bottom: 1px solid rgba(255, 154, 76, .5); } .past:hover { color: var(--gold); }
   .movie button { position: absolute; z-index: 2; right: 3vw; bottom: 2.6vh; font-size: 17px; color: var(--dim); border-bottom: 1px solid rgba(255, 154, 76, .5); } .movie button:hover { color: var(--gold); }
   .seals { display: flex; flex-wrap: wrap; gap: 7px; max-width: 250px; margin-top: 12px; }
   .seals button { position: relative; width: 38px; height: 38px; border-radius: 50%; font-size: 17px; line-height: 1; color: #c9ccd6; background: radial-gradient(circle, #0b0e17 60%, transparent 62%), conic-gradient(rgb(var(--hue)) calc(var(--p, 0) * 360deg), #2a3040 0); text-shadow: none; }

@@ -1,5 +1,5 @@
 /**
- * 最初の夜の終わりに、画面を覆って見せる絵と言葉。まぶたが落ち、憎しみだけが残り、炎が尽きるように死ぬ。暗がりに青い魂が字になって集まり（souls.ts）、目が開く。
+ * 死んでから目を覚ますまでの、画面を覆う絵と言葉。まぶたが落ち、憎しみだけが残り、炎が尽きるように死ぬ。暗がりに青い魂が字になって集まり（souls.ts）、目が開く。
  * 体の動きは rouse.ts、いつ呼ぶかは index.ts。待ちは clock.ts を通すので、Esc と別タブの間は止まる。
  */
 import { after } from './clock';
@@ -9,7 +9,7 @@ const wait = (ms: number) => new Promise<void>((r) => after(ms, r)), rnd = (a: n
 /** 死ぬ間際によぎる絵（冒頭の話の絵。public/karu/mov/）と、出すまでの間（ミリ秒）・出している長さ */
 const LAST: [art: string, gap: number, len: number][] = [['2', 500, 620], ['3', 520, 560], ['5', 420, 480], ['3', 300, 260], ['2', 240, 220], ['5', 190, 180], ['3', 150, 150], ['2', 110, 130], ['3', 90, 420]];
 const HATE = '憎い';
-/** 斬ったあとの静けさの中で、自分に起きたことを知る。[始まる秒, 言葉] */
+/** 斬ったあとの静けさの中で、自分に起きたことを知る。[始まる秒, 言葉]。冒頭で目を覚ましたときは、はじめのひとことだけ */
 const HUSH: [number, string][] = [[0.9, '……死んだはずだ'], [3, 'この魂は...'], [5.3, '...']];
 
 export function createAwake(root: HTMLElement, calm: boolean, cue: (i: number) => void) {
@@ -38,6 +38,6 @@ export function createAwake(root: HTMLElement, calm: boolean, cue: (i: number) =
     /** 暗がりから、戦いの場へ戻す */
     async reveal() { const me = turn; for (const n of root.children) fade(n as HTMLElement, 1, 0, 500); await wait(520); if (me === turn) clear(); },
     /** 静けさの中の、ひとりごと */
-    async hush() { clear(); const me = turn; root.hidden = false; for (const [t, text] of HUSH) void wait(t * 1000).then(() => { if (me !== turn) return; const n = put('low', text); fade(n, 0, 1, 600); void wait(1750).then(() => { fade(n, 1, 0, 350); return wait(400); }).then(() => n.remove()); }); },
+    async hush(first: boolean) { clear(); const me = turn; root.hidden = false; for (const [t, text] of first ? HUSH.slice(0, 1) : HUSH) void wait(t * 1000).then(() => { if (me !== turn) return; const n = put('low', text); fade(n, 0, 1, 600); void wait(1750).then(() => { fade(n, 1, 0, 350); return wait(400); }).then(() => n.remove()); }); },
   };
 }

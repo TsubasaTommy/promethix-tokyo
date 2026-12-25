@@ -1,5 +1,5 @@
 /**
- * 最初の夜の終わりの、体の動きと光。倒れる（FALLEN）→ 起き上がって斬る（RISEN）→ 気が弾ける（burst）。
+ * 死と目覚めの、体の動きと光。冒頭: 倒れる（FALLEN）→ 目を覚ます（WOKEN）。最初の夜の終わり: 倒れる → 起き上がって斬る（RISEN）→ 気が弾ける（burst）。
  * 時計・カメラ・相手の動きは scene.ts、暗くなった画面に出す絵と言葉は awake.ts が持つ。
  */
 import { DECAL } from './decal';
@@ -19,6 +19,8 @@ const SOUL: RGB = [0.22, 0.66, 2.3];
 export const FALLEN = { hit: 0.75, broke: 2, raise: 3.3, blow: 4.75, down: 5.05, dark: 8.4 };
 /** 起き上がる場面の秒。呪いが集まる → 立つ → 目が開く → 溜める → 斬る → 割れる → 静まる → 手を見る */
 export const RISEN = { stand: 3, eye: 4.1, gather: 4.9, slash: 6.5, split: 7.62, drop: 9.4, still: 11, hand: 13.4, end: 18.6 };
+/** 目を覚ます場面の秒。横たわったまま魂が集まる → 膝をつく → 立つ → 手を見る */
+export const WOKEN = { kneel: 3, stand: 4.7, hand: 6.6, end: 10.6 };
 /** 1体だけが来る場面の秒。歩いてくる → 顔を上げる → 目が光る → 弾ける → 群れがなだれ込む */
 export const HUNT = { look: 3.4, glare: 5, burst: 6.7, flood: 9.4, end: 10.6 };
 
@@ -39,6 +41,10 @@ export const RISEN_CUTS = cuts(RISEN.end, [
   [0, s(0.62, 0.1, 0, 0.1, -0.06, -0.56), true], [0.05, s(0.8, 0.1, -0.02, 0.16, 0.05, -0.54), false], [RISEN.stand - 0.5, s(1.06, 0.06, -0.08, 0.2, -0.04, -0.6), true], [RISEN.eye, s(0.42, 0.2, 0, 0.1, 0.05, -2.2), true],
   [RISEN.gather, s(0.86, 0.09, -0.04, 0.18, 0.1, -0.5), true], [RISEN.gather + 0.75, s(0.66, 0.12, 0, 0.12, -0.12, -0.72), false], [RISEN.slash, s(1.3, 0.14, 0, 0.38, -0.04, -0.46), true], [RISEN.split, s(1.16, 0.1, -0.04, 0.36, 0.08, -0.48), true],
   [RISEN.drop, s(1.5, 0.2, 0.03, 0.34, 0, -0.42), false], [RISEN.still, s(2.1, 0.3, 0.08, 0.08, 0, -0.3), true], [RISEN.hand - 0.3, s(0.62, 0.2, 0.03, 0.14, 0.03, -1.15), true], [RISEN.hand, s(0.52, 0.2, 0.03, 0.12, 0, -1.62), false],
+]);
+export const WOKEN_CUTS = cuts(WOKEN.end, [
+  [0, s(0.5, 0.46, 0.27, 0.04, 0.06, -0.32), true], [0.1, s(0.7, 0.3, 0.12, 0.08, 0, -0.42), false], [WOKEN.kneel, s(0.62, 0.12, -0.02, 0.12, -0.05, -0.62), true], [WOKEN.kneel + 0.1, s(0.74, 0.1, -0.03, 0.14, 0, -0.58), false], [WOKEN.stand + 0.5, s(1.3, 0.14, 0, 0.12, 0, -0.44), false],
+  [WOKEN.hand - 0.1, s(0.62, 0.2, 0.03, 0.14, 0.03, -1.15), true], [WOKEN.hand + 0.2, s(0.52, 0.2, 0.03, 0.12, 0, -1.62), false],
 ]);
 export const HUNT_CUTS = cuts(HUNT.end, [
   [0, s(1.7, 0.1, -0.03, 0.42, 0, -0.5), true], [0.1, s(1.45, 0.1, -0.03, 0.4, 0, -0.5), false], [HUNT.look, s(0.76, 0.13, -0.02, 0.26, -0.04, -0.84), true], [HUNT.glare, s(0.42, 0.2, 0, 0.1, 0.06, -2.25), true], [HUNT.glare + 0.1, s(0.3, 0.2, 0, 0.06, 0.1, -3.3), false],
@@ -68,6 +74,12 @@ export const shroud = (K: Kit, sec: number, rise: number) => {
     K.spray(4, Math.round(40 + 120 * u), { y: lift, area: H * (4 - 1.8 * u), life: 0.9, col: i % 4 ? [1.5, 0.06, 0.05] : [0.2, 0.62, 2.3] }); K.shake(0.05 + 0.5 * u * u);
     if (i % 6 === 0) K.fx(FX.ring, { y: lift, r: H * (6 - 4 * u), life: 0.5, tilt: S(i) * 0.6, power: 0.4 + 0.7 * u, dark: 0.8, col: RAGE });
     if (i % 3 === 0) K.fx(FX.art, { x: C(b) * H * K.rnd(0.8, 2.6), y: 0.1, z: S(b) * H, r: H * K.rnd(0.05, 0.16), seed: DECAL.rock, roll: K.rnd(0, 6), vy: H * K.rnd(1.2, 3), life: 1.1, dark: 1, col: [0.25, 0.22, 0.24] });
+  });
+};
+/** 青い魂が、地を這って体へ染み込む */
+export const seep = (K: Kit, sec: number) => {
+  const H = K.H, n = Math.round(sec / 0.1); for (let i = 0; i < n; i++) K.wait(i * 0.1, () => {
+    const u = i / n, a = K.rnd(0, TAU), d = H * K.rnd(1.6, 3.6); K.spray(4, Math.round(16 + 40 * Math.sin(Math.PI * u)), { y: H * 0.3, area: H * (3.4 - 1.8 * u), life: 1.3, col: SOUL }); K.fx(FX.dust, { x: C(a) * d, y: H * K.rnd(0.05, 0.5), z: S(a) * d * 0.4, r: H * K.rnd(0.12, 0.3), asp: 0.6, life: 1.2, vx: (-C(a) * d) / 1.2, vz: (-S(a) * d * 0.4) / 1.2, col: [0.04, 0.12, 0.42], dark: 0.4, grow: -0.5 }); if (i % 9 === 0) K.light(0, 0, H * 2.4, 0.5, 0.9, SOUL);
   });
 };
 /** 目が開いた瞬間 */

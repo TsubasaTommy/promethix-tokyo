@@ -51,14 +51,16 @@ export async function start() {
   if (saved) $('[data-again]').textContent = `Night ${sim.save.night + 1}`;
   let sound: ReturnType<typeof createSound> | null = null, scene: Scene | null = null;
   const plain = (why: string) => { console.warn('[karu]', why); scene = null; root.dataset.plain = ''; };
-  let wire = (_: Scene) => {}, retry = 0;
+  let wire = (_: Scene) => {}, retry = 0, /** 遊び始めたか。それまで（題・話の間）は、景色を止めておく */ started = false;
+  /** 題のうしろの、止まった1枚。構えと霞が落ち着くまで進めてから止める */
+  const still = () => { for (let i = 0; i < 40; i++) scene?.frame(0.05); };
   /** 景色を用意する。途中で GPU が途切れたら、キャンバスを取り替えて、3回まで描き直す（進み方は止まらない） */
   const raise = async (): Promise<void> => {
     try {
       const made = await createScene($<HTMLCanvasElement>('[data-stage]'), sim, calm, (k, id) => sound?.cry(k, id), (why) => {
         plain(why); if (retry++ >= 3) return; const old = $('[data-stage]'); old.replaceWith(old.cloneNode()); setTimeout(() => void raise(), 1200 * retry);
       });
-      if (!made) return plain('WebGPU が使えない'); scene = made; delete root.dataset.plain; wire(made);
+      if (!made) return plain('WebGPU が使えない'); scene = made; delete root.dataset.plain; wire(made); if (!started) still();
     } catch (e) { console.error('[karu]', e); plain('景色を用意できなかった'); }
   };
   await raise();
@@ -157,8 +159,8 @@ export async function start() {
     scene.onCast = (k, j) => { const d = FORMS[k].skills[j]; feel.call(d.name, HEAVY.has(d.id), HUE[k], newsIn <= 0 && !sim.boss); deck.fire(k, j); if (newsIn <= 0 && !sim.boss) mind.cast(k, j); };
   };
   if (scene) wire(scene);
-  /* ── 最初の夜の終わり。敗れて死に、呪いに起こされる。体の動きは scene.ts、暗い画面は awake.ts。曲は、斬り伏せられたときに止まり、気が弾けたときに戻る ── */
-  const gloom = createAwake($('[data-rouse]'), calm, cue); let rousing = false;
+  /* ── 死と目覚め。話のすぐあとに殺され、憎しみで目を覚ましてから遊び始める（slain → dawn）。最初の夜の終わりにも敗れて死に、起き上がって斬る（doomed）。体の動きは scene.ts、暗い画面は awake.ts ── */
+  const gloom = createAwake($('[data-rouse]'), calm, cue); let rousing = false, /** 冒頭の、殺されて目を覚ますまで。この間は、何も進まない */ prelude = false; const past = $<HTMLButtonElement>('[data-past]');
   const doomed = () => {
     if (!scene) return; rousing = true; closeAll(); tuned(); gloom.ready(); feel.reset(); purse.drop(); mind.leave(); victim = null; queue.length = news.length = 0; newsIn = showing = 0; chatT = 0; chat.classList.remove('is-on'); line.classList.remove('is-on'); box.className = 'big'; root.dataset.awaken = '';
   };
@@ -166,13 +168,18 @@ export async function start() {
   const spared = () => { rousing = waking = veiled = false; quiet = 7; gloom.clear(); delete root.dataset.awaken; tune?.end(0.6); sound?.hold(false); };
   const roused = async (beat: Beat) => {
     if (!rousing) return;
-    if (beat === 'silent') sound?.hold(true); if (beat === 'limp') gloom.limp(); if (beat === 'hush') void gloom.hush();
-    if (beat === 'dark') { await gloom.dark(() => { veiled = true; }); veiled = false; if (rousing && scene) { scene.rise(); void gloom.reveal(); } }
+    if (beat === 'silent') sound?.hold(true); if (beat === 'limp') gloom.limp(); if (beat === 'hush') void gloom.hush(prelude); if (beat === 'woke') return risen();
+    if (beat === 'dark') { await gloom.dark(() => { veiled = true; }); veiled = false; if (rousing && scene) { if (prelude) scene.wake(); else scene.rise(); void gloom.reveal(); } }
     if (beat === 'cut') feel.cutin([tongue('憎憎憎憎'), ''], '/karu/cut/00.webp', '255, 40, 34', 1.26, true); // 言葉を忘れているので、名は読めない
     if (beat === 'learn') { after(1200, () => rousing && gloom.veil()); try { await movie($('[data-movie]'), calm, cue, (on) => { veiled = on; }, LEARNED); } catch (e) { console.warn('[karu]', e); } veiled = false; tune?.end(2.4); if (rousing && scene) { scene.hunt(); void gloom.reveal(); } }
     if (beat === 'burst') { sim.awaken(); waking = true; quiet = 0; after(420, () => mind.vow('従え')); sound?.hold(false); }
     if (beat === 'flood') delete root.dataset.awaken; if (beat === 'done') spared();
   };
+  /** 話のすぐあと。最後の一人が、大きな相手に殺される */
+  const slain = () => { const veil = $('[data-fall-veil]'); html.dataset.fall = ''; doomed(); prelude = true; root.dataset.state = 'play'; past.hidden = false; scene!.slay(); veil.querySelector<HTMLElement>('i')!.style.opacity = '0'; veil.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 1100, fill: 'forwards' }).onfinish = () => { delete html.dataset.fall; }; };
+  /** 目を覚ました（とばしたときも、ここへ来る） */
+  const risen = () => { if (!prelude) return; prelude = rousing = veiled = false; past.hidden = true; gloom.clear(); tune?.end(1.2); dawn(); };
+  past.addEventListener('click', risen);
   /** 自動の強化が手に入ったことを、1度だけ伝える。下の知らせや雑談とは重ねず、いま出ている題のすぐ次に出し、読み終わるまで次の題に譲らない */
   const taught = () => {
     if (!sim.save.night || sim.save.said.includes('auto')) return;
@@ -239,31 +246,31 @@ export async function start() {
   };
   /* 心の声。強化で何かが変わった瞬間だけ、背景を暗くして映す */
   const mind = createMind(sim, $('[data-mind]'), calm, (f) => HUE[f], (c) => scene?.words(c), (kind) => sound?.cry('mind', String(kind)), chatter); let quiet = 7;
-  let last = performance.now(); addEventListener('resize', () => { if (isHeld() && !veiled) requestAnimationFrame(() => scene?.frame(0)); }); // 止めたまま窓の大きさを変えたら、同じ1枚を描き直す
+  let last = performance.now(); addEventListener('resize', () => { if ((isHeld() || !started) && !veiled) requestAnimationFrame(() => scene?.frame(0)); }); // 止めたまま窓の大きさを変えたら、同じ1枚を描き直す
   const loop = (t: number) => {
     requestAnimationFrame(loop); const raw = Math.min(0.1, Math.max(0, (t - last) / 1000)); last = t; if (isHeld()) return; // 画面は、最後の1枚のまま残る
     if (playing) {
       sim.live = !!scene; if (!scene && purse.held > -90) purse.settle();
-      sim.step(raw); const l = sim.events.splice(0); l.forEach(on); if (!rousing) { bury(); if (!mind.on || showing > 0) speak(raw); } if (!rousing && mind.free && chatT <= 0 && !scene?.over) announce(raw); root.toggleAttribute('data-over', !!scene?.over); root.toggleAttribute('data-strike', !!scene?.striking); mind.look(); mind.frame(raw, (quiet -= raw) > 0 || (rousing && !waking) || (!!scene?.cine && !scene.over && !waking) || !!scene?.meeting || shellT > 0 || showing > 0 || (newsIn > 0 && mind.kind < 0)); root.toggleAttribute('data-mindful', mind.on); if (scene) scene.shine = mind.shine; post(raw); beside(raw); mutter(raw); if (scene) { scene.talking = !mind.free || chatT > 0; scene.waiting = newsIn > 0 || !!victim; } watch(raw); const t = scene?.tally() ?? { kills: 0, got: 0, born: 0 }; feel.frame(raw, t.kills, scene?.awed || scene?.warded); if (scene) purse.frame(raw, t, scene.crown, scene.gemHue);
+      if (!prelude) sim.step(raw); const l = sim.events.splice(0); l.forEach(on); if (!rousing) { bury(); if (!mind.on || showing > 0) speak(raw); } if (!rousing && mind.free && chatT <= 0 && !scene?.over) announce(raw); root.toggleAttribute('data-over', !!scene?.over); root.toggleAttribute('data-strike', !!scene?.striking); mind.look(); mind.frame(raw, (quiet -= raw) > 0 || (rousing && !waking) || (!!scene?.cine && !scene.over && !waking) || !!scene?.meeting || shellT > 0 || showing > 0 || (newsIn > 0 && mind.kind < 0)); root.toggleAttribute('data-mindful', mind.on); if (scene) scene.shine = mind.shine; post(raw); beside(raw); mutter(raw); if (scene) { scene.talking = !mind.free || chatT > 0; scene.waiting = newsIn > 0 || !!victim; } watch(raw); const t = scene?.tally() ?? { kills: 0, got: 0, born: 0 }; feel.frame(raw, t.kills, scene?.awed || scene?.warded); if (scene) purse.frame(raw, t, scene.crown, scene.gemHue);
       sound?.mood({ form: sim.form, learned: sim.save.best[sim.form].filter(Boolean).length, place: sim.place(), dawn: sim.save.ended, boss: !!scene?.fighting, awe: !!scene?.awed && !scene.meeting, hush: !!scene?.still || !!scene?.meeting || mind.on });
       if ((deckIn -= raw) <= 0) { deckIn = 0.08; deck.draw(); autoLook(); bowl.draw(); bowlButton.hidden = !sim.rite.open(0); bowlButton.classList.toggle('is-news', sim.rite.any()); hud(); treeButton.classList.toggle('is-news', tree.news); mirrorButton.hidden = !sim.save.turns.length; mirrorButton.classList.toggle('is-news', mirror.news); }
       if ((saveIn -= raw) <= 0) { saveIn = 8; store(); }
     }
-    if (!veiled) scene?.frame(raw); tree.frame(raw); mirror.frame(raw);
+    if (started && !veiled) scene?.frame(raw); tree.frame(raw); mirror.frame(raw);
   };
   requestAnimationFrame(loop);
 
-  /** はじめての夜。話の暗がりのまま、うつむいた主人公から黒い気が噴き出し、ひとこと漏らして歩き出す。数字と札は、そのあとに出す */
+  /** はじめての夜。目を覚まし、うつむいた主人公から黒い気が噴き出し、ひとこと漏らして歩き出す。数字と札は、そのあとに出す */
   let waking = false;
   const dawn = () => {
-    const veil = $('[data-fall-veil]'), name = () => tell(PLACES[0].name, PLACES[0].note, 'big--form', 4.2, true); html.dataset.fall = ''; root.dataset.awaken = ''; root.dataset.state = 'play';
-    const s = scene?.awaken(); veil.querySelector<HTMLElement>('i')!.style.opacity = '0'; veil.animate([{ opacity: 1 }, { opacity: 1, offset: 0.2 }, { opacity: 0 }], { duration: 1500, fill: 'forwards' }).onfinish = () => { delete html.dataset.fall; };
+    const veil = $('[data-fall-veil]'), name = () => tell(PLACES[0].name, PLACES[0].note, 'big--form', 4.2, true); if (!scene) html.dataset.fall = ''; root.dataset.awaken = ''; root.dataset.state = 'play';
+    const s = scene?.awaken(); sound?.hold(false); veil.querySelector<HTMLElement>('i')!.style.opacity = '0'; if (!scene) veil.animate([{ opacity: 1 }, { opacity: 1, offset: 0.2 }, { opacity: 0 }], { duration: 1500, fill: 'forwards' }).onfinish = () => { delete html.dataset.fall; };
     waking = true; quiet = 0; const { at, go } = s ?? { at: 0.4, go: 4 }; after(at * 1000 + 350, () => mind.vow()); after(go * 1000, () => { waking = false; quiet = 7; delete root.dataset.awaken; after(900, name); });
   };
   /** 遊び始める。続きからなら、題を斬って、暗がりへ落ち、着地から始まる */
   const begin = () => {
-    if (playing) return; playing = true; scene?.tally(); if (scene) scene.title = false; const anew = !sim.save.night && sim.save.time < 1;
-    if (anew) dawn(); else { root.dataset.state = 'play'; if (scene && !calm) { sever($('.title h1'), calm, 60); after(900, () => { html.dataset.fall = ''; void arrive(root, scene, calm); }); } }
+    if (playing) return; playing = started = true; scene?.tally(); if (scene) scene.title = false; const anew = !sim.save.night && sim.save.time < 1;
+    if (anew) scene ? slain() : dawn(); else { root.dataset.state = 'play'; if (scene && !calm) { sever($('.title h1'), calm, 60); after(900, () => { html.dataset.fall = ''; void arrive(root, scene, calm); }); } }
     wake(); if (sound) sound.form = Math.min(2, sim.form); after(6000, taught); if (saved?.at && !anew) sim.miss((Date.now() - saved.at) / 1000);
   };
   resume.addEventListener('click', begin);

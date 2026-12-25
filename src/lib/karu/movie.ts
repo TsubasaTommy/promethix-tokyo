@@ -36,8 +36,9 @@ const wait = (ms: number) => new Promise<void>((r) => after(ms, r));
 /** cue・veil は opening と同じ */
 export async function movie(root: HTMLElement, calm: boolean, cue: (i: number) => void, veil: (on: boolean) => void, scenes = STORY): Promise<void> {
   const c = root.querySelector('canvas')!, g = c.getContext('2d')!, line = root.querySelector<HTMLElement>('p')!, skip = root.querySelector<HTMLButtonElement>('button')!;
-  const art = scenes.map((s, i) => load(`mov/${s[8] ?? i}`).catch(() => null)); if (!(await art[0])) return; // 絵が無ければ、話ごと省く
-  root.hidden = false; veil(true); skip.focus({ preventScroll: true });
+  line.replaceChildren(); root.hidden = false; veil(true); // 絵を待つ間に後ろが見えないよう、先に黒く覆う
+  const art = scenes.map((s, i) => load(`mov/${s[8] ?? i}`).catch(() => null)); if (!(await art[0])) { root.hidden = true; return; } // 絵が無ければ、話ごと省く
+  skip.focus({ preventScroll: true });
   const size = () => { const k = Math.min(1.5, devicePixelRatio); c.width = innerWidth * k; c.height = innerHeight * k; }; size(); addEventListener('resize', size);
   let over = false, next = () => {}; const end = () => { over = true; next(); }, on = (e: Event) => { if (e instanceof KeyboardEvent && (e.ctrlKey || e.metaKey || e.key === 'Tab')) return; if (e.target === skip || (e instanceof KeyboardEvent && e.key === 'Escape')) return end(); e.preventDefault(); next(); };
   root.addEventListener('click', on); addEventListener('keydown', on);
