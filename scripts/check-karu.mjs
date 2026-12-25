@@ -15,7 +15,7 @@ registerHooks({
     return next(specifier, context);
   },
 });
-const { createSim, fresh, mark, nextMark, hourOf, formAt, BOSS_AT, FOE_HP, BOSS_HP, NEED, LOSSES } = await import('../src/lib/karu/sim.ts');
+const { createSim, fresh, mark, nextMark, hourOf, formAt, BOSS_AT, FOE_HP, BOSS_HP, NEED, LOSSES, HORDE, hordeOf } = await import('../src/lib/karu/sim.ts');
 const { PLAN, FATES, FATE_AT, FORMS, BOSSES, GAINS, PLACES, LAMP_OUT } = await import('../src/lib/karu/data.ts');
 const { RITES, CAPS } = await import('../src/lib/karu/rites.ts');
 const { END } = await import('../src/lib/karu/wayside.ts');
@@ -114,6 +114,15 @@ if (!only || only === 'early') { // 画面との受け渡し。ここが食い�
     console.log(`  最後の相手に敗れた夜 ${lost.size}・倒すまで ${((s.time - t) / 60).toFixed(1)}分`); if (lost.size !== LOSSES.at(-1) || s.night !== N + LOSSES.at(-1)) problems.push(`最後の相手に敗れる回数が違う（敗れた夜 ${[...lost].join(' ')}、倒した夜 ${s.night}）`); }
   { const [sim, s] = reach(FATE_AT[LAMP_OUT]); for (let i; (i = sim.fate()) >= 0 && i !== LAMP_OUT; ) sim.buy(`fate:${i}`); if (sim.offered(LAMP_OUT)) problems.push('最後の相手を倒す前に、結末の札を取れる'); for (let g = 0; g < 2e5 && !(sim.boss && s.bosses >= BOSSES.length); g++) { sim.step(0.5); const l = [...sim.bodyKeys]; for (let k = 0; k <= sim.form; k++) l.push(...sim.keysOf(k)); sim.sweep(l); pour(sim); lodge(sim, false); if (s.bosses < BOSSES.length && sim.full() && !sim.boss) sim.buy('rebirth'); /* 最後の相手も、会った夜には倒せない */ } sim.events.length = 0; const had = !!sim.boss; sim.buy(`fate:${LAMP_OUT}`); const order = sim.events.map((e) => (e.type === 'boss' ? e.how : e.type)).filter((t) => ['come', 'fall', 'end'].includes(t)).join(' ');
     if (!had || order !== 'fall end' || !s.ended) problems.push(`終わりの前に、相手が倒れない（${had} ${order}）`); sim.events.length = 0; for (let t = 0; t < END.scene; t += 0.1) { sim.step(0.1); shop(sim); } if (sim.events.some((e) => e.type === 'boss')) problems.push('終わりの場面の間に、大きな相手が来る'); }
+}
+if (!only || only === 'early') { // 主人公の体力と、押し寄せる敵の数
+  const s = fresh(), sim = createSim(s); sim.hurt(5); if (sim.vigor < 1 || sim.events.some((e) => e.type === 'broken')) problems.push('最初の夜に、体力が減る');
+  const until = (f) => { for (let g = 0; g < 2e5 && !f(); g++) { sim.step(0.5); shop(sim); if (sim.full() && s.night < 3) sim.buy('rebirth'); } }; until(() => s.night === 3 && s.tide >= 5);
+  const was = s.tide, had = [s.e, s.tot, s.body.join(), s.night].join('/'); sim.events.length = 0; sim.hurt(0.6); if (s.tide !== was || sim.vigor > 0.41) problems.push('体力の減り方がおかしい'); sim.hurt(0.6);
+  if (s.tide || sim.vigor !== 1 || sim.events.filter((e) => e.type === 'broken').length !== 1) problems.push('体力が尽きても、勢いが最初に戻らない'); if ([s.e, s.tot, s.body.join(), s.night].join('/') !== had) problems.push('体力が尽きると、魂か強化が減る');
+  const at = s.nt; let jump = 0, last = 0; for (let g = 0; g < 1200 && s.tide < was; g++) { sim.step(0.1); jump = Math.max(jump, s.tide - last); last = s.tide; } console.log(`  押し切られてから、勢い ${was} に戻るまで ${clock(s.nt - at)}`); if (s.tide < was || jump > 1) problems.push(`勢いが、一段ずつ戻らない（${s.tide}/${was}、一度に ${jump}）`);
+  sim.hurt(0.5); for (let i = 0; i < 300; i++) sim.step(0.1); if (sim.vigor < 1) problems.push('打たれていないのに、体力が戻らない');
+  const most = [13, 14, 60].map((v) => hordeOf(2, 7, v, 99)); if (most[0] >= HORDE || most[1] !== HORDE || most[2] !== HORDE || hordeOf(1, 7, 60, 99) >= HORDE) problems.push(`敵の数の上がり方がおかしい（魂呼び 13・14・60段で ${most.join('・')}）`);
 }
 if (part('auto') && took.自動に任せる < took.ずっと見る) problems.push('自動に任せたほうが、手で打つより早い');
 if (!only || only === 'early') { // 自動の強化。はじめての転生までは打たない・切れば打たない・入れれば、手を触れなくても月が満ちる

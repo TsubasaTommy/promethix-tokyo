@@ -30,6 +30,9 @@ struct U {
   flow4: vec4f,    // 魂見の段: 一体から出る魂の倍率, 粒の大きさ / 流体を映すか（0〜1） / 転生で、体から粒があふれる量（0〜1）
   moons: vec4f,    // 残って稼いだぶんの月: まわりに並ぶ数（小数は、いま満ちていく月）/ 払い（wards.ts）の sink: 石畳へ沈む深さ（0〜1）/ 出ている技の光の数 / 体の気の噴き上がり（0〜1）
   ward: vec4f,     // 払い（wards.ts）: flee 逃げ散る, gone 煙になって消える, gale 縁の嵐に吹き飛ばされる, part 離れて近寄らない（どれも 0〜1）
+  sea: vec4f,      // 遠くまで埋める大群（march の tide）: 近くで1体ずつ戦う敵の数, 始まる奥行き, 終わる奥行き, 刃の届く距離の縮め方（小さいほど遠くまで届く）
+  sea2: vec4f,     // 霧の濃さ（1 がふつう）, 倒れたときに粒を出す割合, いま出ている打撃の、いちばん遠い届き, 倒れた敵のうち煙になる割合
+  flood: vec4f,    // 雪崩: 押し寄せる勢い（0〜1）, 弱い刃をくぐり抜ける割合
 };
 struct Foe { p: vec4f, v: vec4f, s: vec4f }; // 位置+大きさ（8 ごとに、絵の組が1つ上がる） / 速さ+回り / 状態, 経過, 種, 体力
 struct Bit { p: vec4f, v: vec4f, c: vec4f }; // 位置+残り / 速さ+寿命 / 色+種類
@@ -74,7 +77,7 @@ fn noise(p: vec2f) -> f32 { let i = floor(p); let f0 = fract(p); let f = f0 * f0
 @group(0) @binding(4) var<storage, read_write> count: Count;
 fn at(c: vec2i) -> f32 { if (c.x < 0 || c.y < 0 || c.x >= G || c.y >= G) { return 0.0; } return f32(atomicLoad(&grid[u32(c.y * G + c.x)])); }
 @compute @workgroup_size(64) fn fill(@builtin(global_invocation_id) id: vec3u) {
-  if (f32(id.x) >= u.crowd.x) { return; }
+  if (f32(id.x) >= u.sea.x) { return; }
   let f = foes[id.x]; if (f.s.x > 0.5) { return; }
   let c = cell(f.p.xz); if (c.x < 0 || c.y < 0 || c.x >= G || c.y >= G) { return; }
   atomicAdd(&grid[u32(c.y * G + c.x)], 1u);
@@ -104,7 +107,7 @@ fn swept(i: f32) -> Foe {
   f.p = vec4f(u.cam.x + e * (0.74 + 0.14 * hash(k + 3.0)), (0.2 + 2.2 * hash(k + 4.0)) * u.ex.w, z, f.p.w); f.v = vec4f(e * (0.35 + 0.35 * hash(k + 5.0)), (3.0 + 6.0 * hash(k + 6.0)) * h, 2.0 * h * (hash(k + 7.0) - 0.3), (hash(k + 8.0) - 0.4) * 11.0); f.s.x = 1.0; f.s.y = 0.0; f.s.w = 0.0; return f;
 }
 @compute @workgroup_size(64) fn march(@builtin(global_invocation_id) id: vec3u) {
-  let fi = f32(id.x); if (fi >= u.crowd.x) { return; }
+  let fi = f32(id.x); if (fi >= u.crowd.x) { return; } if (fi >= u.sea.x) { tide(id.x); return; }
   var f = foes[id.x]; let dt = u.view.w; let seed = f.s.z; let ally = allied(fi); let still = max(1.0 - u.ex.z, u.ward.x); let shut = barred(); let deep = u.light[7].w; // 奥行きは、この割合に縮めて測る。刃が育つほど、奥の列まで届く
   if (fi >= u.cine.y) { f = born(fi, 0.75); if (shut > 0.05) { f.s.x = 3.0; } } // いま加わった敵は、遠くから来る
   if (fi < 0.5 && u.chief.x > 0.5) { f = leader(); }
@@ -131,7 +134,7 @@ fn swept(i: f32) -> Foe {
     else { let q = fract(t * 0.16 + seed); let glide = smoothstep(0.55, 0.68, q) * smoothstep(1.0, 0.86, q); air = abs(sin(t * 4.2 + seed * 9.0)) * 0.22 + glide * 1.7 * u.ex.w * step(3.0 * u.ex.w, r); run *= 0.8 + glide; }
     if (f.p.w > 23.0 && (kind < 0.5 || kind > 2.5)) { air += 0.25 + 0.18 * sin(t * 1.7 + seed * 30.0); } // 果ての者たちは、地面に足が着かない
     if (few && !ally) { run *= 1.0 + 0.8 * smoothstep(2.6, 5.0, r / u.ex.w); } // 数人のうちも、遠くからは駆けて来る
-    if (rush) { run = max(run, u.crowd.z * 0.85) * 1.35; }
+    if (rush) { run = max(run, u.crowd.z * 0.85) * (1.35 + 3.4 * u.flood.x); if (u.flood.x > 0.05 && !past) { air = max(air, u.flood.x * u.ex.w * (min(2.2, max(0.0, here - 2.0) * 0.22) * hash(seed * 27.0) + 0.5 * abs(sin(t * 9.0 + seed * 30.0)))); } } // 雪崩のときは、折り重なり、前の者を踏み越えてくる
     if (lead) { run = max(run, u.crowd.z * 0.8); air *= 0.6; }
     let afraid = select(1.0, 0.0, lead) * u.ex.x * smoothstep(u.crowd.y * 0.55, 2.0, r); // 近いほど、背を向けて逃げる
     if (!ally && r < 3.0 * u.ex.w && f.p.x < -0.15 * u.ex.w) { atomicAdd(&count.rear, 1u); }
@@ -139,9 +142,10 @@ fn swept(i: f32) -> Foe {
     // 間合い。体には触れず、構えて止まり、自分の番が来たら踏み込んで打ち、跳びのく
     let beat = fract(t * (0.2 + 0.14 * hash(seed * 3.7)) + hash(seed * 8.3)); let front0 = min(1.75 + 1.5 * hash(seed * 17.3), max(1.5, u.cine.z * (0.72 + 0.26 * hash(seed * 19.1)) / u.ex.w)); let lunge = smoothstep(0.80, 0.86, beat) * (1.0 - smoothstep(0.88, 0.97, beat)) * select(1.0, 0.0, lead || ally); let hold = (front0 - lunge * (front0 - 1.4)) * u.ex.w;
     if (!ally && !lead && r < 2.0 * u.ex.w && beat > 0.86 && beat - dt * 0.34 <= 0.86) { atomicAdd(&count.blows, 1u); }
+    if (!ally && !lead && u.flood.x > 0.2 && r < 3.4 * u.ex.w && hash(seed * 53.0 + u.view.z * 7.0) < dt * 1.2) { atomicAdd(&count.blows, 1u); } // 雪崩の先頭は、着いたそばから打ち込む
     var want = to * run * select(smoothstep(1.25, 2.0, r), clamp((rs - hold) / (0.35 * u.ex.w), -0.9, 1.0) * (1.0 + 1.6 * lunge), !lead) * (1.0 - 1.75 * afraid) + push * 0.55 + vec2f(-to.y, to.x) * sin(seed * 40.0 + u.view.z * 0.7) * 0.35;
     want += (vec2f(hash(seed * 7.0), hash(seed * 13.0)) - 0.5) * max(0.0, here - 1.0) * 1.4;
-    if (rush) { let lane = laneOf(seed); let on = smoothstep(u.crowd.y, u.crowd.y * 0.3, r); // 届く列へ、近づくほど寄っていく
+    if (rush && !(u.flood.x > 0.2 && r < 3.6 * u.ex.w && !past)) { let lane = laneOf(seed) * (1.0 - 0.75 * u.flood.x); let on = smoothstep(u.crowd.y, u.crowd.y * 0.3, r); // 届く列へ、近づくほど寄っていく
       want = vec2f(-run * (1.0 - 0.7 * afraid), select(clamp((lane - f.p.z) * 1.1, -run * 0.8, run * 0.8) * on, 0.0, past)) + push * 0.45; }
     if (ally) { let lane = (1.3 + 3.5 * hash(seed * 9.0)) * u.ex.w; want = vec2f(max(run, u.crowd.z * 0.8) * (1.1 + 0.5 * hash(seed * 3.0)), (lane - f.p.z) * 0.6) + push * 0.2; } // 味方の影は、後ろに溜まらず、奥の側を前へ駆け抜けて群れに突っ込む
     if (u.lord.z > 0.0 && !lead && !ally) { let o = f.p.xz - u.lord.xy; let g = length(o); if (g < u.lord.z) { want += o / max(g, 0.1) * (u.lord.z - g) * 5.0; } } // 長のまわりは、道をあける
@@ -188,6 +192,7 @@ fn swept(i: f32) -> Foe {
       let a = u.strike[i * 2u]; let b = u.strike[i * 2u + 1u]; let d = f.p.xz - a.xy; let l = length(d); let dq = vec2f(d.x, d.y * select(deep, 1.0, d.y < 0.0)); let lq = length(dq); var away = d / max(l, 0.3);
       if (b.x < 0.0) { let e = vec2f(cos(a.w), sin(a.w)); let along = dot(d, e); let side = d.x * e.y - d.y * e.x; if (along < -0.5 || along > a.z || abs(side) > -b.x) { continue; } away = e * 0.55 + vec2f(e.y, -e.x) * sign(side) * 0.8; }
       else { if (lq > a.z + 0.3) { continue; } var ang = abs(atan2(dq.y, dq.x) - a.w); ang = min(ang, 6.28318 - ang); if (ang > b.x && l > 0.7) { continue; } }
+      if (!lead && b.w > 0.0 && b.w < 90.0 && (hash(seed * 97.0 + floor(u.view.z * 24.0)) < u.flood.y || (u.flood.y > 0.0 && r > 3.6 * u.ex.w && hash(seed * 131.0) < 0.22 * u.flood.x))) { continue; } // 数で押し、刃をくぐり抜けてくる
       if (b.w <= 0.0) { f.p.x += away.x * b.z * dt; f.p.z += away.y * b.z * dt; continue; } // 倒さず、動かすだけ（引き寄せ・押し流し）
       let ward = u.light[11].w; if (!lead && ward > 0.0 && b.z > 0.0 && f.s.w > 0.5) { if (hash(seed * 61.0 + floor(u.view.z * 1.6)) < ward) { // 受け止める（火花を散らして押される）か、跳びのく。同じ相手に、つづけては効かない
         f.s.w = 0.4; let hop = step(0.55, hash(seed * 29.0)); f.v = vec4f(away.x * (7.0 + 6.0 * hop), 0.0, away.y * (7.0 + 6.0 * hop), f.v.w); f.p.x += away.x * 0.3; f.p.z += away.y * 0.3; f.p.y = hop * 0.7 * u.ex.w; if (hop < 0.5) { burst(f.p.xyz + vec3f(-away.x * 0.4, 1.1, -away.y * 0.4), vec3f(-away.x * 7.0, 5.0, -away.y * 7.0), 7u, seed); } break; } }
@@ -219,14 +224,52 @@ fn swept(i: f32) -> Foe {
 /** 描く敵だけを選り分ける。いなくなった敵と、画面の外の敵は、頂点の計算にも送らない */
 @compute @workgroup_size(64) fn sift(@builtin(global_invocation_id) id: vec3u) {
   if (f32(id.x) >= u.crowd.x) { return; } let p = foes[id.x].p; let state = foes[id.x].s.x; if (state > 2.5) { return; }
-  if (state >= 0.5) { order[arrayLength(&order) / 2u + atomicAdd(&shown.fallen, 1u)] = id.x; }
+  if (state >= 0.5 && (f32(id.x) < u.sea.x || roll(id.x, 5u) < u.sea2.w)) { order[arrayLength(&order) / 2u + atomicAdd(&shown.fallen, 1u)] = id.x; }
   if (p.z < 1.0 - u.cam.z) { return; } let a = project(p.xyz); let r = sizeOf(p.w) * 4.5 * u.view.y; // 回っても、真っ二つに広がっても、はみ出さない大きさ
   if (a.w > 1.0 && (abs(a.x) > a.w + r / u.view.x || abs(a.y) > a.w + r)) { return; }
   order[atomicAdd(&shown.seen, 1u)] = id.x;
 }
+/** 番号ごとに、いつも同じ値（0〜1）。番号が大きくても、並びが見えない */
+fn roll(i: u32, k: u32) -> f32 { var h = i * 747796405u + k * 2891336453u + 1u; h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u; h = (h >> 22u) ^ h; return f32(h >> 8u) / 16777216.0; }
+/** 大群の1体を置く。画面に見える地面へ、同じ込み具合で散らす。entry なら、画面の右のすぐ外から */
+fn spread(i: u32, entry: bool) -> Foe {
+  let k = u32(u.view.z * 60.0) * 8u; let a = u.sea.y + u.cam.z; let b = u.sea.z + u.cam.z; let h = roll(i, k); let z = select(sqrt(mix(a * a, b * b, h)) - u.cam.z, mix(u.sea.y, u.sea.z, h), entry);
+  let own = roll(i, k + 1u); let big = kindOf(own) == 2.0; let face = floor(u.cine.w) + step(roll(i, k + 2u), fract(u.cine.w)); let size = (0.92 + 0.2 * roll(i, 3u)) * select(1.0, 1.32, big) + 8.0 * face;
+  let x = select(mix(edge(z, -1.0), edge(z, 1.0), roll(i, k + 4u)), edge(z, 1.0) + 6.0 * roll(i, k + 4u), entry);
+  return Foe(vec4f(x, select(-2.6 * sizeOf(size) - 3.0 * roll(i, k + 5u), 0.0, entry), z, size), vec4f(-u.crowd.z, 0.0, 0.0, 0.0), vec4f(0.0, 0.0, own, floor(u.misc.z + roll(i, k + 6u))));
+}
+/** 遠くまで埋める大群の1体。押し合いや間合いは計算せず、地面と一緒に流れながら左へ押し寄せる。刃が届くと、近い者から順に吹き飛ぶ */
+fn tide(i: u32) {
+  let dt = u.view.w; let shut = barred(); var f = foes[i];
+  if (f32(i) >= u.cine.y) { f = spread(i, false); if (shut > 0.05) { f.s.x = 3.0; } }
+  if (f.s.x > 2.5) { if (shut < 0.05 && roll(i, u32(u.view.z * 60.0) + 77u) < dt * 2.6) { f = spread(i, false); foes[i] = f; } else if (f32(i) >= u.cine.y) { foes[i] = f; } return; } // 倒れた所は、地面から湧いて埋まる
+  f.p.x -= u.crowd.w * 0.86; f.p.z -= u.crowd.w * 0.5; let seed = f.s.z; let kind = kindOf(seed); let size = sizeOf(f.p.w); f.s.y += dt * select(1.0, 1.0 - max(max(u.ex.z, u.awe.z), f.v.w), f.s.x < 0.5);
+  if (f.s.x < 0.5) {
+    if (shut > 0.05 + 0.6 * roll(i, 9u)) { f.p.y -= dt * 5.0; if (f.p.y < -2.6 * size) { f.s.x = 3.0; } foes[i] = f; return; } // 払いの間は、地面へ沈む
+    if (f.s.w < 0.0) { f.s.w += dt; if (f.s.w >= 0.0) { f.s.x = 1.0; f.s.y = 0.0; f.s.w = 0.0; if (roll(i, u32(u.view.z * 60.0) + 31u) < u.sea2.y) { burst(f.p.xyz + vec3f(0.0, 0.9, 0.0), f.v.xyz, 3u, seed); drop(f.p.xyz + vec3f(0.0, 0.9, 0.0), f.v.xyz, 2u, seed, 0.0); } } foes[i] = f; return; } // 刃の波が来るのを待っている
+    let low = select(0.0, 1.0, roll(i, 11u) < u.awe.x); f.v.w = mix(f.v.w, low, min(1.0, dt * (2.0 + 4.0 * seed)));
+    let run = u.crowd.z * (1.0 + 3.4 * u.flood.x) * (0.8 + 0.6 * seed) * select(select(1.0, 1.7, kind > 0.5 && kind < 1.5), 0.75, kind > 1.5 && kind < 2.5) * (1.0 - f.v.w) * (1.0 - max(u.awe.z, u.ex.z)); f.v.x = mix(f.v.x, -run, min(1.0, dt * 3.0)); f.v.z = sin(seed * 40.0 + u.view.z * 0.6) * 0.8;
+    f.p.x += f.v.x * dt; f.p.z += f.v.z * dt; let shore = u.sea.y * (0.7 + 1.3 * roll(i, 13u)) * (1.0 - 0.8 * u.flood.x); if (f.p.z > shore) { f.p.z -= min(f.p.z - shore, run * 0.3 * u.flood.x * dt); } if (f.p.z < shore) { f.p.z += min(shore - f.p.z, dt * (2.0 + u.crowd.z * 0.6)); } 
+    let hop = select(0.0, abs(sin(f.s.y * 5.0 + seed * 20.0)) * 0.55 * size, kind > 4.5 || (kind > 0.5 && kind < 1.5));
+    f.p.y = select(min(hop, f.p.y + dt * 9.0), hop, f.p.y >= 0.0);
+    if (f.p.x < edge(f.p.z, -1.0)) { foes[i] = spread(i, true); return; } if (f.p.z > u.sea.z * 1.05) { foes[i] = spread(i, false); return; }
+    if (length(f.p.xz) * u.sea.w < u.sea2.z) {
+      for (var j = 0u; j < u32(u.misc.x); j++) { let a = u.strike[j * 2u]; let b = u.strike[j * 2u + 1u]; if (b.w <= 0.0) { continue; } let d = (f.p.xz - a.xy) * u.sea.w; let l = length(d); var away = d / max(l, 0.01);
+        if (b.x < 0.0) { let e = vec2f(cos(a.w), sin(a.w)); let along = dot(d, e); let side = d.x * e.y - d.y * e.x; if (along < 0.0 || along > a.z || abs(side) > -b.x) { continue; } away = e * 0.55 + vec2f(e.y, -e.x) * sign(side) * 0.8; }
+        else { if (l > a.z) { continue; } var ang = abs(atan2(d.y, d.x) - a.w); ang = min(ang, 6.28318 - ang); if (ang > b.x) { continue; } }
+        if (roll(i, u32(u.view.z * 60.0) + 91u) < max(u.flood.y * 0.8, select(select(0.0, 0.35, b.w < 7.0), 0.6, b.w < 2.0))) { break; } // ふだんの剣では、何割かが残って押し寄せてくる。必殺技は、ひとりも残さない
+        f.s.w = min(f.s.w, ceil(u.misc.z)) - b.w; if (f.s.w > 0.0) { break; } let far = l / u.sea.w; let q = 0.6 + 0.8 * roll(i, u32(u.view.z * 60.0)); // 遠いほど高く飛ばし、奥でも見えるようにする
+        f.v = vec4f(away.x * b.z * q, (b.y + 3.0) * q * (1.0 + far * 0.006), away.y * b.z * q, (seed - 0.4) * 11.0); f.s.w = -0.001 - far * 0.004; atomicAdd(&count.kills, 1u); break; }
+    }
+    foes[i] = f; return;
+  }
+  f.v.y -= 15.0 * u.ex.y * dt; f.p = vec4f(f.p.xyz + f.v.xyz * dt, f.p.w); if (f.p.y < 0.0) { f.p.y = 0.0; f.v = vec4f(f.v.x * 0.4, abs(f.v.y) * 0.25, f.v.z * 0.4, f.v.w * 0.5); }
+  if (f.s.x < 1.5 && f.s.y > 0.45 / max(u.ex.y, 0.35) + seed * 0.3) { f.s.x = 2.0; f.s.y = 0.45 + seed * 0.3; } if (f.s.x > 1.5 && f.s.y > 1.25 + seed * 0.3) { f.s.x = 3.0; }
+  foes[i] = f;
+}
 /** 奥行き z の所での、画面の端のすぐ外の x。side は 1 が右、-1 が左 */
 fn edge(z: f32, side: f32) -> f32 { let c = 1.0 / sqrt(1.0 + u.cam.w * u.cam.w); return u.cam.x + side * 1.12 * (max(z + u.cam.z, 1.0) * c + u.cam.y * u.cam.w * c) * u.view.x / u.view.y; }
-fn rusher(seed: f32) -> bool { return hash(seed * 41.7) < 0.62 * smoothstep(10.0, 40.0, u.crowd.x); }
+fn rusher(seed: f32) -> bool { return hash(seed * 41.7) < mix(0.62, 0.96, u.flood.x) * smoothstep(10.0, 40.0, u.crowd.x); }
 fn laneOf(seed: f32) -> f32 { return (hash(seed * 11.3) * 1.1 - 0.06) * u.cine.z / u.light[7].w; }
 /** 長を、正面の少し奥から出す */
 fn leader() -> Foe {
@@ -486,7 +529,7 @@ fn silhouette(w: vec2f, d: vec2f, flip: f32, sway: f32) -> f32 {
     let dark = a * min(0.86, 0.5 + 0.07 * M); let own = u.tint.rgb * select(0.0, 0.05, M > 11.5); col = mix(col, own, dark);
     if (M > 4.5) { let e = silhouette(w + vec2f(0.05, 0.09) * u.ex.w, d0, flip, sway); col += u.tint.rgb * max(0.0, e - a) * (0.10 + 0.16 * noise(w * 6.0 + u.view.z * 3.0)); }
     if (M > 2.5) { let eye = (w - (d0 * 1.72 * u.ex.w + vec2f(0.10 * flip * u.ex.w, -0.35))) / u.ex.w; col += vec3f(1.0, 0.45, 0.14) * exp(-dot(eye * vec2f(1.0, 0.8), eye) * 260.0) * 1.6; } }
-  return vec4f(mix(u.fog.rgb * lit, col, exp(-t * 0.012)) * hush(i.n) + words(i.n), 1.0);
+  return vec4f(mix(u.fog.rgb * lit, col, exp(-t * 0.012 * u.sea2.x)) * hush(i.n) + words(i.n), 1.0);
 }
 struct FoeV { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) s: vec4f, @location(2) w: vec2f, @location(3) @interpolate(flat) k: f32, @location(4) @interpolate(flat) band: f32, @location(5) n: vec2f, @location(6) @interpolate(flat) l: vec3f }; // w: 奥行き, 絵の中の高さ / l: 足もとに届く光
 @vertex fn foeV(@builtin(vertex_index) v: u32, @builtin(instance_index) n: u32) -> FoeV {
@@ -499,7 +542,7 @@ struct FoeV { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) 
   if (f.s.x < 0.5 && !ally && !leads(f.p.w) && length(f.p.xz) < 4.2 * u.ex.w) { let beat = fract(f.s.y * (0.2 + 0.14 * hash(f.s.z * 3.7)) + hash(f.s.z * 8.3)); let wind = smoothstep(0.66, 0.78, beat) * (1.0 - smoothstep(0.79, 0.84, beat)); let hit = smoothstep(0.81, 0.86, beat) * (1.0 - smoothstep(0.9, 0.98, beat)); l = vec2f(l.x * (1.0 + 0.1 * hit) + l.y * (0.24 * wind - 0.5 * hit), l.y * (1.0 - 0.1 * wind - 0.14 * hit)); }
   l.x *= flip;
   o.p = project(f.p.xyz + vec3f(l.x, l.y - 0.05, 0.0));
-  o.uv = vec2f((frame + q.x) / 9.0, (kind + 1.0 - q.y) / 6.0); o.s = vec4f(f.s.xyz, f.p.y / H); o.w = vec2f(o.p.w, q.y); o.l = lights(f.p.xz); o.k = select(select(0.0, 1.0, ally), 2.0 + min(1.0, f.v.w * 3.3), leads(f.p.w)); if (halved) { o.k = -1.0; } o.band = floor(f.p.w / 8.0); o.n = o.p.xy / max(o.p.w, 0.001); return o;
+  o.uv = vec2f((frame + q.x) / 9.0, (kind + 1.0 - q.y) / 6.0); o.s = vec4f(f.s.xyz, f.p.y / H); o.w = vec2f(o.p.w, q.y); o.l = vec3f(0.0); if (f32(i) < u.sea.x || f.p.z < 60.0) { o.l = lights(f.p.xz); } o.k = select(select(0.0, 1.0, ally), 2.0 + min(1.0, f.v.w * 3.3), leads(f.p.w)); if (halved) { o.k = -1.0; } o.band = floor(f.p.w / 8.0); o.n = o.p.xy / max(o.p.w, 0.001); return o;
 }
 @fragment fn foeF(i: FoeV) -> @location(0) vec4f {
   var uv = i.uv; var seam = 0.0; var out = false;
@@ -515,8 +558,8 @@ struct FoeV { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) 
   else { c += vec3f(5.0, 0.5, 0.25) * seam + max(i.k, 0.0) * u.tint2.rgb * (rim * 0.9 + t.r * t.r * 0.35); }
   if (i.s.x < 0.5) { c = mix(c, vec3f(0.12, 0.125, 0.135) * (0.2 + t.r + rim * 1.6), u.ex.z * 0.85); }
   if (i.s.x > 0.5) { c += u.tint.rgb * exp(-i.s.y * 16.0) * (0.015 + 0.22 * t.r * t.r + 0.5 * rim); }
-  if (i.s.x > 1.5) { let k = (i.s.y - 0.45 - i.s.z * 0.3) / 0.75; let n = noise(i.uv * vec2f(9.0, 3.0) * 26.0) * 0.8 + i.w.y * 0.2; if (n < k) { discard; } c += mix(vec3f(3.4, 0.72, 0.09), u.tint.rgb * 2.0, 0.4) * smoothstep(0.08, 0.0, n - k) / (1.0 + u.crowd.x * 0.0003); }
-  let f = mix(u.fog.rgb * lit, c, exp(-i.w.x * 0.0095)); if (u.mind.x < 0.004) { return vec4f(f, 1.0); }
+  if (i.s.x > 1.5) { let k = (i.s.y - 0.45 - i.s.z * 0.3) / 0.75; let n = noise(i.uv * vec2f(9.0, 3.0) * 26.0) * 0.8 + i.w.y * 0.2; if (n < k) { discard; } c += mix(vec3f(3.4, 0.72, 0.09), u.tint.rgb * 2.0, 0.4) * smoothstep(0.08, 0.0, n - k) / (1.0 + min(u.crowd.x, 1e4) * 0.0003); }
+  let f = mix(u.fog.rgb * lit, c, exp(-i.w.x * 0.0095 * u.sea2.x)); if (u.mind.x < 0.004) { return vec4f(f, 1.0); }
   return vec4f(f * (1.0 - u.mind.x * 0.72) + words(i.n) * u.mind2.w, 1.0); // 群れは影になり、映った字がうっすら透ける
 }
 struct BitV { @builtin(position) p: vec4f, @location(0) q: vec2f, @location(1) c: vec3f, @location(2) @interpolate(flat) k: f32 };

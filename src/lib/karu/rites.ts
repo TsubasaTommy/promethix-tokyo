@@ -4,6 +4,7 @@
  * 札の並びは、どの器も同じ意味: 0 いつも効く / 1 起こりの強さ / 2 起こりの長さ / 3 満ちる速さ
  */
 import { PLAN, type Word } from './data';
+import { big } from './format';
 
 export interface Rite { seal: string; name: Word; what: string; event: Word; tell: string; ups: [name: string, read: string, what: string][]; /** 満ちるまでの秒 */ period: number }
 export const RITES: Rite[] = [
@@ -19,7 +20,7 @@ export const RITES: Rite[] = [
   { seal: '則', name: ['規則の書', 'きそくのしょ'], what: '夜の決まりを書き換える', event: ['書き換え', 'かきかえ'], tell: '全部の器が一度に満ちる', period: 97, ups: [['余白', 'よはく', '書き込める所が増える'], ['大きな字', 'おおきなじ', '決まりが強くなる'], ['消えない墨', 'きえないすみ', '長く効く'], ['走り書き', 'はしりがき', '早く書く']] },
 ];
 /** 段ごとの転生を重ねるたびに、ひとりでに強くなるもの（効き目は sim.ts の timesOf を使う所） */
-export const BOONS = ['体が前の夜を深く覚える', '大きな相手の魂が濃くなる', '器が早く満ちる', '影の転生が増える', '月が昇るほど魂が濃くなる', '影がためらわず体を育てる', '月が早く満ち直す', '一度に越える夜が増える', '一度に越える夜がもっと増える', '決まりをすべて書き換える'];
+export const BOONS = ['次の夜の始めに、強化が前より多く戻る', '大きな相手を倒した時の魂が増える', '転生の器が満ちるのが早くなる', '影の転生の回数が増える', '月が高いほど、得る魂が増える', '自動の強化が、一度に多く買う', '月が、もう一度満ちるのが早くなる', '一度に越えられる夜が1つ増える', '一度に越えられる夜が2つ増える', '最後の器に、点がたくさん入る'];
 export const UPS = 4;
 /** 次の1段に要る点 / その段の転生で c 回目にもらう点 */
 export const riteCost = (l: number) => 1 + Math.floor(l / 3);
@@ -31,5 +32,18 @@ const spent = (l: number) => { let t = 0; for (let i = 0; i < l; i++) t += riteC
 /** 札の上限。もらえる点を全部使うと、4つとも埋まる。最後の器だけは上限がない */
 export const CAPS = RITES.map((_, k) => { if (k === 9) return Infinity; let l = 1; while (spent(l + 1) * UPS <= SUM[k].at(-1)!) l++; return l; });
 export const riteSpent = (row: number[]) => row.reduce((a, l) => a + spent(l), 0);
-/** いつも効くぶん（倍率）、起こりの倍率、長さ（秒）、満ちるまで（秒） */
-export const riteForce = (k: number, r: number[]) => ({ base: 1.15 + 0.22 * r[0], burst: 2 + 0.45 * r[1], sec: Math.min(24, 7 + 0.7 * r[2]), wait: RITES[k].period / (1 + 0.09 * r[3]) });
+/**
+ * いつも効くぶん（倍率）、起こりの倍率、長さ（秒）、満ちるまで（秒）。
+ * 割り振るほど、足し算ではなく掛け算で効く。器が後のものほど、1段も重い
+ */
+export const riteForce = (k: number, r: number[]) => ({ base: 1.5 * (1.4 + 0.03 * k) ** r[0], burst: 4 * (1.45 + 0.03 * k) ** r[1], sec: Math.min(RITES[k].period, 10 + 2 * r[2]), wait: RITES[k].period / (1 + 0.2 * r[3]) });
+/** 倍率の書き方。読めるところまでは、そのままの数で */
+const times = (v: number) => (v < 10 ? v.toFixed(1) : big(Math.log10(v)));
+/** 札 j が、いま何をしていて、もう一段でどうなるか（転生の器の画面） */
+export const riteRead = (k: number, r: number[], j: number, /** 満ちる速さの倍率（転生のおまけのぶん） */ haste = 1): [now: string, next: string] => {
+  const up = r.map((v, i) => (i === j ? v + 1 : v)), say = (l: number[]) => { const f = riteForce(k, l); return [`${times(f.base)}倍`, `${times(f.burst)}倍`, `${Math.round(f.sec)}秒`, `${Math.round(f.wait / haste)}秒`][j]; }; return [say(r), say(up)];
+};
+/** 札の並びごとの、すること。どの器も同じ */
+export const DOES = ['倒して得る魂がいつも増える', '器が満ちたとき、得る魂がさらに増える', '満ちたあと、その効き目が長く続く', '器が早く満ちるようになる'];
+/** いまの器が何をしているか。sec は、満ちるまでの秒 */
+export const riteSays = (k: number, r: number[], sec: number) => { const f = riteForce(k, r); return `得る魂がいつも${times(f.base)}倍。${Math.round(sec)}秒ごとに満ちて、${Math.round(f.sec)}秒のあいだ、さらに${times(f.burst)}倍になる`; };

@@ -1,7 +1,7 @@
 /** 転生の器の画面と、左上に並ぶ器の印。点を割り振る順は自由で、最後には全部埋まる。計算は sim.ts、言葉は rites.ts */
 import { REBIRTHS, type Word } from './data';
 import { holdable } from './feel';
-import { CAPS, RITES, UPS, riteCost } from './rites';
+import { CAPS, DOES, RITES, UPS, riteCost, riteForce, riteRead, riteSays } from './rites';
 import type { Sim } from './sim';
 
 const R = 236, NS = 'http://www.w3.org/2000/svg', TICKS = 20;
@@ -18,8 +18,8 @@ export function createBowl(root: HTMLElement, row: HTMLElement, sim: Sim, hue: (
     k = to; sig = ''; const r = RITES[k], n = Math.min(TICKS, CAPS[k]); root.style.setProperty('--hue', color(k)); svg.replaceChildren();
     for (const [rad, cls] of [[R - 34, 'bowl__line'], [R + 22, 'bowl__line'], [R + 38, 'bowl__gauge']] as [number, string][]) { const c = document.createElementNS(NS, 'circle'); c.setAttribute('r', String(rad)); c.setAttribute('class', cls); c.setAttribute('pathLength', '1'); svg.append(c); ring = c; }
     ticks = FROM.map((a) => Array.from({ length: n }, (_, i) => { const w = (Math.PI / 2 - 0.12) / n, b = a + 0.06 + i * w; return path(arc(R, b + w * 0.14, b + w * 0.86), 'bowl__tick'); }));
-    $('name').innerHTML = ruby(r.name); $('what').textContent = r.what; $('seal').textContent = r.seal; $('event').innerHTML = `満ちると <b>${ruby(r.event)}</b><br>${r.tell}`;
-    ups.replaceChildren(...r.ups.map((u, j) => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = `<b>${ruby([u[0], u[1]])}</b><i></i><span>${u[2]}</span><em></em>`; holdable(b, () => { act(`p:${k}:${j}`); draw(); }, true, 360, 90); return b; }));
+    $('name').innerHTML = ruby(r.name);  $('seal').textContent = r.seal; $('event').innerHTML = `満ちると <b>${ruby(r.event)}</b><br>${r.tell}`;
+    ups.replaceChildren(...r.ups.map((u, j) => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = `<b>${ruby([u[0], u[1]])}</b><i></i><span>${DOES[j]}</span><strong></strong><em></em>`; holdable(b, () => { act(`p:${k}:${j}`); draw(); }, true, 360, 90); return b; }));
     const l = opened(); tabs.replaceChildren(...l.map((i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = RITES[i].seal; b.title = RITES[i].name[0]; b.setAttribute('aria-label', RITES[i].name[0]); b.style.setProperty('--hue', color(i)); if (i === k) b.setAttribute('aria-current', 'true'); b.addEventListener('click', () => { build(i); (tabs.children[i] as HTMLElement).focus(); }); return b; }));
     if (l.length < RITES.length) { const p = document.createElement('p'); p.className = 'bowl__next'; p.title = '次の器は、まだ名がない'; p.innerHTML = '<span class="sr-only">次の器は、まだ名がない</span>'; tabs.append(p); }
     if (!calm) root.querySelector('.bowl__ring')!.animate([{ opacity: 0, transform: 'translate(-50%,-50%) rotate(-24deg) scale(.86)' }, { opacity: 1, transform: 'translate(-50%,-50%)' }], { duration: 520, easing: 'cubic-bezier(.2,.8,.2,1)' });
@@ -28,10 +28,10 @@ export function createBowl(root: HTMLElement, row: HTMLElement, sim: Sim, hue: (
   const draw = () => {
     const s = sim.save.rites[k], p = sim.rite.points(k), now = `${s}|${p}`, h = sim.rite.hot(k); ring.style.strokeDashoffset = String(h > 0 ? 0 : 1 - sim.rite.gauge(k)); ring.classList.toggle('is-hot', h > 0);
     opened().forEach((i) => tabs.children[i]?.classList.toggle('is-wait', sim.rite.ready(i)));
-    if (now === sig) return; sig = now; $('points').innerHTML = `${ruby(REBIRTHS[k].coin)} <b>${p}</b>`;
+    if (now === sig) return; sig = now; $('what').innerHTML = riteSays(k, s, sim.rite.wait(k)); $('points').innerHTML = `${ruby(REBIRTHS[k].coin)} <b>${p}</b>`;
     for (let j = 0; j < UPS; j++) {
       const b = ups.children[j] as HTMLButtonElement, full = s[j] >= CAPS[k], can = sim.rite.can(k, j), n = ticks[j].length; ticks[j].forEach((t, i) => t.classList.toggle('is-on', i < (CAPS[k] === Infinity && s[j] ? ((s[j] - 1) % n) + 1 : s[j])));
-      b.querySelector('i')!.textContent = `${s[j]}段`; b.querySelector('em')!.textContent = full ? '埋まった' : `${riteCost(s[j])} を注ぐ`; b.classList.toggle('is-can', can); b.classList.toggle('is-full', full); b.setAttribute('aria-disabled', String(!can));
+      const [was, to] = riteRead(k, s, j, riteForce(k, s).wait / sim.rite.wait(k)); b.querySelector('i')!.textContent = `${s[j]}段`; b.querySelector('strong')!.innerHTML = full ? `いま ${was}` : `いま ${was} → 次の段で ${to}`; b.querySelector('em')!.textContent = full ? '埋まった' : `点を${riteCost(s[j])}つ使って強くする`; b.classList.toggle('is-can', can); b.classList.toggle('is-full', full); b.setAttribute('aria-disabled', String(!can));
     }
     $('all').hidden = !sim.rite.ready(k);
   };

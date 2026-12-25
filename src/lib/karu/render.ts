@@ -5,11 +5,12 @@
 import { PAGE } from './mind';
 import { FX } from './vfx';
 import { MAX_FLOWS, createFluid } from './fluid';
+import { HORDE } from './sim';
 import code from './gpu.wgsl?raw';
 
 /** uniform の並び（vec4 の番号）。gpu.wgsl の struct U と同じ順 */
-export const O = { cam: 0, view: 1, hero: 2, crowd: 3, tint: 4, tint2: 5, misc: 6, top: 7, low: 8, fog: 9, moon: 10, sky: 11, ex: 12, cut: 13, tone: 14, boss: 15, boss2: 16, warp: 17, light: 21, spout: 37, strike: 101, gem: 165, body: 166, aura: 167, aura2: 168, cine: 169, chief: 170, lord: 171, awe: 172, dusk: 173, shade: 174, mind: 175, mind2: 176, flow: 177, flow2: 178, flow3: 179, flow4: 180, moons: 181, ward: 182, size: 183 } as const;
-export const MAX_FOES = 10000, MAX_FX = 420, MAX_STRIKES = 32, MAX_SPOUTS = 16;
+export const O = { cam: 0, view: 1, hero: 2, crowd: 3, tint: 4, tint2: 5, misc: 6, top: 7, low: 8, fog: 9, moon: 10, sky: 11, ex: 12, cut: 13, tone: 14, boss: 15, boss2: 16, warp: 17, light: 21, spout: 37, strike: 101, gem: 165, body: 166, aura: 167, aura2: 168, cine: 169, chief: 170, lord: 171, awe: 172, dusk: 173, shade: 174, mind: 175, mind2: 176, flow: 177, flow2: 178, flow3: 179, flow4: 180, moons: 181, ward: 182, sea: 183, sea2: 184, flood: 185, size: 186 } as const;
+export const MAX_FOES = HORDE, MAX_FX = 420, MAX_STRIKES = 32, MAX_SPOUTS = 16;
 /** 遠景の絵の大きさ */
 export const FAR = [1536, 512] as const;
 /** 模様の表の一辺。gpu.wgsl の noise() と cells() が読む */

@@ -2,7 +2,7 @@
  * 眺める側。sim.ts の値と出来事を読み、何をどこに出すかを決めて render.ts に渡す。
  * 倒した数・魂・強さは sim.ts が正で、ここからは変えない（見つけた抜け殻など、見た目の記録だけは保存に書く）。
  */
-import { AWAKE, KNEEL, LINGER, LONG, LOOSE, quilt, spanOf, steps, TURN, WAYS } from './ways';
+import { AWAKE, KNEEL, LINGER, LONG, LOOSE, spanOf, steps, TURN, WAYS } from './ways';
 import { END } from './wayside';
 import { clamp01 } from '../env';
 import { CASTING, SWING, stand } from './poses';
@@ -25,7 +25,7 @@ import { BURSTS, throeAt, throeIndex, throeOf, throePose, type Throe } from './t
 import { FIRST_WARD, THROE_WARD, WAY_WARD, type Ward } from './wards';
 import { createRenderer, MAX_FX, MAX_SPOUTS, MAX_STRIKES, O } from './render';
 import { CURRENTS, MAX_FLOWS, WAKES } from './fluid';
-import { called, levelsOf, mark, type Event, type Sim } from './sim';
+import { HORDE, levelsOf, mark, type Event, type Sim } from './sim';
 import { AFTER, charge, ULTRA } from './ults';
 import { blow, burst, drink, FALLEN, FALLEN_CUTS, HAND, HUNG, HUNT, HUNT_CUTS, LIMP, open as unseal, RISEN, RISEN_CUTS, seep, WOKEN, WOKEN_CUTS, sever, shatter, shroud } from './rouse';
 import { COLORS, FACE, FX, HEAVY, SKILLS, type FxOpt, type Kit, type RGB } from './vfx';
@@ -45,9 +45,9 @@ type Live = { kind: number; a: number[]; b: number[]; v: number[]; t: number; li
 const C = Math.cos, S = Math.sin;
 
 export async function createScene(canvas: HTMLCanvasElement, sim: Sim, calm: boolean, cry: (kind: string, id?: string) => void, lost: (why: string) => void) {
-  const beast = createBoss(), [hero, folk, moon, forms] = await Promise.all([createHero(sim.form), crowd(), fetch('/stage/moon.webp').then(async (r) => createImageBitmap(await r.blob())), load('fx').catch(() => null)]);
+  const beast = createBoss(), [hero, folk, more, moon, forms] = await Promise.all([createHero(sim.form), crowd(), Promise.all([1, 2, 3].map((i) => crowd(i).catch((e) => { console.warn('[karu]', e); return null; }))) /* 群れの絵は、4組とも始める前に GPU へ載せておく */, fetch('/stage/moon.webp').then(async (r) => createImageBitmap(await r.blob())), load('fx').catch(() => null)]);
   const life = new AbortController(), stamps = decals(forms), R = await createRenderer(canvas, { foes: folk, decal: stamps, hero: hero.canvas, moon, bossSize: BOSS }, (why) => { life.abort(); lost(why); });
-  for (const b of [...folk, moon, forms]) if (b instanceof ImageBitmap) b.close(); stamps.width = stamps.height = 0; // GPU へ送り終えた絵は手放す
+  if (R) more.forEach((l, i) => l && R.crowd(l, i + 1)); for (const b of [...folk, ...more.flatMap((l) => l ?? []), moon, forms]) if (b instanceof ImageBitmap) b.close(); stamps.width = stamps.height = 0; // GPU へ送り終えた絵は手放す
   if (!R) return null;
   load('fiend').then((b) => { R.figures(b); b.close(); }).catch((e) => console.warn('[karu]', e));
   const { data, fxs } = R, put = (o: number, ...v: number[]) => data.set(v, o * 4);
@@ -61,15 +61,16 @@ export async function createScene(canvas: HTMLCanvasElement, sim: Sim, calm: boo
   /** いまの広さ。大きな姿ほど、もとが広いので、倍率は控えめにする */
   const goal = (): number[] => { const w = WIDE[shown], t = title ? 3 : Math.min(7, sim.save.tide), soft = shown < 4 ? 1 : Math.max(0.45, 1 - (shown - 3) * 0.1), m = (l: number[]) => l[t] ** soft; return [w[0], Math.min(104, w[1] * m(SURGE.reach) ** 0.6), w[2] * m(SURGE.reach), w[3] * m(SURGE.cam), w[4], w[5] * SURGE.rush[t]]; };
   let zoom = 0, zoomV = 0, gush = 0; // カメラの引きの、ばね。gush は、広がっていく間
+  /** 大群が広がるほど、目を高くして見下ろす。足もとの画面での位置は変えず、月の見える空も残す */
+  const grand = (c: Shot): Shot => { const a = Math.atan(Math.max(c.tilt, Math.min(0.3, c.tilt + 0.2 * vast))) - Math.atan(c.tilt); return { ...c, d: c.d * (1 + 0.35 * vast), eye: Math.tan(Math.atan(c.eye) + a), tilt: Math.tan(Math.atan(c.tilt) + a) }; };
   const lift = () => cam.foot + (FOCUS * (cam.eye - cam.tilt)) / (1 + cam.eye * cam.tilt), sideX = (D: number) => D * cam.side * Math.min(1, canvas.width / Math.max(1, canvas.height) / 1.7);
   const rnd = (a = 0, b = 1) => a + (b - a) * Math.random();
-  let near = 0, had = 0; // 剣の届く所にいる人数と、前のフレームの人数
+  let near = 0, had = 0, /** GPU が間に合わないとき、描く敵の数を減らす割合 */ thin = 1, /** 大群の広がり（0〜1）。大きいほど、カメラが高く引いて、奥まで見渡す */ vast = 0; // 剣の届く所にいる人数と、前のフレームの人数
   let shot: Parameters<typeof R.draw>[0] | null = null, held0 = false, tock = 0; // 計測用（debug.snap / debug.replay）
   let go = 0, rear = 0, backCd = 0, flare = 0, fed = 0, motes = 0, /** 体の気の噴き上がり（0〜1）。技の直前に跳ね、すぐ引く */ blaze = 0; // 背後にいる人数、振り返るまでの間、気の燃え上がり、魂に触れた光
   const gem = [...GEMS[sim.place()][0]] as RGB;
-  /* 群れの絵の組。要るようになったら読み、届くまでは手前の組で代わりをする */
-  const faces = [true, false, false, false], asked = new Set<number>();
-  const faceOf = () => { const v = FACES[PLACES.indexOf(to)] ?? 0, need = Math.ceil(v); for (let i = 1; i <= need; i++) if (!asked.has(i)) { asked.add(i); crowd(i).then((l) => { R.crowd(l, i); for (const b of l) b.close(); faces[i] = true; }).catch((e) => { setTimeout(() => asked.delete(i), 30000); console.warn('[karu]', e); }); } let w = v; while (w > 0 && !faces[Math.ceil(w)]) w = Math.ceil(w) - 1; return w; };
+  /** 場所ごとの、群れの絵の組。読めなかった組があれば、手前の組で代わりをする */
+  const faceOf = () => { let w = FACES[PLACES.indexOf(to)] ?? 0; while (w > 0 && !more[Math.ceil(w) - 1]) w = Math.ceil(w) - 1; return w; };
   /** オプションで切れるもの。画面の揺れと、画面が白く光ったり裏返ったりする光 */ const feel = { shake: true, flash: true };
   let punch = 0; // カメラが一瞬寄る強さ
   const FOCUS = 2.75, focus = () => FOCUS * (1 + punch * 0.075);
@@ -124,12 +125,9 @@ export async function createScene(canvas: HTMLCanvasElement, sim: Sim, calm: boo
   const deep = () => 1 / (1.55 + 0.22 * Math.min(4, mark(sim.save.body[0])) + 0.07 * Math.min(7, sim.save.tide) + 0.05 * shown);
   const force = () => 0.75 + 0.35 * Math.min(1.8, body(2));
 
-  /** 最初の夜は1体から。強化を打つほど、通りの奥から悪魔が出てくる。[その夜に打った段, 数] */
-  const COME = [[0, 1], [2, 2], [4, 3], [7, 5], [11, 9], [16, 16], [24, 32], [34, 60], [46, 110], [60, 190], [80, 330], [110, 560]];
   const bought = () => levelsOf(sim.save, shown);
-  const folk0 = () => { const b = bought(), n = sim.save.night; if (shown) return WIDE[shown][0] * SURGE.men[Math.min(7, sim.save.tide)] * (0.7 + 0.3 * clamp01(Math.log10(1 + b * 4) / 2)); let i = 0; while (i < COME.length - 2 && b >= COME[i + 1][0]) i++; const [a, c] = [COME[i], COME[i + 1]], v = a[1] + (c[1] - a[1]) * clamp01((b - a[0]) / (c[0] - a[0])); return Math.max(v, n ? 6 : 1); };
   /** 群れは、増えるときはぞろぞろと来る。減るとき（転生）は、すぐ */
-  let folkNow = 0, /** 最初の夜の終わりに、1体だけ歩いてくる */ lone = false, /** 呪いの目が光っている強さ。最初の夜は、終わりまで 0 */ glare = 0; const folks = (dt: number) => { if (lone) return (folkNow = 1); if (title || (lull -= dt) > 0) return (folkNow = 0); /* 題の間と、降り立ってすぐは、誰もいない */ const v = folk0() + called(sim.save.body[3], shown); return (folkNow = v < folkNow ? v : Math.min(v, folkNow + dt * (1 + v * 0.5))); };
+  let folkNow = 0, /** 最初の夜の終わりに、1体だけ歩いてくる */ lone = false, /** 呪いの目が光っている強さ。最初の夜は、終わりまで 0 */ glare = 0; const folks = (dt: number) => { if (lone) return (folkNow = 1); if (title || (lull -= dt) > 0) return (folkNow = 0); /* 題の間と、降り立ってすぐは、誰もいない */ const v = sim.horde(); return (folkNow = v < folkNow ? v : Math.min(v, folkNow + dt * (1 + v * 0.5))); };
   const grain = (): Grain => ({ ...grainOf(sim.save, shown), ...(sim.save.night || shown ? (glare > 0 ? { eye: 'cursed' } : {}) : { eye: glare > 0 ? 'cursed' : 'shut' }) });
 
   /** ふだんの一振りに、しるしのぶんの出来事を足す。多すぎないように、一振りに3つまで */
@@ -171,6 +169,20 @@ export async function createScene(canvas: HTMLCanvasElement, sim: Sim, calm: boo
     if (!n || parryIn > 0 || act || busy()) return; parryIn = rnd(1.1, 2.2) * (1 + sim.save.tide * 0.35); const K = honed(kitOf(shown, 1, false)), dodge = Math.random() < 0.35, t = sim.save.tide;
     act = { f: parry(shown, dodge), t: 0, len: dodge ? 0.5 : 0.42, hop: dodge ? 0.35 * K.H : 0, walk: dodge ? -3.2 : t ? 0 : -1.6 };
     later.push({ t: dodge ? 0.02 : 0.06, f: () => { if (dodge) { K.fx(FX.twin, { asp: 1.5, x: 0, y: K.H, z: 0.2, r: K.H, life: 0.4, dark: 0.95, power: 0.5, col: [0.4, 0.42, 0.5] }); K.fx(FX.dust, { y: 0.2, r: K.H * 0.8, asp: 0.4, life: 0.6, col: [0.05, 0.05, 0.06], dark: 0.8 }); cry('dodge'); } else { const x = K.H * 0.62, y = K.H * 1.1; K.fx(FX.spark, { x, y, z: -0.2, r: K.H * 1.25, life: 0.24, roll: rnd(0, 1) }); K.fx(FX.ring, { x, y, z: -0.2, r: K.H * 0.9, yaw: FACE + 1.57, tilt: 1.57, life: 0.26 }); K.spray(1, 46, { x, y, vx: 4, out: 7, up: 5, life: 0.5 }); K.stop(0.05); K.shake(0.35); K.light(x, 0, K.H * 2, 1.8, 0.2); K.pull(0, 0, K.H * (1.6 + t * 0.2), 9 + t * 2, 0.16); cry('clang'); } } });
+  };
+  /* 体力。打ち込まれた数（GPU が数える）だけ減り、尽きると押し切られて、勢いが最初に戻る。棒は足もとに、減っている間だけ出る */
+  let struck = 0, flood = 0; const bar = document.querySelector<HTMLElement>('[data-vigor]')!;
+  const suffer = (dt: number) => {
+    /* 雪崩。強くなるほど、すごい勢いで押し寄せる。まわりが空くと、すぐに次の波が来る */
+    const want = sim.save.night && !calm && !staged() && aweKind < 0 && hand.t <= 0 && lull <= 0 ? (0.55 + 0.45 * clamp01(sim.save.night / 8)) * Math.max(0.5 + 0.5 * S(time * 0.45), clamp01(1 - near / (10 + shown * 4))) : 0; flood += (want * (boss ? 0.6 : 1) - flood) * Math.min(1, dt * (want < flood ? 1.2 : 2.5));
+    const open0 = !calm && !staged() && !strikeNow && aweKind < 0 && !act?.manner; if (struck && open0) sim.hurt(Math.min(struck * 0.025, dt * 0.13 + 0.003)); struck = 0; if (chiefNow >= 0 && lord[3] > 0 && open0 && Math.hypot(lord[0], lord[2]) < 3.2 * W[4] + size) sim.hurt(dt * 0.05);
+    const v = sim.vigor, [X, Y] = spot(0, -0.12 * W[4], 0); bar.classList.toggle('is-on', v < 0.995 && open0); bar.classList.toggle('is-low', v < 0.35); bar.style.setProperty('--p', v.toFixed(3)); bar.style.transform = `translate(-50%, 0) translate(${(X * innerWidth).toFixed(1)}px, ${(Y * innerHeight).toFixed(1)}px)`;
+  };
+  /** 押し切られた。膝をつきかけて後ろへ滑り、まわりの敵が勝ち誇って迫る。戦いは止めない */
+  const broken = () => {
+    if (scripted) return; const K = kitOf(shown, 1.1, false), X = K.as({ col: [2.2, 0.16, 0.06] }), hurl = parry(shown, false), low = track([[0, KNEEL], [0.7, KNEEL], [1, {}]], guard(0.4, shown, 0, true));
+    act = { f: (u) => (u < 0.2 ? hurl(u * 2.5) : low((u - 0.2) / 0.8)), t: 0, len: 1.9, hop: 0, walk: -4.5 }; gush = 1.6; flare = 0; K.stop(0.14); K.shake(1.6); K.grey(1, 0.9); K.dim(0.5, 1.2); K.warp(0, K.H, 0, 1.1, 1.5, 0.6);
+    X.fx(FX.slash, { x: K.H, y: K.H, z: 0.4, r: K.H * 3, yaw: Math.PI + 0.3, tilt: 0.5, life: 0.5, dark: 0.9, power: 1.3 }); X.fx(FX.ring, { y: 0.08, r: K.H * 6, life: 0.7, power: 1.2 }); K.fx(FX.crack, { r: K.H * 2.6, life: 2.4, under: true, seed: 1 }); K.spray(1, 160, { y: K.H, vx: -8, up: 6, out: 4, life: 0.9 }); cry('slam'); cry('break');
   };
   /** 勢いが上がった。一瞬だけ寄ってから、カメラがいっきに引き、まわりの全員が吹き飛ぶ */
   const swell = (n: number) => {
@@ -267,8 +279,8 @@ export async function createScene(canvas: HTMLCanvasElement, sim: Sim, calm: boo
   };
 
   /* ── 大きな相手 ── */
-  let boss: { i: number; t: number; x: number; z: number; s: number; full: number; flash: number; gone: number; broken: number; next: number; /** 押し返して、去っていく */ away: number; /** 斬られて2つになり、ずれていく（gpu.wgsl の bossF） */ slip?: number } | null = null;
-  const come = (i: number) => { const b = BOSSES[i]; boss = { i, t: 0, x: 0, z: 0, s: 1, full: i === KING ? W[3] * 0.95 : Math.min(b.size * W[4] * 1.35, W[3] * 0.62), flash: 1, gone: 0, broken: 0, next: 2, away: 0 }; void beast.draw(i, 0, `rgb(${HUE[shown]})`).then(() => { if (boss?.i === i) R.boss(beast.canvas); }); beast.want(i + 1 < BOSSES.length ? i + 1 : i); const K = kitOf(shown, 1, false); K.still(0.9); K.dim(0.5, 1.2); K.shake(1); K.fx(FX.ring, { x: W[2] * 0.8, y: 0.1, z: 2, r: W[2] * 1.6, life: 1 }); ward('flee', 3); /* 群れの方が、先に逃げ出す */ cry('boss'); };
+  let boss: { i: number; t: number; x: number; z: number; s: number; full: number; flash: number; gone: number; broken: number; next: number; /** 押し返して、去っていく */ away: number; /** 倒れてから、主人公が進んだ距離 */ left: number; /** 斬られて2つになり、ずれていく（gpu.wgsl の bossF） */ slip?: number } | null = null;
+  const come = (i: number) => { const b = BOSSES[i]; boss = { i, t: 0, x: 0, z: 0, s: 1, full: i === KING ? W[3] * 0.95 : Math.min(b.size * W[4] * 1.35, W[3] * 0.62), flash: 1, gone: 0, broken: 0, next: 2, away: 0, left: 0 }; void beast.draw(i, 0, `rgb(${HUE[shown]})`).then(() => { if (boss?.i === i) R.boss(beast.canvas); }); beast.want(i + 1 < BOSSES.length ? i + 1 : i); const K = kitOf(shown, 1, false); K.still(0.9); K.dim(0.5, 1.2); K.shake(1); K.fx(FX.ring, { x: W[2] * 0.8, y: 0.1, z: 2, r: W[2] * 1.6, life: 1 }); ward('flee', 3); /* 群れの方が、先に逃げ出す */ cry('boss'); };
   /* ── 最後の相手は、主人公と同じ技・同じ必殺技を、向かい合わせに使う ── */
   const KING = BOSSES.length - 1, SELF = FORMS.length - 1; let onKing: (sec: number) => void = () => {}, echo = 0, /** 敗れる場面の、残り秒 */ losing = 0;
   /** 左右を裏返した道具。相手の足もとから、こちらへ向けて放つ。群れには当てず、体も動かさない */
@@ -395,17 +407,16 @@ export async function createScene(canvas: HTMLCanvasElement, sim: Sim, calm: boo
       for (let i = 1; i < Math.min(9, over); i++) K.wait(0.25 + i * 0.17, () => { const q = kitOf(form, 1.1, false), x = W[2] * (0.5 * i - 1), z = 1 + (i % 3) * W[2] * 0.3; q.fx(FX.beam, { x: x + q.H * 3, y: q.H * 8, z, to: [x, 0, z], r: q.H * 0.5, life: 0.5, col: [1.1, 1.35, 1.9] }); q.fx(FX.blast, { x, y: q.H * 0.5, z, r: q.H * 1.4, life: 0.6 }); q.fx(FX.ring, { x, y: 0.1, z, r: W[2] * 1.3, life: 0.8 }); q.hit(x, z, W[2], { lift: 11, push: 9 }); q.shake(0.9); }); });
   };
   /* ── 寄り道の転生（ways.ts）。場面をゆっくり見せ、次の夜のはじめに名残を残す ── */
-  let aside: { i: number; t: number } | null = null, bow = { k: 0, t: 0 }, rest0 = { i: -1, t: 0 }, mate: { i: number; t: number; s: number } | null = null, look = -1, stepIn = 0, stepN = 0;
+  let aside: { i: number; t: number } | null = null, bow = { k: 0, t: 0 }, rest0 = { i: -1, t: 0 }, look = -1, stepIn = 0, stepN = 0;
   const detour = (i: number, form: number) => {
-    throe = null; const w = WAYS[i], swap = LONG * TURN, K = kitOf(shown, 1.1, false), foe = boss; later = []; for (const l of live) l.t = Math.max(l.t, 0.8); /* 前の技の光は、場面に残さない */ scripted = LONG; act = { f: w.pose(shown), t: 0, len: LONG, hop: 0 }; zenith = true; cine = { t: 0, len: LONG, cuts: w.shots.map((c): Cut => [c[0], c[1].tilt < 0.15 ? framed(c[1]) : c[1], c[2]]), i: -1 }; aside = { i, t: 0 }; bow = { k: w.crowd, t: swap }; recall(-1); mate = null; rest0 = { i: -1, t: 0 }; hand = { k: WAY_WARD[i] === 'kneel' ? 'part' : WAY_WARD[i], t: LONG - 0.3 }; cry('gather');
+    throe = null; const w = WAYS[i], swap = LONG * TURN, K = kitOf(shown, 1.1, false), foe = boss; later = []; for (const l of live) l.t = Math.max(l.t, 0.8); /* 前の技の光は、場面に残さない */ scripted = LONG; act = { f: w.pose(shown), t: 0, len: LONG, hop: 0 }; zenith = true; cine = { t: 0, len: LONG, cuts: w.shots.map((c): Cut => [c[0], c[1].tilt < 0.15 ? framed(c[1]) : c[1], c[2]]), i: -1 }; aside = { i, t: 0 }; bow = { k: w.crowd, t: swap }; recall(-1); rest0 = { i: -1, t: 0 }; hand = { k: WAY_WARD[i] === 'kneel' ? 'part' : WAY_WARD[i], t: LONG - 0.3 }; cry('gather');
     if (!w.bout) boss = null; if (!w.moving) K.still(swap); K.dim(0.35, swap); w.draw(K, W[2]);
     if (w.bout && foe) K.wait(LONG * 0.55, fall); if (w.back) K.wait(swap - 1.1, () => { look = Math.max(0, form - 1); flare = 1.2; });
     K.wait(swap, () => { zenith = false; white = 0.6; shown = form; flare = 1; onForm(form); cry('turn'); K.shake(0.7); const k = kitOf(form, 1.1, false); k.fx(FX.ring, { y: 0.1, r: W[2] * 2.2, life: 1.2, power: 1.1 }); k.fx(FX.pillar, { y: k.H * 4, r: k.H, asp: 3, life: 0.9 }); k.hit(0, 0, W[2] * 1.8, { lift: 9, push: 12 }); k.spray(1, 240, { y: 1, out: W[2] * 1.4, up: 9, life: 1.2 });
-      rest0 = { i, t: LINGER }; if (w.rest?.crowd) bow = { k: w.rest.crowd[0], t: w.rest.crowd[1] }; if (w.bout && foe) { const m = (mate = { i: foe.i, t: -1, s: BOSSES[foe.i].size }); K.wait(2.4, () => void beast.draw(m.i, 0, `rgb(${HUE[shown]})`).then(() => { if (mate === m && !boss) { R.boss(beast.canvas); m.t = 0; } })); } });
+      rest0 = { i, t: LINGER }; if (w.rest?.crowd) bow = { k: w.rest.crowd[0], t: w.rest.crowd[1] };  });
   };
   const linger = (dt: number) => {
     bow.t -= dt; if (aside && (aside.t += dt / LONG) >= 1) aside = null; if (rest0.i >= 0 && (rest0.t -= dt) <= 0) { rest0.i = -1; look = -1; }
-    if (mate && mate.t >= 0) { mate.t += dt; if (mate.t > LINGER * 0.6) mate = null; } if (boss && !boss.gone) mate = null;
     if (WAYS[rest0.i]?.rest?.steps && !scripted && !calm && (stepIn -= dt) <= 0) { stepIn = 0.42; steps(kitOf(shown, 1, false), 0, 0.9, 1.1, stepN++, 2.6); }
   };
   /* ── 遠景の絵。場所が変わるときは、いちど霧に沈めてから取り替える ── */
@@ -458,13 +469,14 @@ export async function createScene(canvas: HTMLCanvasElement, sim: Sim, calm: boo
     if (e.type === 'boss' && !over) later.push({ t: 0, f: () => (e.how === 'come' ? come(e.i) : e.how === 'repel' ? (e.i === KING && !calm ? beaten() : repel()) : fall()) }); // 打撃と粒は frame の中でだけ効く。来るのも倒れるのも、起きた順に
     if (e.type === 'place') to = PLACES[e.i];
     if (e.type === 'doom') later.push({ t: 0, f: doom });
-    if (e.type === 'rebirth' && e.awake) { count(); if (!scripted) { shown = e.form; onForm(e.form); } } else if (e.type === 'rebirth') { if (e.way >= 0 && !calm) detour(e.way, e.form); else { recall(-1); mate = null; rest0.t = 0; end(e.layer, e.form, e.first, e.over); } }
+    if (e.type === 'rebirth' && e.awake) { count(); if (!scripted) { shown = e.form; onForm(e.form); } } else if (e.type === 'rebirth') { if (e.way >= 0 && !calm) detour(e.way, e.form); else { recall(-1); rest0.t = 0; end(e.layer, e.form, e.first, e.over); } }
     if (e.type === 'fate') { count(); const K = kitOf(shown, 1, false), m = FATES[e.i].mark; K.fx(FX.sigil, { y: 0.05, r: K.H * 2.2, life: 1.3, under: true }); K.wait(0, () => beat[m]?.(K, marks[m], K.R * 1.2)); wave(8, true); }
     if (e.type === 'learn' && e.part < 5) { cd[e.kind][e.part] = breath = heavy = 0; } // 覚えた技は、すぐに見せる
     if (e.type === 'hone' && e.kind === shown) cd[e.kind][e.part] = 0;
     if (e.type === 'ult' && !scripted) later.push({ t: 0, f: () => ult(e.k) });
     if (e.type === 'learn' && e.part >= 5) kitOf(shown, 1, false).fx(FX.rays, { y: W[4] * 1.2, z: 0.8, r: W[4] * 3, tilt: 1.57, life: 1 });
     if (e.type === 'buy' && e.mark && e.felt && e.key[0] === 's') { const K = kitOf(+e.key.split(':')[1], 1, true); K.fx(FX.ring, { y: 0.1, r: K.R, life: 0.7 }); }
+    if (e.type === 'broken') broken();
     if (e.type === 'tide') { swell(e.level); cry('tide', String(e.level)); }
     if (e.type === 'gain') { owed.push(e.i); if (owed.length > 2) owed.shift(); }
     if (e.type === 'end') ending();
@@ -542,17 +554,19 @@ export async function createScene(canvas: HTMLCanvasElement, sim: Sim, calm: boo
 
   /* ── 群れの長。ときどき1体だけ混ざり、名と体力の札が頭の上について回る ── */
   const tag = document.querySelector<HTMLElement>('[data-chief]')!; let chiefIn = 45, chiefNow = -1, chiefLast = -1, chiefT = 0, chiefHp = 1, calling = 0, lord = [0, 0, 0, 0], onChief: (i: number, how: 'come' | 'fall') => void = () => {};
+  /** 前の長のあとに薙いだ数。いまの群れの PREY 倍を倒すと、長が様子を見に出てくる。chiefWait は、続けて出るまでに空ける秒 */
+  let prey = 0, chiefWait = 0; const PREY = 1.5;
   /** 長の大きさ（ふつうの敵が 1）。主人公が大きくなるほど、長も大きい。TOP は、絵の中の頭の高さ */
   const lordSize = () => Math.min(5.5, Math.max(1.9, 1.35 * W[4]) * (chiefNow % 6 === 1 ? 1.15 : 1)), TOP = [0.88, 0.68, 1, 0.94, 0.98, 0.84]; let size = 2;
-  const summon = (i: number) => { chiefNow = chiefLast = i; chiefT = 0; calling = 1; chiefHp = 7 + Math.min(9, shown + 2 * Math.min(1, sim.save.chiefs[i])); lord = [0, 0, 0, 0]; size = lordSize(); tag.innerHTML = `<b>${CHIEFS[i].name[0]}</b><i></i>`; onChief(i, 'come'); };
+  const summon = (i: number) => { chiefNow = chiefLast = i; chiefT = 0; calling = 1; chiefHp = 9 + Math.min(12, shown + 2 * Math.min(1, sim.save.chiefs[i])); lord = [0, 0, 0, 0]; size = lordSize(); tag.innerHTML = `<b>${CHIEFS[i].name[0]}</b><i></i>`; onChief(i, 'come'); };
   const command = (dt: number) => {
-    if (chiefNow < 0) { if (busy() || had < 6) return; if ((chiefIn -= dt) <= 0) { const v = FACES[PLACES.indexOf(to)] ?? 0; summon(nextChief([...new Set([Math.floor(v), Math.ceil(v)])].filter((s) => faces[s]), sim.save.chiefs, chiefLast, Math.random(), Math.random())); } return; }
+    if (chiefNow < 0) { if (busy() || had < 6) return; chiefWait -= dt; if (((chiefIn -= dt) <= 0 || prey > PREY * Math.max(200, had)) && chiefWait <= 0) { prey = 0; const v = FACES[PLACES.indexOf(to)] ?? 0; summon(nextChief([...new Set([Math.floor(v), Math.ceil(v)])].filter((s) => !s || !!more[s - 1]), sim.save.chiefs, chiefLast, Math.random(), Math.random())); } return; }
     chiefT += dt; const [x, y, z, hp] = lord;
     if (hp > 0) { const [X, Y] = spot(x, y + 2.15 * size * TOP[chiefNow % 6] + 0.15, z), on = Y < 0.9 && X > 0.27 && X < 0.9 && aweKind < 0; /* 左上の数字と主人公には重ねない */ tag.style.transform = `translate(-50%, -100%) translate(${(X * innerWidth).toFixed(1)}px, ${(Math.max(0.09, Y) * innerHeight).toFixed(1)}px)`; tag.style.setProperty('--p', String(hp / chiefHp)); tag.classList.toggle('is-on', on && !scripted); }
     else if (chiefT > 1.5) { chiefNow = -1; chiefIn = rnd(60, 110); tag.classList.remove('is-on'); } // 倒さないうちに消えた（転生など）
   };
   const felled = () => {
-    if (chiefNow < 0) return; const i = chiefNow, [x, y, z] = lord; chiefNow = -1; chiefIn = rnd(120, 210); tag.classList.remove('is-on'); onChief(i, 'fall'); fleeT = 2.6;
+    if (chiefNow < 0) return; const i = chiefNow, [x, y, z] = lord; chiefNow = -1; chiefIn = rnd(60, 100); chiefWait = 9; prey = 0; tag.classList.remove('is-on'); onChief(i, 'fall'); fleeT = 2.6;
     later.push({ t: 0, f: () => { const K = kitOf(shown, 1, false), h = K.H; K.stop(0.16); K.shake(1); K.rush(0.6); K.warp(x, h, z, 0.9, 1.1, 0.5); K.fx(FX.crack, { x, z, r: h * 2.6, life: 2.4, under: true, seed: rnd(0, 3) }); K.fx(FX.ring, { x, y: 0.08, z, r: h * 5, life: 0.8, power: 1.2 }); K.fx(FX.rays, { x, y: y + h * 1.4, z, r: h * 2.6, tilt: Math.PI / 2, life: 0.8, dark: 0, col: gem }); K.spray(3, 90, { x, y: h, z, area: h, up: 5, life: 2.2, col: gem }); K.light(x, z, W[2] * 1.4, 2.6, 0.7, gem); } });
   };
 
@@ -591,12 +605,12 @@ export async function createScene(canvas: HTMLCanvasElement, sim: Sim, calm: boo
     const s = sim.save, odd = ODD[sim.odd()]?.id ?? ''; let dt = Math.min(raw, 0.05) * (calm && (!scripted || title) ? 0.5 : 1); /* 動きを減らす設定では戦いだけを遅くする。転生と終わりは、文字と同じ時計で進める */ if (freeze > 0) { freeze -= raw; dt *= 0.06; }
     time += dt; inkWait -= raw; scripted = Math.max(0, scripted - dt); losing = Math.max(0, losing - dt); over = Math.max(0, over - dt); heavy -= dt; parryIn -= dt; backWait -= dt; backCd -= dt; flare *= Math.exp(-dt * 1.5); blaze = Math.max(blaze * Math.exp(-dt * 2.4), swept[2] * 0.5); fed *= Math.exp(-dt * 5);
     // 重いときは解像度を下げ、軽ければ戻す
-    if (raw > 0.023 && raw < 0.2) late += raw; if ((checked += raw) > 4) { const bad = late / checked; checked = late = 0; const spent = R.gpu[0] + R.gpu[1] + R.gpu[2]; if (bad > 0.05 && spent > 0 && spent < 7) { /* GPU は空いている。読み込みなどのもたつきなので、画質を下げても速くならない */ } else if (bad > 0.05) { if (R.scale > 0.6) R.scale = Math.max(0.6, R.scale - (bad > 0.4 ? 0.2 : 0.1)); if (calmFor < 0) trial = Math.min(200, trial * 2); calmFor = 0; } else if (R.scale < 1 && (calmFor = Math.max(0, calmFor) + 4) >= trial) { R.scale = Math.min(1, R.scale + 0.1); calmFor = -8; } }
+    if (raw > 0.023 && raw < 0.2) late += raw; if ((checked += raw) > 4) { const bad = late / checked; checked = late = 0; const spent = R.gpu[0] + R.gpu[1] + R.gpu[2]; if (bad > 0.05 && spent > 0 && spent < 7) { /* GPU は空いている。読み込みなどのもたつきなので、画質を下げても速くならない */ } else if (bad > 0.05 && had > 20000 && thin > 0.25) { thin *= 0.7; calmFor = 0; /* 大群の数から先に減らし、絵の細かさは残す */ } else if (bad > 0.05) { if (R.scale > 0.6) R.scale = Math.max(0.6, R.scale - (bad > 0.4 ? 0.2 : 0.1)); if (calmFor < 0) trial = Math.min(200, trial * 2); calmFor = 0; } else if (R.scale < 1 && (calmFor = Math.max(0, calmFor) + 4) >= trial) { R.scale = Math.min(1, R.scale + 0.1); calmFor = -8; } else if (thin < 1 && (calmFor = Math.max(0, calmFor) + 4) >= trial) { thin = Math.min(1, thin / 0.7); calmFor = -8; } }
     R.fluid.level = R.scale < 0.85 ? 0 : 1;
     strikes = []; spouts = []; for (const p of pulls) { p.t -= dt; if (strikes.length < 6) strikes.push([p.x, p.z, p.r, 0, 7, 0, p.v, 0]); } pulls = pulls.filter((p) => p.t > 0);
     const due = later.filter((l) => (l.t -= dt) <= 0); if (due.length) { later = later.filter((l) => l.t > 0); due.forEach((l) => l.f()); }
     if (throe) { throe.t += dt; const q = (throe.t - throe.lead) / throe.G; spill += ((q < 0 || q > 1.25 ? 0 : throe.d.swell * Math.min(1, 0.25 + q)) - spill) * Math.min(1, raw * 6); if (q > 2.2) throe = null; } else if (spill) spill = spill < 0.01 ? 0 : spill * Math.exp(-raw * 3);
-    striking(dt); linger(dt); warding(dt); portent(dt); command(dt); reverence(dt); wayside(dt); manners(dt); for (const l of live) if (l.walk && l.kind === FX.figure && strikes.length < 8) strikes.push([l.a[0], l.a[2], W[4] * 1.9, 0, 7, 0, 7, 0]); // 抜け殻のまわりには、寄りつかない
+    striking(dt); linger(dt); warding(dt); portent(dt); command(dt); suffer(dt); reverence(dt); wayside(dt); manners(dt); for (const l of live) if (l.walk && l.kind === FX.figure && strikes.length < 8) strikes.push([l.a[0], l.a[2], W[4] * 1.9, 0, 7, 0, 7, 0]); // 抜け殻のまわりには、寄りつかない
    
     sim.held = staged() || !!strikeNow || aweKind >= 0 || hand.t > 0 || lull > 0 || !!act?.manner || waiting;
     /* 広さと場所 */
@@ -606,7 +620,7 @@ export async function createScene(canvas: HTMLCanvasElement, sim: Sim, calm: boo
     /* カメラ */
     if (cine) { cine.t += dt; if (cine.t >= cine.len) cine = null; else while (cine.i + 1 < cine.cuts.length && cine.t / cine.len >= cine.cuts[cine.i + 1][0]) { const c = cine.cuts[++cine.i]; if (c[2] && !calm) cam = { ...c[1] }; } }
     if ((shotIn -= raw) <= 0 && !boss) { shotN++; shotIn = shotN % 3 === 2 ? 15 : 26; }
-    { const w = title ? TITLE_SHOT : cine && cine.i >= 0 && !calm ? cine.cuts[cine.i][1] : boss && !boss.gone ? BOSS_SHOT : aweKind >= 0 && !calm ? aweShot(shown, aweKind) : shotOf(shown, s.night, shotN), q = Math.min(1, raw * (cine ? 1.1 : title ? 3 : aweKind >= 0 ? 1.7 : 0.9)); for (const k of ['d', 'eye', 'tilt', 'side', 'roll', 'foot'] as const) cam[k] += ((calm && k === 'roll' ? 0 : w[k]) - cam[k]) * q; }
+    { const w = title ? TITLE_SHOT : cine && cine.i >= 0 && !calm ? cine.cuts[cine.i][1] : boss && !boss.gone ? BOSS_SHOT : aweKind >= 0 && !calm ? aweShot(shown, aweKind) : grand(shotOf(shown, s.night, shotN)), q = Math.min(1, raw * (cine ? 1.1 : title ? 3 : aweKind >= 0 ? 1.7 : 0.9)); for (const k of ['d', 'eye', 'tilt', 'side', 'roll', 'foot'] as const) cam[k] += ((calm && k === 'roll' ? 0 : w[k]) - cam[k]) * q; }
     kick *= Math.exp(-raw * 3); raised -= dt; prone.now += Math.max(-prone.v * dt, Math.min(prone.v * dt, prone.to - prone.now)); lift0.now += (lift0.to + (lift0.to ? 0.05 * S(time * 5) : 0) - lift0.now) * Math.min(1, dt * (lift0.to ? 1.6 : 7)); if (glare) flare = Math.max(flare, 0.25 * glare);
     /* 主人公 */
     const K = kitOf(shown, 1, false, undefined, undefined, 1); breath -= dt; // ふだんの一振りは、体力を1だけ削る
@@ -620,9 +634,9 @@ export async function createScene(canvas: HTMLCanvasElement, sim: Sim, calm: boo
     { const beat0 = Math.floor(phase / Math.PI), heft = 1 - 0.42 * C(2 * (phase - 0.4)); go = speed * dt * heft; phase += (go * strideOf(shown)) / (0.3 + W[4] * 0.7); far += go; if (Math.floor(phase / Math.PI) !== beat0 && !act && !scripted && strideOf(shown) > 0 && shown !== 8 && shown !== 9 && speed > 0.12 && speed < 4 * big) tread(K); }
     openV += ((cine && shown === sim.form && cine.t / cine.len < 0.6 ? 0.25 : 1 + (act?.hop ? 0.12 : 0) + (AWES[aweKind]?.open ?? 0)) - open) * 42 * dt - openV * 6.5 * dt; open = Math.max(0, open + openV * dt); // 翼は、ばねで開く
     const u = act ? act.t / act.len : 0, want = act ? act.f(u) : scripted ? stand(time, 2) : aweKind >= 0 ? solemn(phase, shown, time) : wary() ? guard(phase, shown, time, step0() < 0) : gait(phase, shown, time); pose = mixPose({ ...pose, turn: want.turn }, want, act ? Math.min(1, dt * (u < 0.16 ? 24 : 60)) : Math.min(1, dt * (aweKind >= 0 ? 5 : 14))); pose.turn = want.turn % 6.2832;
-    const fl = act?.flip, fu = fl ? clamp01((u - fl[0]) / (fl[1] - fl[0])) : 0, lying = tale?.lie?.(aside!.t) ?? 0, roll = -6.2832 * (act?.spins ? act.spins * fu : smooth(fu)) + 1.5 * lying;
-    const hop = act?.hop ? Math.max(0, S(clamp01((u - 0.16) / 0.36) * Math.PI)) * act.hop : -0.84 * W[4] * lying + lift0.now * W[4], h = hero.draw(pose, Math.max(dt, 0.001), time, 0.5 + speed * 0.1 + (act ? 0.4 : 0), look >= 0 ? look : shown, was < 0 ? s.bosses : Math.floor(s.bosses * was), lampOut ? '0,0,0' : prone.now > 0.5 ? '0,0,0' : (was < 0 ? shown : look) === SELF ? '255,196,118' : HUE[was < 0 ? shown : look], roll, act && !act.manner && !lampOut && !cine ? clamp01(u * 8) * clamp01((1 - u) * 5) : 0, { ripe: sim.ripe(), big: 0.72 + 0.28 * sim.ripe() + Math.min(0.3, s.rites[5][0] * 0.016), spread: open, grain: then(grain()), speed: speed / W[4], quirk: { own: was < 0 ? s.gains : Math.floor(s.gains * was), night: s.night, i: act && habitNow >= 0 ? habitNow : -1, u } }); if (prone.now > 0.5) hero.lay();
-    if (tale) { const g = hero.canvas.getContext('2d')!, q = tale.quilt?.(aside!.t) ?? 0, v = tale.veil?.(aside!.t) ?? 0; g.setTransform(1, 0, 0, 1, 0, 0); if (q > 0) quilt(g, HERO, q, time); if (v > 0) { const l = g.createLinearGradient(0, HERO * 0.78, 0, HERO * 0.25), e = v * 1.4; l.addColorStop(Math.max(0, e - 0.4), `rgba(0,0,0,${Math.min(1, v * 1.3)})`); l.addColorStop(Math.min(1, e), `rgba(0,0,0,${v >= 1 ? 1 : 0})`); g.globalCompositeOperation = 'destination-out'; g.fillStyle = l; g.fillRect(0, 0, HERO, HERO); g.globalCompositeOperation = 'source-over'; } }
+    const fl = act?.flip, fu = fl ? clamp01((u - fl[0]) / (fl[1] - fl[0])) : 0, roll = -6.2832 * (act?.spins ? act.spins * fu : smooth(fu));
+    const hop = act?.hop ? Math.max(0, S(clamp01((u - 0.16) / 0.36) * Math.PI)) * act.hop : lift0.now * W[4], h = hero.draw(pose, Math.max(dt, 0.001), time, 0.5 + speed * 0.1 + (act ? 0.4 : 0), look >= 0 ? look : shown, was < 0 ? s.bosses : Math.floor(s.bosses * was), lampOut ? '0,0,0' : prone.now > 0.5 ? '0,0,0' : (was < 0 ? shown : look) === SELF ? '255,196,118' : HUE[was < 0 ? shown : look], roll, act && !act.manner && !lampOut && !cine ? clamp01(u * 8) * clamp01((1 - u) * 5) : 0, { ripe: sim.ripe(), big: 0.72 + 0.28 * sim.ripe() + Math.min(0.3, s.rites[5][0] * 0.016), spread: open, grain: then(grain()), speed: speed / W[4], quirk: { own: was < 0 ? s.gains : Math.floor(s.gains * was), night: s.night, i: act && habitNow >= 0 ? habitNow : -1, u } }); if (prone.now > 0.5) hero.lay();
+    if (tale) { const g = hero.canvas.getContext('2d')!, v = tale.veil?.(aside!.t) ?? 0; g.setTransform(1, 0, 0, 1, 0, 0); if (v > 0) { const l = g.createLinearGradient(0, HERO * 0.78, 0, HERO * 0.25), e = v * 1.4; l.addColorStop(Math.max(0, e - 0.4), `rgba(0,0,0,${Math.min(1, v * 1.3)})`); l.addColorStop(Math.min(1, e), `rgba(0,0,0,${v >= 1 ? 1 : 0})`); g.globalCompositeOperation = 'destination-out'; g.fillStyle = l; g.fillRect(0, 0, HERO, HERO); g.globalCompositeOperation = 'source-over'; } }
     const at = (p: [number, number]): [number, number] => [(p[0] / HERO - 0.5) * SPAN * W[4], ((1 - p[1] / HERO) * SPAN - BASE) * W[4] + hop], turnAt = (p: [number, number]): [number, number] => { const y0 = 1.05 * W[4] + hop, y = p[1] - y0; return [p[0] * C(roll) - y * S(roll), p[0] * S(roll) + y * C(roll) + y0]; }, [lx, ly] = turnAt(at(h.lamp)); [lampX, lampY] = spot(lx, ly, -0.3);
     /* 気。その夜に買った段で濃くなり、節目で燃え上がる。粒に触れると、粒の色に光る */
     const au = AURA[shown], power = lampOut || over || (tale && aside!.t < TURN) ? 0 : Math.min(1.5, au[3] + 0.42 * clamp01((Math.log10(1 + bought() * 5) - 0.9) / 1.5) + flare * 0.7 + (act ? 0.08 : 0)) * (was < 0 ? 1 : 0.15 + 0.85 * was), g0 = GEMS[PLACES.indexOf(to)]; g0[0].forEach((v, i) => (gem[i] += (v - gem[i]) * e));
@@ -630,7 +644,7 @@ export async function createScene(canvas: HTMLCanvasElement, sim: Sim, calm: boo
     /* 大きな相手。終わりの間に来たときや、景色を作り直したときは、落ち着いてから立たせる */
     if (sim.boss && !boss && !staged()) come(sim.boss.i);
     if (boss) {
-      const b = boss, fight = sim.boss; b.t += dt; b.flash *= Math.exp(-dt * 6); const inn = 1 - Math.pow(1 - clamp01(b.t / 1.1), 3), sway = S(b.t * 0.9) * W[2] * 0.08; b.z = 0.9 * W[4]; b.s = b.full; while (b.s > 1 && spot(b.x, b.s * 1.04, b.z)[1] < (b.i === KING && losing <= 0 ? 0.13 : 0.05)) b.s *= 0.97; /* 角の先まで画面に収める */ b.x = 1.35 * W[4] + b.s * 0.5 + (1 - inn) * W[2] * 1.6 + Math.abs(sway) * 0.6; // いつも主人公の正面。体の幅のぶんだけ、必ず間をあける
+      const b = boss, fight = sim.boss; b.t += dt; b.flash *= Math.exp(-dt * 6); const inn = 1 - Math.pow(1 - clamp01(b.t / 1.1), 3), sway = S(b.t * 0.9) * W[2] * 0.08; b.z = 0.9 * W[4]; b.s = b.full; while (b.s > 1 && spot(b.x, b.s * 1.04, b.z)[1] < (b.i === KING && losing <= 0 ? 0.13 : 0.05)) b.s *= 0.97; /* 角の先まで画面に収める */ if (b.gone) b.left += go; b.x = 1.35 * W[4] + b.s * 0.5 + (1 - inn) * W[2] * 1.6 + Math.abs(sway) * 0.6 - b.left * 0.86; b.z -= b.left * 0.5; // いつも主人公の正面。体の幅のぶんだけ、必ず間をあける。倒れたあとは、地面と一緒に後ろへ流れて置いていかれる
       if (b.i === KING && !b.away && !b.gone && fight && !strikeNow && !scripted) { if ((b.next -= dt) <= 0) { b.next = rnd(4.6, 6); answer(b); } } else if (b.i === KING) b.next = Math.max(b.next, 1.2);
       if (b.away) { b.away += dt; b.x += b.away ** 2 * W[2] * 1.1; if (b.away > 1.9) boss = null; } else if (b.slip && !b.gone) b.slip += dt * (0.05 + b.slip * 1.5); else if (b.gone) { if (b.slip) b.slip = Math.min(1.2, b.slip + dt * 0.4); b.gone += dt / (b.slip ? 2.4 : 1.5); if (b.gone >= 1) boss = null; } else {
         if (strikes.some((q) => q[7] > 0) && b.flash < 0.25) { b.flash = 1; K.fx(FX.spark, { x: b.x - b.s * 0.15, y: b.s * rnd(0.3, 0.8), z: b.z - 0.3, r: W[4] * rnd(1.2, 2), life: 0.25, roll: rnd(0, 1) }); K.spray(1, 50, { x: b.x - 0.5, y: b.s * 0.5, z: b.z, out: 8, up: 8, life: 0.7 }); }
@@ -641,15 +655,18 @@ export async function createScene(canvas: HTMLCanvasElement, sim: Sim, calm: boo
     /* 画面 */
     shake *= Math.exp(-raw * 7); punch *= Math.exp(-raw * 8); white *= Math.exp(-raw * 5.5); ink = Math.max(0, ink - raw * 11); rush *= Math.exp(-raw * 6); split.t += raw / split.life;
     dim.t -= dt; dim.now += ((dim.t > 0 ? dim.k : odd === 'dark' ? 0.45 : 0) - dim.now) * Math.min(1, raw * (dim.t > 0 ? 9 : 5)); grey.t -= dt; grey.now += ((grey.t > 0 ? grey.k : odd === 'snow' ? 0.45 : 0) - grey.now) * Math.min(1, raw * 12); still.t -= dt; still.now += ((still.t > 0 ? 1 : 0) - still.now) * Math.min(1, raw * 16); light.t -= dt; light.now += ((light.t > 0 ? 0.16 : odd === 'slow' ? 0.45 : 1) - light.now) * Math.min(1, raw * 8);
-    const D = W[3] * cam.d * (1 + zoom), asp = canvas.width / Math.max(1, canvas.height), sp = split.t < 1 ? split.k * Math.pow(1 - split.t, 0.5) * (split.t < 0.06 ? split.t / 0.06 : 1) : 0, red = odd === 'red', n = Math.floor(Math.min(10000, folks(dt) * (shown ? 0.72 + 0.28 * Math.min(1, body(3)) : 1) * (odd === 'many' ? 1.4 : 1) * (shown ? WAYS[rest0.i]?.rest?.many ?? 1 : 1) * (had < 30 ? 1 : surge.now))), few = clamp01((n - 8) / 90), tint = COLORS[shown][0];
+    const D = W[3] * cam.d * (1 + zoom), asp = canvas.width / Math.max(1, canvas.height), sp = split.t < 1 ? split.k * Math.pow(1 - split.t, 0.5) * (split.t < 0.06 ? split.t / 0.06 : 1) : 0, red = odd === 'red', n = Math.floor(Math.min(HORDE, folks(dt) * thin * (odd === 'many' ? 1.4 : 1) * (shown ? WAYS[rest0.i]?.rest?.many ?? 1 : 1) * (had < 30 ? 1 : surge.now))), few = clamp01((n - 8) / 90), tint = COLORS[shown][0];
     /* 敵の体力。攻めの強さが追いつくほど、少ない手数で倒れる（1 なら一撃） */ const tough = Math.max(1, Math.min(6, 1 + (1.5 - (sim.strength() - sim.foeHp())) * 1.2));
     const afraid = clamp01((sim.hour() - from30(11.8)) / (from30(15.2) - from30(11.8))) * 0.9, scared = Math.max(afraid, had < 30 ? 0 : 0.75 * clamp01(fleeT));
-    put(O.cam, sideX(D), D * cam.eye, D, cam.tilt); put(O.cine, calm ? 0 : cam.roll + kick * 0.03 * S(time * 9), had, W[2] * reach() * 0.92, faceOf()); put(O.chief, calling, Math.max(0, chiefNow) % 6, Math.max(0, Math.floor(chiefNow / 6)), chiefHp); calling = 0; put(O.lord, lord[0], lord[2], chiefNow >= 0 && lord[3] > 0 ? 1.7 * size : 0, size); had = n; put(O.awe, awe[0], awe[1], awe[2], awe[3]); put(O.view, asp, focus(), time, dt); put(O.hero, lx, ly, -0.3, far); put(O.crowd, n, W[1] * (0.36 + 0.64 * few), W[5] * (red ? 1.5 : 1) * (scripted && !lone ? 0.3 : 1), go);
+    put(O.cam, sideX(D), D * cam.eye, D, cam.tilt); put(O.cine, calm ? 0 : cam.roll + kick * 0.03 * S(time * 9), had, W[2] * reach() * 0.92, faceOf()); put(O.chief, calling, Math.max(0, chiefNow) % 6, Math.max(0, Math.floor(chiefNow / 6)), chiefHp); calling = 0; put(O.lord, lord[0], lord[2], chiefNow >= 0 && lord[3] > 0 ? 1.7 * size : 0, size); had = n; put(O.awe, awe[0], awe[1], awe[2], awe[3]); put(O.view, asp, focus(), time, dt); put(O.hero, lx, ly, -0.3, far); 
+    { /* 近くで1体ずつ戦う敵のほかは、画面の奥まで埋める大群（gpu.wgsl の tide）。数が増えるほど遠くまで広がり、霧が晴れ、刃も遠くまで届く */
+      const close = Math.floor(Math.min(n, 9000, 1.15 * W[1] ** 2)), rest1 = n - close, big1 = clamp01(Math.log10(Math.max(1, n) / 1500) / 2.3), z0 = W[1] * 0.3, slope = (1.12 * asp) / focus(), end = Math.max(z0 + 5, Math.sqrt(rest1 / ((0.7 + 0.9 * big1) * slope) + (z0 + D) ** 2) - D); vast += (big1 - vast) * Math.min(1, raw * 0.8);
+      put(O.sea, close, z0, end, Math.max(0.2, Math.min(1, (W[2] * reach()) / (0.15 * end)))); put(O.sea2, Math.min(1, 160 / end), Math.min(1, 900 / Math.max(1, rest1)), strikes.reduce((v, q) => (q[7] > 0 ? Math.max(v, Math.hypot(q[0], q[1]) + q[2] + 1) : v), 0), Math.min(1, 1500 / Math.max(1, rest1))); put(O.flood, flood, strikeNow ? 0 /* 必殺技は、ひとりも残さない */ : Math.min(0.88, 1.35 * flood), 0, 0); }
+    put(O.crowd, n, W[1] * (0.36 + 0.64 * few), W[5] * (red ? 1.5 : 1) * (scripted && !lone ? 0.3 : 1), go);
     put(O.tint, ...tint, calm ? 0 : Math.min(1.8, shake)); put(O.tint2, ...COLORS[shown][1], Math.min(0.12, marks.flag * 0.006) + Math.min(0.08, s.rites[0][0] * 0.005) + (raised > 0 ? 0.12 : 0)); put(O.misc, strikes.length, time * 13.7, tough, feel.flash ? Math.min(1, white) : Math.min(0.06, white));
     put(O.top, ...P.top, G.sky); put(O.low, ...P.low, G.town); put(O.fog, ...P.fog, G.ground); put(O.moon, ...(red ? [1.1, 0.22, 0.14] : P.moon), P.mr); { const n = s.night, r = Math.abs(Math.sin(n * 12.9898) * 43758.5453) % 1; put(O.dusk, moonAt(raw), n ? Math.sin(n * 0.83) * 1.75 : 0, n ? (r - 0.5) * 0.26 : 0, (n % 97) + 1); } put(O.moons, extra += ((sim.moons() ? sim.moons() - 1 + (sim.more() ? sim.waxing() : 0) : 0) - extra) * Math.min(1, raw * 3), swept[4], 0, blaze); put(O.ward, ...swept.slice(0, 4)); put(O.mind, ...shine.slice(0, 4)); put(O.mind2, ...shine.slice(4, 8)); put(O.shade, lampOut ? 0 : shadeOf(grain()), ...pointed(raw)); put(O.sky, P.mx, P.my, G.fall, lampOut ? 0 : P.warm);
     put(O.ex, scared, light.now, still.now, W[4]); put(O.cut, ink, rush, sp, split.a); put(O.tone, rush, grey.now, dim.now, lift());
-    const pal = !boss && mate && mate.t >= 0 ? mate : null, ps = pal ? pal.s * W[4] * 1.05 : 1; // 相討ちの相手。奥の列の手前を、同じ速さで歩く
-    put(O.boss, boss?.x ?? (pal ? W[2] * 0.34 + S(time * 0.3) * W[2] * 0.06 : 0), boss?.z ?? W[2] * 0.62, boss?.s ?? ps, boss?.slip ?? 0); put(O.boss2, boss?.flash ?? 0, boss?.gone ?? (pal ? Math.max(0, 1 - pal.t / 2, 1 + (pal.t - LINGER * 0.6) / 2) : 0), hop, time);
+    put(O.boss, boss?.x ?? 0, boss?.z ?? W[2] * 0.62, boss?.s ?? 1, boss?.slip ?? 0); put(O.boss2, boss?.flash ?? 0, boss?.gone ?? 0, hop, time);
     put(O.gem, ...gem, g0[2] * 10 + g0[1]); put(O.body, 0, W[4] * 1.02 + hop, -0.35, W[4] * 0.42); put(O.aura, ...(COLORS[shown][0].map((v, i) => v + gem[i] * fed * 0.4) as RGB), Math.min(1.7, power + fed * 0.2)); put(O.aura2, au[0] * (0.7 + 0.5 * power), au[1], au[2], roll);
     warps = warps.filter((w) => (w.t += raw / w.life) < 1); for (let i = 0; i < 4; i++) { const w = warps[i]; if (w) put(O.warp + i, w.x, w.y, w.k > 0 ? w.r * (1 - Math.pow(1 - w.t, 2)) : w.r, w.k * (w.k > 0 ? 1 - w.t : Math.min(1, w.t * 6, (1 - w.t) * 8))); else put(O.warp + i, 0, 0, 0, 0); }
     lights = lights.filter((l) => (l.t += dt) < l.life); for (let i = 0; i < 8; i++) { const l = lights[i]; if (l) { const f = l.p * Math.pow(1 - l.t / l.life, 0.7); put(O.light + i * 2, l.x, W[4] * 1.7, l.z, l.r); put(O.light + i * 2 + 1, l.c[0] * f, l.c[1] * f, l.c[2] * f, 0); } else { put(O.light + i * 2, i ? 0 : W[2] * 0.85, W[4] * 1.7, i ? 0 : W[2] * 0.4, 0); put(O.light + i * 2 + 1, 0, 0, 0, 0); } }
@@ -662,10 +679,10 @@ export async function createScene(canvas: HTMLCanvasElement, sim: Sim, calm: boo
     for (let i = 0; i < all; i++) { const l = i < low.length ? low[i] : high[i - low.length], o = i * 16; fxs.set(l.a, o); fxs.set(l.b, o + 4); fxs[o + 8] = l.t; fxs[o + 9] = l.kind; fxs[o + 10] = l.power; fxs[o + 11] = l.seed; fxs.set(l.col, o + 12); fxs[o + 15] = l.dark; }
     data[O.moons * 4 + 2] = all; data[(O.light + 13) * 4 + 3] = Math.min(low.length, MAX_FX);
     const fall0 = odd === 'rain' ? 1 : odd === 'snow' ? 2 : odd === 'petal' ? 3 : WAYS[rest0.i]?.rest?.fall ?? G.fall; data[O.sky * 4 + 2] = fall0;
-    shot = { foes: n, under: Math.min(low.length, MAX_FX), fx: all, flows: stir(all, raw), spout: sum, fall: fall0 && !calm ? 900 : 0, boss: !!boss || !!pal }; if (!held0) R.draw(shot);
+    shot = { foes: n, under: Math.min(low.length, MAX_FX), fx: all, flows: stir(all, raw), spout: sum, fall: fall0 && !calm ? 900 : 0, boss: !!boss }; if (!held0) R.draw(shot);
   };
   return {
-    frame, react, wave, glint: hero.glint, turns: () => turnsOf(grain()).filter((id) => sim.save.night || !id.startsWith('4.')) /* 目の変化は、目覚めてから */, tally() { const t = R.tally(); rear = t.rear; near = t.near; lord = t.lord; receive(t.blows); if (t.felled) felled(); if (strikeNow) strikeNow.kills += t.kills; else if (chain.t > 0) chain.n += t.kills; if (t.got) fed = Math.min(1, fed + 0.12 + t.got * 0.012); return t; },
+    frame, react, wave, glint: hero.glint, turns: () => turnsOf(grain()).filter((id) => sim.save.night || !id.startsWith('4.')) /* 目の変化は、目覚めてから */, tally() { const t = R.tally(); rear = t.rear; near = t.near; lord = t.lord; receive(t.blows); struck += t.blows; prey += t.kills; if (t.felled) felled(); if (strikeNow) strikeNow.kills += t.kills; else if (chain.t > 0) chain.n += t.kills; if (t.got) fed = Math.min(1, fed + 0.12 + t.got * 0.012); return t; },
     /** 心の声（mind.ts）の、文字の絵と、映し方の値 */ words: (c: HTMLCanvasElement) => R.words(c), set shine(v: number[]) { shine = v; }, /** 強化を打った。月がひと揺れ昇る */ lift(k: number) { luna.v = Math.min(0.5, luna.v + k); },
     /** はじめから遊び直す。前の札・姿・場所を消す */ anew() { seat(); W = goal(); },
     /** 場面を見せている間 */ get still() { return staged(); }, get fighting() { return !!boss && !boss.gone; },
@@ -699,7 +716,7 @@ export async function createScene(canvas: HTMLCanvasElement, sim: Sim, calm: boo
       return { x: lampX, y: lampY, sec };
     },
     /** 確認用 */
-    debug: { off: R.off,
+    debug: { off: R.off, get gpu() { return [...R.gpu]; }, get scale() { return R.scale; }, get thin() { return thin; }, get press() { return `${near}n ${flood.toFixed(1)}`; },
       /** いまの1フレームぶんの値を取り出す */ snap: () => ({ data: [...data], fxs: [...fxs.subarray(0, (shot?.fx ?? 0) * 16)], shot }),
       /** 同じ1フレームを n 回描いて、1回あたりのミリ秒を返す。進みは止める */
       async replay(q: { data: number[]; fxs: number[]; shot: NonNullable<typeof shot> }, n: number, dt = 0) { held0 = true; const put = () => { data.set(q.data); data[O.view * 4 + 2] += (tock += dt); data[O.view * 4 + 3] = dt; data[O.crowd * 4 + 3] = 0; q.shot.flows ??= 0; fxs.set(q.fxs); }; put(); R.draw(q.shot); await R.settled(); const t = performance.now(); for (let i = 0; i < n; i++) { put(); R.draw(q.shot); if (i % 4 === 3) await R.settled(); } await R.settled(); return (performance.now() - t) / n; }, resume() { held0 = false; }, /** 画質を決め打ちする */ quality(v: number) { trial = 1e9; calmFor = 0; R.scale = v; R.fluid.level = v < 0.85 ? 0 : 1; },

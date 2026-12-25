@@ -25,8 +25,8 @@ export interface Way {
   /** 札が変わった時に見えたこと / 札の説明 / 終わり方 / 次の夜の名残 */
   sign: string; why: string; end: string; after: string;
   pose(form: number): (u: number) => Pose;
-  /** 倒れ具合（1 で仰向け） / 歩く速さ / 体の薄れ具合 / 掛け布 */
-  lie?(u: number): number; walk?(u: number): number; veil?(u: number): number; quilt?(u: number): number;
+  /** 歩く速さ / 体の薄れ具合 */
+  walk?(u: number): number; veil?(u: number): number;
   /** 群れの様子。0 凍りつく / 2 ひざまずく / 3 道をあけてひざまずく */
   crowd: 0 | 2 | 3;
   shots: Cut[];
@@ -40,21 +40,23 @@ const ease = (a: number, b: number, u: number) => smooth((u - a) / (b - a));
 const s = (d: number, eye: number, tilt: number, side: number, roll = 0, foot = -0.42): Shot => ({ d, eye, tilt, side, roll, foot });
 /** 膝をつき、剣を立てて支える / 力を抜いて立つ / 見上げる */
 export const KNEEL: Partial<Pose> = { hip: [0, -0.24, 0], hipR: [0.12, 0, 0], chestR: [0.3, 0, 0], headR: [0.5, 0, 0], hR: [-0.02, -0.02, 0.26], hL: [0.03, -0.05, 0.24], blade: [0, -1, 0.12], fR: [-0.08, 0, -0.24], fL: [0.08, 0, 0.18], two: 1 };
+/** 剣にもたれて膝をついたまま、深くうなだれて動かなくなる。寄り道の転生で力尽きる姿（体を寝かせることはしない） */
+export const SLUMP: Partial<Pose> = { ...KNEEL, hip: [0, -0.28, 0.02], chestR: [0.5, 0, 0], headR: [0.95, 0, 0] };
 export const LOOSE: Partial<Pose> = { headR: [0.35, 0, 0], hR: [-0.17, -0.3, 0.02], hL: [0.17, -0.3, 0.02], blade: [-0.2, -0.6, -0.7], fR: [-0.07, 0, 0], fL: [0.07, 0, 0.04], two: 0 };
 export const AWAKE: Partial<Pose> = { headR: [-0.5, 0, 0], chestR: [-0.18, 0, 0], hR: [-0.22, -0.24, 0.04], hL: [0.24, -0.12, 0.2], blade: [-0.3, -0.7, -0.5], two: 0 };
 const still = (form: number) => gait(0.6, form, 0);
 
 export const WAYS: Way[] = [
   { name: ['夭折', 'ようせつ'], sign: '月が真上に来た。いま目を閉じれば、悪魔にも気づかれない。', why: '月が真上に来たばかりの夜をすぐに手放す。', end: '何も言わずに目を閉じる。悪魔が不思議そうに見下ろしている。', after: 'ゆうべ見下ろしていた悪魔が、そろって出てきた', rest: { many: 1.5 },
-    pose: (f) => track([[0, {}], [0.16, KNEEL], [0.3, { ...KNEEL, headR: [0.8, 0, 0] }], [0.5, LOOSE], [TURN, LOOSE], [1, still(f)]], still(f)), lie: (u) => ease(0.3, 0.46, u) * (u < TURN ? 1 : 0), crowd: 0,
+    pose: (f) => track([[0, {}], [0.16, KNEEL], [0.34, SLUMP], [TURN, SLUMP], [1, still(f)]], still(f)), crowd: 0,
     shots: [[0, s(0.7, 0.2, 0.05, 0.16, 0.03), true], [0.36, s(0.62, 0.62, 0.42, 0, -0.08, -0.2), true], [0.56, s(0.8, 0.7, 0.46, 0, 0.05, -0.2), false]],
     draw: (K) => { who(K, FIEND.imp, 1.5, 0.5, 0.7, { life: LONG * TURN - 1.6, delay: 1.9 }); K.wait(LONG * 0.42, () => { K.fx(FX.dust, { y: 0.2, r: K.H * 1.6, asp: 0.3, life: 1.4, col: [0.05, 0.05, 0.06], dark: 1 }); K.spray(3, 70, { y: 0.3, area: K.H, up: 1.4, life: 2.6 }); }); } },
-  { name: ['相討ち', 'あいうち'], sign: '月は真上にある。それでも相手が道をふさいだ。', why: '目の前の相手と同時に刃を届かせる。', end: '互いの刃が同時に届く。どちらも静かに倒れる。', after: 'ゆうべ相討ちになった相手が、少し離れて隣を歩いている', bout: true,
-    pose: (f) => track([[0, {}], [0.2, { hR: [0.02, 0.24, -0.16], hL: [0.05, 0.2, -0.12], blade: [0, 0.75, -0.65], hip: [0, -0.06, -0.05], two: 1 }], [0.3, { hR: [0, -0.02, 0.36], hL: [0.03, -0.05, 0.32], blade: [0, 0.05, 1], hip: [0, -0.1, 0.12], fL: [0.07, 0, 0.3], fR: [-0.07, 0, -0.26], two: 1 }, 'cut'], [0.52, { hR: [0, -0.04, 0.34], hL: [0.03, -0.07, 0.3], blade: [0, 0, 1], hip: [0, -0.12, 0.1], fL: [0.07, 0, 0.3], fR: [-0.07, 0, -0.26], headR: [0.4, 0, 0], two: 1 }], [0.62, LOOSE], [TURN, LOOSE], [1, still(f)]], still(f)), lie: (u) => ease(0.52, 0.64, u) * (u < TURN ? 1 : 0), crowd: 0,
+  { name: ['相討ち', 'あいうち'], sign: '月は真上にある。それでも相手が道をふさいだ。', why: '目の前の相手と同時に刃を届かせる。', end: '互いの刃が同時に届く。どちらも静かに膝をつく。', after: 'ゆうべ受けた傷はもう消えている', bout: true,
+    pose: (f) => track([[0, {}], [0.2, { hR: [0.02, 0.24, -0.16], hL: [0.05, 0.2, -0.12], blade: [0, 0.75, -0.65], hip: [0, -0.06, -0.05], two: 1 }], [0.3, { hR: [0, -0.02, 0.36], hL: [0.03, -0.05, 0.32], blade: [0, 0.05, 1], hip: [0, -0.1, 0.12], fL: [0.07, 0, 0.3], fR: [-0.07, 0, -0.26], two: 1 }, 'cut'], [0.52, { hR: [0, -0.04, 0.34], hL: [0.03, -0.07, 0.3], blade: [0, 0, 1], hip: [0, -0.12, 0.1], fL: [0.07, 0, 0.3], fR: [-0.07, 0, -0.26], headR: [0.4, 0, 0], two: 1 }], [0.62, SLUMP], [TURN, SLUMP], [1, still(f)]], still(f)), crowd: 0,
     shots: [[0, s(0.86, 0.14, 0, 0.34, 0.03), true], [0.29, s(0.6, 0.1, -0.03, 0.26, -0.12), true], [0.5, s(1.2, 0.4, 0.2, 0.28, 0, -0.3), true]],
     draw: (K, W) => { K.wait(LONG * 0.29, () => { K.ink(1); K.stop(0.26); K.shake(1.4); K.split(-0.35, 0.035, 0.6); for (const [x, t] of [[0, -0.3], [W, 2.8]]) K.fx(FX.cut, { x: x - K.H * 2, y: K.H * (1.2 + t * 0.4), z: 0.2, to: [x + K.H * 2, K.H * (1.2 - t * 0.4), 0.2], r: K.H * 0.8, life: 0.9, dark: 0.7 }); }); K.wait(LONG * 0.36, () => { K.grey(1, LONG * 0.16); }); } },
-  { name: ['客死', 'かくし'], sign: '着いたばかりの町でまぶたが重くなる。', why: '今夜着いた、名も知らない町で眠る。', end: '知らない町で眠る。緋い布がひとりでに体を包む。', after: 'ゆうべ眠った所だけ、石畳がまだ温かい', rest: { fall: 3 },
-    pose: (f) => track([[0, {}], [0.2, KNEEL], [0.42, LOOSE], [TURN, LOOSE], [1, still(f)]], still(f)), lie: (u) => ease(0.24, 0.42, u) * (u < TURN ? 1 : 0), quilt: (u) => ease(0.5, 0.6, u) * (u < TURN ? 1 : 0), crowd: 2,
+  { name: ['客死', 'かくし'], sign: '着いたばかりの町でまぶたが重くなる。', why: '今夜着いた、名も知らない町で眠る。', end: '知らない町で膝をついたまま眠る。', after: 'ゆうべ眠った所だけ、石畳がまだ温かい', rest: { fall: 3 },
+    pose: (f) => track([[0, {}], [0.2, KNEEL], [0.42, SLUMP], [TURN, SLUMP], [1, still(f)]], still(f)), crowd: 2,
     shots: [[0, s(1.15, 0.3, 0.12, 0.2), true], [0.34, s(0.66, 0.5, 0.32, 0, 0.04, -0.25), true], [0.52, s(0.58, 0.44, 0.28, 0, 0, -0.28), false]],
     draw: (K) => { K.wait(2.2, () => K.spray(3, 90, { y: 0.3, area: K.H * 0.8, up: 1.2, life: 3, col: [1.7, 0.7, 0.4] })); K.wait(2.6, () => K.light(K.H * 0.4, 0.2, K.H * 3, 0.9, 2.4, [1.7, 1.15, 0.6])); } },
   { name: ['神隠し', 'かみかくし'], sign: '留守のあいだ、体がどこにいたのか、誰も知らない。', why: '長く目を離していた体が道の途中で消える。', end: '道の途中で足跡だけが途切れている。', after: '誰もいない所に足跡だけがついてくる', moving: true, found: true, rest: { steps: true },
@@ -75,14 +77,3 @@ export const steps = (K: Kit, delay: number, x: number, z: number, i: number, li
 /** 神隠しから戻るたびに、懐に増えているもの */
 export const FOUND = ['濡れていない傘', '知らない宿の、部屋の鍵', '自分の字で書かれた、読めない手紙', '半分だけ食べた飴', '左だけの、小さな蹄', '明日の日付の切符', '黒い毛の絡んだ紐', '底に砂の残った茶碗', '自分の歩幅で結び目のついた縄', '「また来い」と彫られた、骨の札'];
 
-/** 掛け布。ひとりでに体を包む緋い布。主人公の絵（立った姿）の上に描く */
-export const quilt = (g: CanvasRenderingContext2D, size: number, k: number, time: number) => {
-  const u = size / 1280, C = ['#4a1418', '#54181b', '#431216', '#5c1c1e', '#4e161a', '#3c1014'], N = 9, M = 5; g.save(); g.globalAlpha = Math.min(1, k * 1.6);
-  // a は体の厚みの向き（倒れると上）、b は頭から足へ。真ん中ほど体で持ち上がり、端は石畳へ垂れる
-  const at = (a: number, b: number): [number, number] => { const v = b / N, dome = Math.sin(clamp01(v * 0.94 + 0.03) * Math.PI) ** 0.45, y = a / M; return [(596 + y * (26 + 92 * dome) + Math.sin(b * 1.9 + a) * 2.4 + (1 - k) * 40) * u, (690 + b * 31 + Math.sin(a * 1.7 + time * 0.7) * 2) * u]; };
-  for (let a = 0; a < M; a++) for (let b = 0; b < N; b++) { const p = [at(a, b), at(a + 1, b), at(a + 1, b + 1), at(a, b + 1)]; g.beginPath(); p.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.fillStyle = C[(a * 5 + b * 7 + a * b) % 6]; g.fill(); g.strokeStyle = C[(a * 5 + b * 7 + a * b) % 6]; g.lineWidth = u; g.stroke(); }
-  g.strokeStyle = 'rgba(206,180,134,.34)'; g.lineWidth = 1.2 * u; g.setLineDash([4 * u, 4 * u]); g.beginPath(); for (let a = 1; a < M; a++) for (let b = 0; b <= N; b++) b ? g.lineTo(...at(a, b)) : g.moveTo(...at(a, b)); for (let b = 1; b < N; b++) for (let a = 0; a <= M; a++) a ? g.lineTo(...at(a, b)) : g.moveTo(...at(a, b)); g.stroke(); g.setLineDash([]);
-  // 縁の明かりと、ひだの影
-  g.lineCap = 'round'; for (let i = 0; i < 6; i++) { const b = 1 + i * 1.4, q = g.createLinearGradient(...at(0, b), ...at(M, b)); q.addColorStop(0, 'rgba(2,3,8,.75)'); q.addColorStop(1, 'rgba(2,3,8,0)'); g.strokeStyle = q; g.lineWidth = (9 + (i % 3) * 5) * u; g.beginPath(); g.moveTo(...at(0, b)); g.quadraticCurveTo(...at(M * 0.5, b + 0.5), ...at(M, b + 0.1)); g.stroke(); }
-  g.strokeStyle = 'rgba(255,214,150,.5)'; g.lineWidth = 2.2 * u; g.beginPath(); for (let b = 0; b <= N; b++) b ? g.lineTo(...at(M, b)) : g.moveTo(...at(M, b)); g.stroke(); g.restore();
-};

@@ -21,10 +21,10 @@ import { ART, BOSSES, FATES, FORMS, GAINS, DEATHS, DEFEATS, LAMP_OUT, ODD, PLACE
 import { roll } from './credits';
 import { createDeck } from './deck';
 import { createFeel, ruby, sever } from './feel';
-import { big } from './format';
+import { big, count } from './format';
 import { createScene, HUE, type Beat, type Scene } from './scene';
 import { createPurse } from './purse';
-import { add, createSim, fresh, goalOf, mark, type Event, type Save } from './sim';
+import { add, createSim, FATE_TIMES, fresh, goalOf, HORDE, mark, type Event, type Save } from './sim';
 import { createOverture, type Overture } from './overture';
 import { createSound } from './sound';
 import { STAY } from './figures';
@@ -142,7 +142,7 @@ export async function start() {
   // 全画面では、Esc がブラウザに取られて全画面が解けることがある。そのときも止める
   document.addEventListener('fullscreenchange', () => { menu.screen(); if (!document.fullscreenElement && playing) pause(true); });
   addEventListener('keydown', (e) => { if (!playing || paused || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return; const key = e.key.toLowerCase(); if (e.key === 'Escape') return; else if (key === 'a') { if (!autoButton.hidden) turnAuto(); } else if (key === 'm') { tree.hide(); bowl.hide(); if (mirror.open) mirror.hide(); else if (!mirrorButton.hidden) mirror.show(); } else if (key === 't') { bowl.hide(); mirror.hide(); tree.open ? tree.hide() : tree.show(); } else if (key === 'u') { tree.hide(); mirror.hide(); bowl.open ? bowl.hide() : bowl.show(); } });
-  const el = { ember: $('[data-ember]'), rate: $('[data-rate]'), kills: $('[data-kills]'), fates: $('[data-fates]'), place: $('[data-place]'), hours: $('[data-hours]'), form: $('[data-form]'), titles: $('[data-titles]'), boss: $('[data-boss]'), bossName: $('[data-boss-name]'), bossHp: $('[data-boss-hp]'), end: $('[data-end]') };
+  const el = { ember: $('[data-ember]'), rate: $('[data-rate]'), kills: $('[data-kills]'), horde: $('[data-horde]'), fates: $('[data-fates]'), place: $('[data-place]'), hours: $('[data-hours]'), form: $('[data-form]'), titles: $('[data-titles]'), boss: $('[data-boss]'), bossName: $('[data-boss-name]'), bossHp: $('[data-boss-hp]'), end: $('[data-end]') };
   let bossOf = -1, bossIn = 0, shownForm = -1, deckIn = 0, saveIn = 8, playing = false, boughtAt = 0;
   const formUp = (f: number) => { shownForm = f; el.form.innerHTML = ruby(FORMS[f].name); root.dataset.form = String(f); root.style.setProperty('--hue', HUE[f]); if (sound) sound.form = Math.min(2, f); };
   wire = (scene) => {
@@ -202,9 +202,10 @@ export async function start() {
     if (e.type === 'hone' && e.mark < 5 && !news.length && newsIn <= 0 && sim.once(`a${e.mark}`)) tell(partOf(e.kind, e.part).name, ART[e.mark - 1][1], 'big--skill', 3.4);
     if (e.type === 'ult' && !scene) feel.call(ULTS[e.k].name, true, HUE[e.k], true);
     if (e.type === 'spoils') { feel.spoils(e.n, big(e.amount), e.big); if (e.big) sound?.cry('step', '40'); }
+    if (e.type === 'broken' && !scene?.over) { if (sim.once('broken')) tell(['押し切られた', ''], '体力が尽きて、勢いが最初に戻る', 'big--boss', 3.2, true); else note(['押し切られた', ''], '勢いが最初に戻る'); }
     if (e.type === 'tide' && !scene?.over) { const w = sim.save.night ? 1 : 0, l = SWELL[w]; if (sim.once(`t${w}.${e.level}`)) { box.className = 'big'; tell(l[e.level - 1][0], l[e.level - 1][1], 'big--tide', 3.8, true, TIDE_WARD[w][e.level - 1]); } }
     if (e.type === 'buy' && e.mark && e.felt && e.mark < 5 && (!e.self || (!news.length && newsIn <= 0))) { const next = milestones(e.key).slice(0, e.mark).find(([id]) => sim.once(id)); if (next) tell(sim.name(e.key), next[1], 'big--skill', 3.4); /* まだ見せていない、いちばん手前の節目 */ }
-    if (e.type === 'fate') { tree.bought(`fate:${e.i}`, true); sound?.cry('fate'); note([FATES[e.i].name, ''], FATES[e.i].what); }
+    if (e.type === 'fate') { tree.bought(`fate:${e.i}`, true); sound?.cry('fate'); note([FATES[e.i].name, ''], `得る魂がずっと${FATE_TIMES}倍になる`); }
     if (e.type === 'settle' && sim.once('settle')) say('開いたままの札は、しばらくするとひとりでに宿る。');
     if (e.type === 'way' && sim.once(`y${e.i}`)) say(WAYS[e.i].sign);
     if (e.type === 'full' && sim.once(`f${e.layer}`)) { say(`${REBIRTHS[e.layer].why}。`); }
@@ -240,7 +241,7 @@ export async function start() {
   };
   const drawn = new Map<HTMLElement, string>(), put = (n: HTMLElement, html: string) => { if (drawn.get(n) !== html) { drawn.set(n, html); n.innerHTML = html; } }; // 変わったときだけ書く
   const hud = () => {
-    const s = sim.save; put(el.ember, big(s.e)); put(el.rate, `1秒におよそ ${big(sim.rate)}`); put(el.kills, `${s.kills < 3 ? Math.floor(10 ** s.kills + 1e-6) : big(s.kills)}<small>体</small>`); put(el.fates, s.fates.length ? `宿した札 ${s.fates.length}枚${sim.shades() ? `　影の転生 ${sim.shades()}回` : ''}` : '');
+    const s = sim.save; put(el.ember, big(s.e)); put(el.rate, `1秒におよそ ${big(sim.rate)}`); put(el.horde, s.night && !sim.doomed ? `${count(Math.min(HORDE, sim.horde()))}<small>体</small>` : ''); el.horde.parentElement!.hidden = !s.night; put(el.kills, `${s.kills < 3 ? Math.floor(10 ** s.kills + 1e-6) : big(s.kills)}<small>体</small>`); put(el.fates, s.fates.length ? `宿した札 ${s.fates.length}枚${sim.shades() ? `　影の転生 ${sim.shades()}回` : ''}` : '');
     put(el.hours, `${s.night + 1}度目の夜`); put(el.place, ruby(PLACES[sim.place()].name)); put(el.titles, sim.titles().at(-1) ?? ''); if (shownForm < 0) formUp(sim.form);
     const b = sim.boss; el.boss.classList.toggle('is-on', !!b); if (b) { if (b.i !== bossOf) el.bossName.innerHTML = ruby(BOSSES[(bossOf = b.i)].name); if ((bossIn -= 0.08) <= 0) { bossIn = 0.42; el.bossHp.style.setProperty('--p', String(Math.max(0, b.hp))); if (!calm) el.boss.animate([{ translate: '0 3px' }, { translate: '0 -2px' }, { translate: '0' }], 130); } } else { bossOf = -1; el.bossHp.style.setProperty('--p', '1'); }
   };

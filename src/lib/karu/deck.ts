@@ -2,17 +2,19 @@
 import { WAYS } from './ways';
 import { ART, BODY, FATES, FORMS, HONED, REBIRTHS, ULTS, partOf, type Word } from './data';
 import { holdable, ruby, sparks } from './feel';
-import { big } from './format';
+import { big, count } from './format';
 import { BOONS } from './rites';
-import { bodyStep, CALL, called, LEAP, leaps, mark, MARKS, nextMark, type Sim } from './sim';
+import { FATE_TIMES, bodyStep, CALL, LEAP, leaps, mark, MARKS, nextMark, type Sim } from './sim';
 
 interface Card { key: string; group: 'body' | 'skill' | 'all' | 'fate' | 'gate'; name: Word; tag: string; next: string; cost: string; ok: boolean; bar: number; what: string; fresh?: boolean; seal?: string; /** 節目を越えた数（0〜4）。札の形が変わる */ m?: number }
 interface Node { el: HTMLButtonElement; b: HTMLElement; i: HTMLElement; cost: HTMLElement; hot: HTMLElement; sig: string; bar: number }
 /** 次の節目で、何が変わるか */
 const ahead = (l: number, t: typeof ART) => { const m = mark(l); return t[m] ? `あと${nextMark(l) - l}段で、${t[m][0]}` : `あと${nextMark(l) - l}段で、力が跳ね上がる`; };
+/** 敵の数が、もう増えないか */
+const sated = (sim: Sim, l: number) => sim.save.night > 0 && sim.horde(l + LEAP) <= sim.horde(l);
 /** 力と手数は、次に覚える技まで。魂呼びは、魂がまとめて増える所まで */
 const step = (sim: Sim, i: number, l: number) => {
-  const p = bodyStep(i, l), n = i === CALL ? LEAP - (l % LEAP) : 0; if (i === CALL) return n === 1 ? `次の一段で、敵が${called(l + 1, sim.form) - called(l, sim.form)}体増え、魂が${p}%増える` : `あと${n}段で、敵も魂もまとめて増える`;
+  const p = bodyStep(i, l), n = i === CALL ? LEAP - (l % LEAP) : 0; if (i === CALL && sated(sim, l)) return n === 1 ? `次の一段で、魂が${p}%増える` : `あと${n}段で、魂がまとめて増える`; if (i === CALL) return n === 1 ? `次の一段で、敵がおよそ${count(sim.horde(l + 1) - sim.horde(l))}体増え、魂が${p}%増える` : `あと${n}段で、敵も魂もまとめて増える`;
   let near = Infinity, what = ''; for (let k = 0; k <= sim.form; k++) for (let j = 0; j < 6; j++) { const [by, at] = sim.need(k, j), known = j < 5 ? sim.save.best[k][j] > 0 : sim.save.ults.includes(k); if (by === i && !known && at > l && at < near) { near = at; what = j < 5 ? '新しい技を覚える' : '必殺技に目覚める'; } }
   return near - l <= nextMark(l) - l ? `あと${near - l}段で、${what}` : ahead(l, HONED[i]);
 };
@@ -28,7 +30,7 @@ function cards(sim: Sim): Card[] {
     l.push({ key, group: 'skill', name: p.name, tag: v ? String(v) : '新', next: !best ? 'この姿だけの力を得る' : more ? `あと${Math.max(1, MARKS[more - 6] - v)}段で、${partOf(f, more).name[0]}` : ahead(best, []), cost: big(c), ok: c <= s.e, bar: bar(c), what: p.what, fresh: !best, m: Math.min(4, mark(best)) });
   }
   const w = sim.waiting();
-  if (w.length) { const i = w[0], d = FATES[i]; l.push({ key: `fate:${i}`, group: 'fate', name: [d.name, ''], tag: w.length > 1 ? `あと${w.length}枚` : '', next: '一度宿せば、転生しても消えない', cost: '宿す', ok: true, bar: 1, what: d.what, seal: d.seal }); }
+  if (w.length) { const i = w[0], d = FATES[i]; l.push({ key: `fate:${i}`, group: 'fate', name: [d.name, ''], tag: w.length > 1 ? `あと${w.length}枚` : '', next: `得る魂がずっと${FATE_TIMES}倍になる<span></span>転生しても消えない`, cost: '宿す', ok: true, bar: 1, what: d.what, seal: d.seal }); }
   const r = REBIRTHS[sim.layer], ok = sim.full(), way = WAYS[sim.way()], moons = sim.moons();
   if (s.night) /* 最初の夜は、自分では終えられない */ l.push({ key: 'rebirth', group: 'gate', name: way?.name ?? r.name, tag: moons > 1 ? `月${moons}つ` : ok ? '' : '月', next: ok ? `${s.night > 1 ? '' : '強化は最初に戻り、'}魂が ${big(sim.boost())} 倍になる<span></span>${BOONS[sim.layer]}<span></span>${moons > 1 ? `${moons}つの夜をまとめて越える` : sim.more() ? '残って強化すると、月がもう一つ満ちる' : ''}` : '月が真上に来ると、転生できる', cost: ok ? '転生する' : `${Math.floor(sim.climb() * 100)}%`, ok, bar: sim.waxing(), what: way ? way.why : ok ? '' : r.plain });
   return l;

@@ -8,3 +8,5 @@ export function big(l: number): string {
   const u = Math.floor((l + 1e-9) / 4), m = 10 ** (l - u * 4);
   return (m >= 1000 ? Math.floor(m).toLocaleString('ja-JP') : m >= 100 ? m.toFixed(0) : m >= 10 ? m.toFixed(1) : m.toFixed(2)) + UNITS[u];
 }
+/** そのままの数で持っている数（敵の数など）を、3桁ずつ区切って書く */
+export const count = (n: number) => Math.round(n).toLocaleString('ja-JP');

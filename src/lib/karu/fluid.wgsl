@@ -141,7 +141,7 @@ struct Fade { @builtin(position) p: vec4f, @location(0) q: vec2f, @location(1) c
 @vertex fn fadeV(@builtin(vertex_index) v: u32, @builtin(instance_index) n: u32) -> Fade {
   var o: Fade; let f = foes[order[arrayLength(&order) / 2u + n]];
   let c = seat(f.p.xyz + vec3f(0.0, 0.8, 0.0)); let e = seat(f.p.xyz + vec3f(0.0, 0.8, 0.0) + f.v.xyz * 0.05); let q = CORNER[v] * 2.0 - 1.0; let r = max(sizeOf(f.p.w) * 0.75 * u.view.y * 0.5 / c.z, 0.006); let at = c.xy + q * r / wide();
-  o.p = vec4f(at.x * 2.0 - 1.0, 1.0 - at.y * 2.0, 0.0, 1.0); o.q = q; o.v = (e.xy - c.xy) * wide() * 20.0; let k = 1.0 / (1.0 + u.crowd.x * 0.0009); o.c = vec4f(u.gem.rgb * 0.5 * k, 0.3 * k + 0.03); return o;
+  o.p = vec4f(at.x * 2.0 - 1.0, 1.0 - at.y * 2.0, 0.0, 1.0); o.q = q; o.v = (e.xy - c.xy) * wide() * 20.0; let k = 1.0 / (1.0 + min(u.crowd.x, 1e4) * 0.0009); o.c = vec4f(u.gem.rgb * 0.5 * k, 0.3 * k + 0.03); return o;
 }
 @fragment fn fadePushF(i: Fade) -> @location(0) vec4f { let g = exp(-dot(i.q, i.q) * 3.0); return vec4f(i.v * 0.5 * g, 0.0, 0.0) * step1() * 9.0; }
 @fragment fn fadeStainF(i: Fade) -> @location(0) vec4f { let g = exp(-dot(i.q, i.q) * 3.0); return i.c * g * step1() * 2.6 * vec4f(vec3f(u.flow2.w), 1.0); }

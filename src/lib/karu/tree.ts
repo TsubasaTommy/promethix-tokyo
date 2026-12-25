@@ -6,7 +6,7 @@
 import { ART, BODY, FATES, FATE_AT, FORMS, LAMP_OUT, partOf, type Word } from './data';
 import { holdable } from './feel';
 import { big } from './format';
-import { CALL, formAt, MARKS as STEPS, nextMark, type Sim } from './sim';
+import { CALL, FATE_TIMES, formAt, MARKS as STEPS, nextMark, type Sim } from './sim';
 
 const W = 1600, H = 860, BASE = [800, 690] as const, ROOTS = [0, 1, CALL], SLOT = [0, 5, 1, 6, 2, 3, 7, 4];
 type P = [number, number];
@@ -63,7 +63,7 @@ export function createTree(root: HTMLElement, sim: Sim, hue: (form: number) => s
     if (!n) h = `<b>${ruby(FORMS[k].name)}の樹</b><p>根は体、枝は技、実は転生の札。技は根を育てるとひとりでに覚える。</p>`;
     else if (state(n) === 'off') h = '<b>まだ見えない</b><p>夜を進めると、ここに灯がともる。</p>';
     else if (n.kind === 'body') h = `<b>${ruby(BODY[n.a].name)}</b><i>${level(n)}段</i><p>${BODY[n.a].what}</p><p class="is-cost">${have(n.id)}</p>`;
-    else if (n.kind === 'fate') h = `<b>${FATES[n.a].name}</b><p>${FATES[n.a].what}</p><p class="is-cost">${s.fates.includes(n.a) ? '宿している。転生しても消えない' : '押すと宿る'}</p>`;
+    else if (n.kind === 'fate') h = `<b>${FATES[n.a].name}</b><p>得る魂がずっと${FATE_TIMES}倍になる</p><p>${FATES[n.a].what}</p><p class="is-cost">${s.fates.includes(n.a) ? '宿している。転生しても消えない' : '押すと宿る'}</p>`;
     else {
       const j = n.kind === 'skill' ? n.b : n.a, p = partOf(k, j), l = s.skill[k][j], best = s.best[k][j], key = `s:${k}:${j}`;
       if (n.kind === 'skill') h = `<b>${ruby(p.name)}</b><i>${l}段</i><p>${p.what}</p><p>${l ? `次の節まで あと ${nextMark(l) - l}` : best ? `いちばん高かったのは ${best}段。形は体が覚えている` : ''}</p><p class="is-cost">${giftOf(n) ? have(key) : best ? '' : needOf(j)}</p>`;

@@ -47,6 +47,7 @@ import '../styles/yoru-fonts.css';
         <div class="coin">
           <p class="coin__ember"><span data-ember>0</span><ruby>魂<rt>たましい</rt></ruby></p>
           <p class="coin__rate" data-rate></p>
+          <p class="coin__kills" hidden>押し寄せる敵 <span data-horde></span></p>
           <p class="coin__kills">倒した数 <span data-kills>0</span></p>
           <p class="coin__fates" data-fates></p>
           <div class="seals" data-seals hidden></div>
@@ -69,6 +70,7 @@ import '../styles/yoru-fonts.css';
           <span class="boss__hp" data-boss-hp></span>
         </div>
         <div class="chief" data-chief aria-hidden="true"></div>
+        <div class="vigor" data-vigor aria-hidden="true"></div>
         <div class="whisper" data-whisper aria-hidden="true"></div>
         <p class="mind" data-mind role="status"></p>
         <div class="shell" data-shell role="status"></div>
@@ -178,7 +180,7 @@ import '../styles/yoru-fonts.css';
   .hud { position: fixed; inset: 0; opacity: 0; visibility: hidden; transition: opacity 1.6s ease 0.5s; pointer-events: none; }
   [data-state='play'] .hud { opacity: 1; visibility: visible; }
   /* 必殺技の間は、数字と札を引っこめて、画面を景色に渡す */
-  .hud > :is(.coin, .way, .form, .titles, .act, .deck, .band) { transition: opacity .35s; } [data-strike] .hud > :is(.coin, .way, .form, .titles, .act, .band, .chief) { opacity: 0; } [data-strike] .hud > .deck { opacity: .14; }
+  .hud > :is(.coin, .way, .form, .titles, .act, .deck, .band) { transition: opacity .35s; } [data-strike] .hud > :is(.coin, .way, .form, .titles, .act, .band, .chief, .vigor) { opacity: 0; } [data-strike] .hud > .deck { opacity: .14; }
   [data-awaken] .hud > :not(.cutin) { opacity: 0 !important; visibility: hidden; }
   .hud button { pointer-events: auto; }
   .coin { position: absolute; left: 3vw; top: 3.4vh; text-shadow: 0 0 18px #000, 0 0 4px #000; font-variant-numeric: tabular-nums; }
@@ -209,6 +211,7 @@ import '../styles/yoru-fonts.css';
   .boss { position: absolute; left: 50%; top: 4vh; width: min(620px, 42vw); transform: translate(-50%, -14px); text-align: center; opacity: 0; transition: opacity 0.6s, transform 0.6s; text-shadow: 0 0 14px #000; }
   .boss.is-on { opacity: 1; transform: translate(-50%, 0); }
   .boss p { font-size: 29px; font-weight: 900; margin-bottom: 9px; }
+  .vigor { position: absolute; left: 0; top: 0; width: 150px; height: 8px; border: 1px solid rgba(255, 233, 201, .55); background: linear-gradient(90deg, #ffe9c9 calc(var(--p, 1) * 100%), rgba(0, 0, 0, .7) 0); opacity: 0; transition: opacity .4s; pointer-events: none; will-change: transform; } .vigor.is-on { opacity: 1; } .vigor.is-low { background: linear-gradient(90deg, #ff4632 calc(var(--p, 1) * 100%), rgba(0, 0, 0, .7) 0); }
   .chief { position: absolute; left: 0; top: 0; text-align: center; white-space: nowrap; opacity: 0; transition: opacity 0.4s; pointer-events: none; will-change: transform; text-shadow: 0 0 10px #000, 0 0 3px #000; } .chief.is-on { opacity: 1; }
   .chief b { display: block; font-size: 21px; font-weight: 700; letter-spacing: 0.08em; line-height: 1.5; color: #ffe9c9; } .chief i { display: block; height: 4px; margin: 0 auto; min-width: 110px; background: linear-gradient(90deg, #ffb35c calc(var(--p, 1) * 100%), rgba(0, 0, 0, 0.65) 0); }
   .mirror__ties li { color: #eceef4 !important; } .mirror__ties b { display: block; font: 700 17px/1.6 var(--mincho); color: #e2c48c; }
@@ -389,7 +392,7 @@ import '../styles/yoru-fonts.css';
   .bowl__ups button { position: absolute; width: 21vw; max-width: 330px; text-align: left; padding: 10px 0 12px; border-bottom: 1px solid rgba(var(--hue), .3); color: #9ea3b0; }
   .bowl__ups button:nth-child(odd) { right: calc(50% + min(43vh, 27vw)); text-align: right; } .bowl__ups button:nth-child(even) { left: calc(50% + min(43vh, 27vw)); }
   .bowl__ups button:nth-child(-n+2) { top: 27vh; } .bowl__ups button:nth-child(n+3) { top: 58vh; }
-  .bowl__ups b { font-size: 27px; line-height: 1.6; } .bowl__ups i { font-style: normal; margin: 0 .7em; color: var(--gold); } .bowl__ups span { display: block; font: 400 15px/1.7 'Zen Kaku Gothic New', 'Hiragino Sans', sans-serif; } .bowl__ups em { display: block; margin-top: 5px; font-style: normal; font-size: 18px; color: #7d8393; }
+  .bowl__ups b { font-size: 27px; line-height: 1.6; } .bowl__ups i { font-style: normal; margin: 0 .7em; color: var(--gold); } .bowl__ups span { display: block; font: 400 15px/1.7 'Zen Kaku Gothic New', 'Hiragino Sans', sans-serif; } .bowl__ups strong { display: block; font: 700 17px/1.7 'Zen Kaku Gothic New', 'Hiragino Sans', sans-serif; color: rgb(var(--hue)); } .bowl__ups em { display: block; margin-top: 5px; font-style: normal; font-size: 18px; color: #7d8393; }
   .bowl__ups .is-can { color: #fff; border-color: rgb(var(--hue)); } .bowl__ups .is-can em { color: var(--gold); } .bowl__ups .is-can:hover { background: linear-gradient(90deg, transparent, rgba(var(--hue), .16), transparent); } .bowl__ups .is-full em { color: rgb(var(--hue)); }
   .bowl__points { position: absolute; left: 50%; bottom: 3vh; transform: translateX(-50%); font-size: 21px; } .bowl__points b { font-size: 34px; color: var(--gold); margin-left: .3em; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
