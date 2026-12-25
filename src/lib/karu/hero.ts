@@ -35,6 +35,8 @@ const ARMS = [[0.7, 0.1, 1], [0.86, 0.1, 1], [0.92, 0.1, 1.05], [0.98, 0.1, 1.1]
 const YAW = 0.42;
 /** 絵の中の1ピクセルが、体のどれだけにあたるか */
 const UNIT = 1 / 555;
+/** 倒れた絵の、幅（背丈に対して）・体の中心・地面の高さ（絵に対する割合） */
+const FALL = { wide: 1.34, mid: 0.5, foot: 0.9 };
 
 /** ahead: 次の姿の絵も、先に読んでおくか */
 export async function createHero(first: number, ahead = true) {
@@ -63,8 +65,12 @@ export async function createHero(first: number, ahead = true) {
   const grain = createGrain(Q), kin = createKin(Q), habits = createHabits(Q); let hand0: P = [0, 0];
   const trail: { h: P; t: P; age: number; v: number }[] = []; // 剣の軌跡。手元と切っ先の、少し前までの場所
   let fresh = true, used = first, lean = 0, leanV = 0, old: P = [0, 0];
+  let laid: ImageBitmap | null = null, laying = false;
   return {
     canvas, glint: grain.glint,
+    /** 力尽きて倒れた絵（hero/fall.webp。最初の夜の終わりだけ）を読んでおく */ rest() { if (!laid && !laying) { laying = true; load('hero/fall').then((b) => { laid = b; }).catch(() => { laying = false; }); } },
+    /** draw で描いた体を、倒れた絵に替える */
+    lay() { if (!laid) return; const w = K * FALL.wide, h = (w * laid.height) / laid.width; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, HERO, HERO); g.drawImage(laid, HERO / 2 - w * FALL.mid, HERO - (BASE / SPAN) * HERO - h * FALL.foot, w, h); },
     draw(p: Pose, dt: number, time: number, wind: number, form: number, titles: number, lampRgb: string, roll = 0, slash = 0, body: { ripe: number; big: number; spread: number; grain: Grain; speed: number; quirk?: Quirk; /** 姿見のとき。影も絵の中に描く */ mirror?: boolean }): { lamp: P; /** 部位の場所。grain.ts の並び */ spots: P[] } {
       if (art.has(form)) { if (form !== used) { used = form; for (const k of art.keys()) if (k !== form && k !== form + 1) { art.delete(k); asked.delete(k); } } } else void want(form).catch(() => {});
       if (ahead) { void want(form + 1).catch(() => {}); grown.want(form + 1); }

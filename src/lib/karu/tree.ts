@@ -1,14 +1,14 @@
 /**
  * 育ちの樹。姿（強化の種類）ごとに1本あり、転生で新しい姿になるたびに、新しい樹が増える。
- * 根＝体の強化、枝＝技と異能（その先に 10・25・50・100 段の節）、実＝転生の札。枝分かれはしても、全部取れる。
- * 買うのは sim.ts の仕事で、ここは見せて押させるだけ。値段や順番は決めない。
+ * 根＝体の強化、枝＝技と異能（その先に 5・10・16・24 段の節）、実＝転生の札。枝分かれはしても、全部取れる。
+ * 技は、力と手数を育てるとひとりでに覚える。押せるのは、根（力・手数・魂呼び）と、その姿の異能だけ。買うのは sim.ts の仕事。
  */
-import { BODY, FATES, FATE_AT, FORMS, LAMP_OUT, partOf, type Word } from './data';
+import { ART, BODY, FATES, FATE_AT, FORMS, LAMP_OUT, partOf, type Word } from './data';
 import { holdable } from './feel';
 import { big } from './format';
-import { formAt, nextMark, PUSH, type Sim } from './sim';
+import { CALL, formAt, MARKS as STEPS, nextMark, type Sim } from './sim';
 
-const W = 1600, H = 860, BASE = [800, 690] as const, STEPS = [10, 25, 50, 100], SLOT = [0, 5, 1, 6, 2, 3, 7, 4];
+const W = 1600, H = 860, BASE = [800, 690] as const, ROOTS = [0, 1, CALL], SLOT = [0, 5, 1, 6, 2, 3, 7, 4];
 type P = [number, number];
 interface Node { id: string; kind: 'skill' | 'step' | 'fate' | 'body'; x: number; y: number; bough: number; t: number; a: number; b: number }
 const rnd = (n: number) => { const x = Math.sin(n * 91.7 + 3.1) * 43758.5; return x - Math.floor(x); };
@@ -18,7 +18,7 @@ const boughAt = (slot: number, t: number): P => {
   const mid: P = [BASE[0] + Math.sin(a) * 130, 500 - Math.cos(a) * 60], q = 1 - t, w = Math.sin(t * 9 + slot * 2.3) * 7 * t;
   return [q * q * from[0] + 2 * q * t * mid[0] + t * t * tip[0] + w, q * q * from[1] + 2 * q * t * mid[1] + t * t * tip[1] + w * 0.6];
 };
-const rootAt = (i: number, t: number): P => { const x = BASE[0] + (i - 2) * 232, q = 1 - t; return [q * q * BASE[0] + 2 * q * t * (BASE[0] + (i - 2) * 90) + t * t * x, q * q * 700 + 2 * q * t * 792 + t * t * 782]; };
+const rootAt = (i: number, t: number): P => { const x = BASE[0] + (i - 1) * 330, q = 1 - t; return [q * q * BASE[0] + 2 * q * t * (BASE[0] + (i - 1) * 130) + t * t * x, q * q * 700 + 2 * q * t * 792 + t * t * 782]; };
 const side = (slot: number, t: number, off: number): P => { const [x, y] = boughAt(slot, t), [x1, y1] = boughAt(slot, t + 0.01), l = Math.hypot(x1 - x, y1 - y) || 1; return [x - ((y1 - y) / l) * off, y + ((x1 - x) / l) * off]; };
 
 /** その樹になる札。転生した先の姿で分ける */
@@ -30,7 +30,7 @@ function nodesOf(k: number): Node[] {
     STEPS.forEach((n, i) => { const t = t0 + ((1 - t0) * (i + 1)) / 4, [px, py] = boughAt(slot, t); l.push({ id: `to:${k}:${j}:${n}`, kind: 'step', x: px, y: py, bough: slot, t, a: j, b: n }); });
   });
   fatesOf(k).forEach((f, n) => { const slot = (n * 3 + 1) % 8, row = Math.floor(n / 8), t0 = slot % 2 ? 0.55 : 0.44, t = t0 + (1 - t0) * [0.87, 0.62, 0.87, 0.62][row % 4], [x, y] = side(slot, t, (row < 2 ? 1 : -1) * (slot < 4 ? 1 : -1) * 38); l.push({ id: `fate:${f}`, kind: 'fate', x, y, bough: slot, t, a: f, b: 0 }); });
-  BODY.forEach((_, i) => { if (i === PUSH) return; const [x, y] = rootAt(i, 1); l.push({ id: `b:${i}`, kind: 'body', x, y, bough: -1 - i, t: 1, a: i, b: 0 }); });
+  ROOTS.forEach((i, n) => { const [x, y] = rootAt(n, 1); l.push({ id: `b:${i}`, kind: 'body', x, y, bough: -1 - n, t: 1, a: i, b: 0 }); });
   return l;
 }
 
@@ -43,27 +43,31 @@ export function createTree(root: HTMLElement, sim: Sim, hue: (form: number) => s
   let open = false, k = 0, nodes: Node[] = [], els = new Map<string, HTMLButtonElement>(), at: Node | null = null, sig = '', drawIn = 0, time = 0, seenForm = sim.form, before: HTMLElement | null = null;
   const bits: { x: number; y: number; vx: number; vy: number; t: number; life: number }[] = [];
 
+  /** 押して育てる節（その姿の異能の札）か。ほかの技と異能は、ひとりでに育つ */
+  const giftOf = (n: Node) => k > 0 && (n.kind === 'skill' ? n.b : n.a) === 5 && sim.shown(k, 5);
+  /** 覚える条件 */
+  const needOf = (j: number) => { if (j < 5) { const [by, at] = sim.need(k, j); return `${BODY[by].name[0]}を${at}段まで育てると覚える`; } return k ? `${partOf(k, 5).name[0]}を${STEPS[j - 6]}段まで育てると目覚める` : `${BODY[[0, 1, CALL][j - 5]].name[0]}を${[6, 7, 3][j - 5]}段まで育てると目覚める`; };
   /* 節の状態。on: 効いている / was: 前の夜に覚えた（転生すると眠る） / can: いま取れる / near: 名前が見えている / off: まだ見えない */
   const level = (n: Node) => (n.kind === 'body' ? s.body[n.a] : s.skill[k][n.kind === 'skill' ? n.b : n.a]);
   const state = (n: Node): 'on' | 'was' | 'can' | 'near' | 'off' => {
     if (n.kind === 'body') return sim.cost(n.id) <= s.e ? 'can' : s.body[n.a] ? 'on' : 'near';
     if (n.kind === 'fate') return s.fates.includes(n.a) ? 'on' : sim.offered(n.a) ? 'can' : 'off';
-    const j = n.kind === 'skill' ? n.b : n.a, best = s.best[k][j]; if (!sim.shown(k, j)) return 'off';
-    if (n.kind === 'skill') return s.skill[k][j] ? 'on' : sim.cost(n.id) <= s.e ? 'can' : best ? 'was' : 'near';
+    const j = n.kind === 'skill' ? n.b : n.a, best = s.best[k][j]; if (k > sim.form || (n.kind === 'step' && !best)) return 'off';
+    if (n.kind === 'skill') return s.skill[k][j] ? (giftOf(n) && sim.cost(n.id) <= s.e ? 'can' : 'on') : giftOf(n) && sim.cost(n.id) <= s.e ? 'can' : best ? 'was' : 'near';
     return s.skill[k][j] >= n.b ? 'on' : best >= n.b ? 'was' : best || s.skill[k][j] ? 'near' : 'off';
   };
   const lit = (n: Node) => { const v = state(n); return v === 'on' || v === 'was' || (v === 'can' && level(n) > 0 && n.kind !== 'fate'); };
 
   const describe = (n: Node | null) => {
-    const have = (key: string) => `${big(sim.cost(key))}<small>燠</small>`; let h = '';
-    if (!n) h = `<b>${ruby(FORMS[k].name)}の樹</b><p>根は体、枝は技、実は転生の札。枝分かれしていても、いつか全部取れる。</p>`;
+    const have = (key: string) => `${big(sim.cost(key))}<small>魂</small>`; let h = '';
+    if (!n) h = `<b>${ruby(FORMS[k].name)}の樹</b><p>根は体、枝は技、実は転生の札。技は根を育てるとひとりでに覚える。</p>`;
     else if (state(n) === 'off') h = '<b>まだ見えない</b><p>夜を進めると、ここに灯がともる。</p>';
     else if (n.kind === 'body') h = `<b>${ruby(BODY[n.a].name)}</b><i>${level(n)}段</i><p>${BODY[n.a].what}</p><p class="is-cost">${have(n.id)}</p>`;
     else if (n.kind === 'fate') h = `<b>${FATES[n.a].name}</b><p>${FATES[n.a].what}</p><p class="is-cost">${s.fates.includes(n.a) ? '宿している。転生しても消えない' : '押すと宿る'}</p>`;
     else {
       const j = n.kind === 'skill' ? n.b : n.a, p = partOf(k, j), l = s.skill[k][j], best = s.best[k][j], key = `s:${k}:${j}`;
-      if (n.kind === 'skill') h = `<b>${ruby(p.name)}</b><i>${l}段</i><p>${p.what}</p><p>${l ? `次の節まで あと ${nextMark(l) - l}` : best ? `いちばん高かったのは ${best}段。形は体が覚えている` : ''}</p><p class="is-cost">${have(key)}</p>`;
-      else h = `<b>${ruby(p.name)}・${n.b}段の節</b><p>${j < 5 ? '技の形が変わり、' : ''}この枝の稼ぎが2倍になる</p><p>${l >= n.b ? '灯っている' : `あと ${n.b - l}段`}</p>${l >= n.b ? '' : '<p class="is-cost">押すと、買えるだけ進める</p>'}`;
+      if (n.kind === 'skill') h = `<b>${ruby(p.name)}</b><i>${l}段</i><p>${p.what}</p><p>${l ? `次の節まで あと ${nextMark(l) - l}` : best ? `いちばん高かったのは ${best}段。形は体が覚えている` : ''}</p><p class="is-cost">${giftOf(n) ? have(key) : best ? '' : needOf(j)}</p>`;
+      else h = `<b>${ruby(p.name)}・${n.b}段の節</b><p>${j < 5 ? ART[STEPS.indexOf(n.b)][0] : '異能が濃くなる'}</p><p>${l >= n.b ? '灯っている' : `あと ${n.b - l}段`}</p>${l >= n.b ? '' : giftOf(n) ? '<p class="is-cost">押すと、一段進める</p>' : ''}`;
     }
     tell.innerHTML = h;
   };
@@ -77,7 +81,7 @@ export function createTree(root: HTMLElement, sim: Sim, hue: (form: number) => s
     const c = hue(k); B.clearRect(0, 0, W, H);
     const halo = B.createRadialGradient(BASE[0], 420, 20, BASE[0], 420, 425); halo.addColorStop(0, `rgba(${c},.13)`); halo.addColorStop(1, `rgba(${c},0)`); B.fillStyle = halo; B.fillRect(0, 0, W, H);
     const trunk = (t: number): P => [BASE[0] + Math.sin(t * 4) * 4, 712 - t * 130];
-    for (let q = 0; q < 5; q++) for (let r = 0; r < 3; r++) strand((t) => rootAt(q, t), 0, 1, r ? 10 : 20, r ? 1.5 : 3, r === 2 ? '#2c384f' : '#1b2333', q * 3 + r, 6);
+    for (let q = 0; q < ROOTS.length; q++) for (let r = 0; r < 3; r++) strand((t) => rootAt(q, t), 0, 1, r ? 10 : 20, r ? 1.5 : 3, r === 2 ? '#2c384f' : '#1b2333', q * 3 + r, 6);
     for (let q = 0; q < 9; q++) strand((t) => { const [x, y] = trunk(t), w = 34 * (1 - t) ** 1.6 + 12 + t * 10; return [x + ((q - 4) / 4) * w, y]; }, 0, 1, 9, 6, q % 3 ? '#1b2333' : '#33405a', q, 2.5);
     for (let slot = 0; slot < 8; slot++) for (let q = 0; q < 4; q++) strand((t) => boughAt(slot, t), 0, 1, q ? 10 : 15, q ? 1 : 2.4, q % 2 ? '#2b364b' : '#1b2332', slot * 7 + q, 8);
     for (const n of nodes) if (n.kind === 'fate') { const [x, y] = boughAt(n.bough, n.t - 0.05); B.strokeStyle = lit(n) ? `rgba(${c},.75)` : '#2b364b'; B.lineWidth = lit(n) ? 2 : 1.6; B.beginPath(); B.moveTo(x, y); B.quadraticCurveTo((x + n.x) / 2, (y + n.y) / 2 - 10, n.x, n.y); B.stroke(); }
@@ -89,7 +93,7 @@ export function createTree(root: HTMLElement, sim: Sim, hue: (form: number) => s
   const flows = (): [(t: number) => P, number][] => {
     const l: [(t: number) => P, number][] = [];
     for (let slot = 0; slot < 8; slot++) { const end = Math.max(0, ...nodes.filter((n) => n.bough === slot && n.kind !== 'fate' && lit(n)).map((n) => n.t)); if (end) l.push([(t) => boughAt(slot, t), end]); }
-    BODY.forEach((_, i) => i !== PUSH && s.body[i] && l.push([(t) => rootAt(i, t), 1])); return l;
+    ROOTS.forEach((i, n) => s.body[i] && l.push([(t) => rootAt(n, t), 1])); return l;
   };
   let paths: ReturnType<typeof flows> = [];
   const sparks = (dt: number) => {
@@ -106,7 +110,7 @@ export function createTree(root: HTMLElement, sim: Sim, hue: (form: number) => s
     for (const n of nodes) {
       const el = document.createElement('button'); el.type = 'button'; el.className = `node node--${n.kind}`; el.style.left = `${n.x}px`; el.style.top = `${n.y}px`;
       el.innerHTML = '<span class="node__orb"></span><span class="node__name"></span><span class="node__sub"></span>';
-      holdable(el, () => { const v = state(n); if (v === 'off' || (n.kind === 'fate' && v === 'on')) return; act(n.id); }, n.kind !== 'fate');
+      holdable(el, () => { const v = state(n); if (v === 'off' || (n.kind === 'fate' && v === 'on')) return; if (n.kind === 'skill' || n.kind === 'step') { if (giftOf(n)) act(`s:${k}:5`); } else act(n.id); }, n.kind !== 'fate');
       for (const q of ['pointerenter', 'focus']) el.addEventListener(q, () => { at = n; describe(n); });
       els.set(n.id, el); layer.append(el);
     }
@@ -116,13 +120,13 @@ export function createTree(root: HTMLElement, sim: Sim, hue: (form: number) => s
     let on = 0, now = `${k}|${sim.form}|`;
     for (const n of nodes) {
       const el = els.get(n.id)!, v = state(n), l = n.kind === 'fate' ? 0 : level(n); if (n.kind !== 'body' && lit(n)) on++; now += `${lit(n) ? 1 : 0}`;
-      const name = v === 'off' ? '' : n.kind === 'skill' ? partOf(k, n.b).name[0] : n.kind === 'body' ? BODY[n.a].name[0] : n.kind === 'step' ? '' : FATES[n.a].seal, sub = v === 'off' || n.kind === 'fate' ? '' : n.kind === 'step' ? String(n.b) : l ? `${l}段` : v === 'was' ? '眠っている' : big(sim.cost(n.id));
+      const name = v === 'off' ? '' : n.kind === 'skill' ? partOf(k, n.b).name[0] : n.kind === 'body' ? BODY[n.a].name[0] : n.kind === 'step' ? '' : FATES[n.a].seal, sub = v === 'off' || n.kind === 'fate' ? '' : n.kind === 'step' ? String(n.b) : l ? `${l}段` : v === 'was' ? '眠っている' : n.kind === 'body' || giftOf(n) ? big(sim.cost(n.id)) : '';
       const mine = `${v}|${name}|${sub}`; if (el.dataset.sig === mine) continue; el.dataset.sig = mine; el.dataset.on = v; el.children[1].textContent = name; el.children[2].innerHTML = sub;
       el.classList.toggle('is-can', v === 'can'); // 技と体は、値段が動くので、下で毎回見る
       el.setAttribute('aria-label', v === 'off' ? 'まだ見えない節' : n.kind === 'step' ? `${partOf(k, n.a).name[0]} ${n.b}段の節${v === 'on' ? '、灯っている' : ''}` : n.kind === 'fate' ? `${FATES[n.a].name}${v === 'on' ? '、宿している' : ''}` : `${name} ${l}段`);
     }
-    for (const n of nodes) if (n.kind === 'skill' || n.kind === 'body') els.get(n.id)!.classList.toggle('is-can', state(n) !== 'off' && sim.cost(n.id) <= s.e);
-    $('count').textContent = `灯った節 ${on} / ${nodes.length - BODY.length + 1}${sim.byShade(k) ? '　影が世話をしている' : ''}`;
+    for (const n of nodes) if (n.kind === 'body' || (n.kind === 'skill' && giftOf(n))) els.get(n.id)!.classList.toggle('is-can', state(n) !== 'off' && sim.cost(n.id) <= s.e);
+    $('count').textContent = `灯った節 ${on} / ${nodes.length - ROOTS.length}${sim.byShade(k) ? '　影が世話をしている' : ''}`;
     if (now !== sig) { sig = now; paint(); paths = flows(); }
     if (tabs.childElementCount !== sim.form + 1 || tabs.dataset.k !== String(k)) {
       tabs.dataset.k = String(k); tabs.replaceChildren(...Array.from({ length: sim.form + 1 }, (_, i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = FORMS[i].name[0]; b.style.setProperty('--hue', hue(i)); if (i === k) b.setAttribute('aria-current', 'true'); b.addEventListener('click', () => { build(i); (tabs.children[i] as HTMLElement).focus(); }); return b; }));

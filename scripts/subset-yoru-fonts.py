@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""『名を刈る夜』（/yoru と /karu）だけで使うフォントを作る。会社サイトのフォント（subset-fonts.py）とは別に持つ。
+"""『名を刈る夜』（/karu）だけで使うフォントを作る。会社サイトのフォント（subset-fonts.py）とは別に持つ。
 
     python3 scripts/subset-yoru-fonts.py --check    # 足りない文字がないかだけ調べる（通信しない）
     python3 scripts/subset-yoru-fonts.py --apply    # 作り直す（要ネットワーク。Google Fonts に送るのは文字だけ）
@@ -15,22 +15,19 @@ spec.loader.exec_module(base)
 
 OUT = base.ROOT / 'public' / 'yoru' / 'fonts'
 CSS = base.SRC / 'styles' / 'yoru-fonts.css'
-NAMES = ('data.ts', 'index.ts', 'sim.ts', 'format.ts', 'tree.ts', 'deck.ts', 'feel.ts', 'rites.ts', 'bowl.ts', 'movie.ts', 'grain.ts', 'omens.ts', 'mirror.ts', 'chiefs.ts', 'husks.ts', 'ways.ts', 'whisper.ts', 'mind.ts', 'lines.ts', 'menu.ts')
-# ファイルの後ろに付ける名前 → 文字を集める所。-karu には、/yoru の側に無い文字だけを入れる（一度に頼める文字数に上限があるため）
-SOURCES = {page: [base.SRC / 'pages' / f'{page}.astro', *(base.SRC / 'lib' / page / n for n in NAMES if (base.SRC / 'lib' / page / n).exists())] for page in ('yoru', 'karu')}
+NAMES = ('data.ts', 'index.ts', 'sim.ts', 'format.ts', 'tree.ts', 'deck.ts', 'feel.ts', 'rites.ts', 'bowl.ts', 'movie.ts', 'grain.ts', 'omens.ts', 'mirror.ts', 'chiefs.ts', 'husks.ts', 'ways.ts', 'whisper.ts', 'mind.ts', 'lines.ts', 'menu.ts', 'ults.ts', 'awake.ts')
+SOURCES = [base.SRC / 'pages' / 'karu.astro', *(base.SRC / 'lib' / 'karu' / n for n in NAMES)]
 FACES = [('Zen Old Mincho', 700), ('Zen Old Mincho', 900), ('Zen Kaku Gothic New', 400)]
 
 
 def collect() -> dict[str, set[str]]:
-    seen = {chr(c) for a, b in ((0x20, 0x7E), (0x3000, 0x30FF)) for c in range(a, b + 1)}
-    sets: dict[str, set[str]] = {}
-    for i, (page, files) in enumerate(SOURCES.items()):
-        chars = set(seen) if i == 0 else set()
-        for p in files:
-            chars |= set(base.strip_comments(p.read_text(encoding='utf-8')))
-        sets['' if i == 0 else f'-{page}'] = {c for c in chars if c.isprintable()} - (set() if i == 0 else seen)
-        seen |= chars
-    return sets
+    """ファイル名の後ろに付ける名前 → 文字。一度に頼める文字数に上限があるため、2つに分ける"""
+    chars = {chr(c) for a, b in ((0x20, 0x7E), (0x3000, 0x30FF)) for c in range(a, b + 1)}
+    for p in SOURCES:
+        chars |= set(base.strip_comments(p.read_text(encoding='utf-8')))
+    rest = sorted(c for c in chars if c.isprintable())
+    half = len(rest) // 2
+    return {'': set(rest[:half]), '-karu': set(rest[half:])}
 
 
 def main() -> int:

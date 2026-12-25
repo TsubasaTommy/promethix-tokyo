@@ -1,5 +1,5 @@
 /** 『名を刈る夜』の入口。題・札・数字・言葉・保存と、毎フレームの進行。 */
-import { KEY } from './gate';
+import { KEY, PREFS } from './gate';
 import { arrive } from './fall';
 import { after, hold, isHeld, now } from './clock';
 import { createMenu } from './menu';
@@ -10,19 +10,21 @@ import { createMirror } from './mirror';
 import { createWhisper } from './whisper';
 import { grainOf, TURNS } from './grain';
 import { createMind } from './mind';
-import { movie, opening } from './movie';
+import { createAwake } from './awake';
+import { FINALE, LEARNED, movie, opening } from './movie';
+import { tongue } from './tongue';
 import { SHELLS } from './husks';
 import { FOUND, spanOf, WAYS } from './ways';
 import { END } from './wayside';
-import { BOONS, RITES, earned, riteSpent } from './rites';
-import { BOSSES, FATES, FORMS, GAINS, LAMP_OUT, ODD, PLACES, REBIRTHS, fatesBy, milestones, nightNow, partOf, type Word, SWELL } from './data';
+import { RITES } from './rites';
+import { ART, BOSSES, FATES, FORMS, GAINS, DEATHS, DEFEATS, LAMP_OUT, ODD, PLACES, REBIRTHS, ULTS, milestones, partOf, type Word, SWELL } from './data';
+import { roll } from './credits';
 import { createDeck } from './deck';
 import { createFeel, ruby, sever } from './feel';
 import { big } from './format';
-import { createScene, HUE, type Scene } from './scene';
+import { createScene, HUE, type Beat, type Scene } from './scene';
 import { createPurse } from './purse';
-import { passedLines } from './lines';
-import { add, createSim, formAt, fresh, goalOf, hourOf, mark, PUSH, type Event, type Save } from './sim';
+import { add, createSim, fresh, goalOf, mark, type Event, type Save } from './sim';
 import { createOverture, type Overture } from './overture';
 import { createSound } from './sound';
 import { STAY } from './figures';
@@ -32,31 +34,15 @@ import { HEAVY } from './vfx';
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector<T>(q)!;
 const Q = new URLSearchParams(location.search);
 
-/** 言葉を必ず1度ずつ出すようにする前の保存。通り過ぎた姿のぶんは、言い終えたことにする */
-const spoken = (s: Save): Save => { if (s.r < 5) { s.r = 5; const at = hourOf(s.night); s.said.push(...passedLines(formAt(s.night), PLACES.filter((p) => p.at <= at).length - 1)); for (let i = 0; i < s.bosses; i++) s.said.push(`w${i}`); } return s; };
 /** 保存した文字。保存を禁じた環境では、触るだけで失敗する */
 const recall = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
 function read(): Save | null {
   try {
-    const s = JSON.parse(recall(KEY) ?? 'null') as Save | null; if (!s || s.v !== 1) return null;
+    const s = JSON.parse(recall(KEY) ?? 'null') as Save | null; if (!s || s.v !== 1 || s.r !== 7) return null;
     const f = fresh(), num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d), row = (a: number[], b?: number[]) => a.map((v, i) => num(b?.[i], v));
-    return again(spoken(carry({ ...f, ...s, r: num(s.r, 1), tide: num(s.tide, 0), peak: row(f.peak, s.peak), e: num(s.e, f.e), tot: num(s.tot, f.tot), kills: num(s.kills, f.kills), body: row(f.body, s.body), skill: f.skill.map((r, k) => row(r, s.skill?.[k])), best: f.best.map((r, k) => row(r, s.best?.[k])), turns: Array.isArray(s.turns) ? s.turns : [], chiefs: row(f.chiefs, s.chiefs), felled: Array.isArray(s.felled) ? s.felled : [], husks: Array.isArray(s.husks) ? s.husks.map((v) => num(v, 0)) : [], pointed: num(s.pointed, 0), ways: row(f.ways, s.ways), inns: Array.isArray(s.inns) ? s.inns.filter((v) => PLACES[v]) : [], lost: num(s.lost, 0), sp: num(s.sp, s.tot ?? f.sp), card: num(s.card, -1), mused: num(s.mused, -9999), said: Array.isArray(s.said) ? s.said : [], auto: s.auto !== false, fates: (s.fates ?? []).filter((i) => FATES[i]), rites: f.rites.map((r, k) => row(r, s.rites?.[k])) })));
+    return { ...f, ...s, ults: Array.isArray(s.ults) ? s.ults.filter((v) => FORMS[v]) : [], tide: num(s.tide, 0), peak: row(f.peak, s.peak), e: num(s.e, f.e), tot: num(s.tot, f.tot), kills: num(s.kills, f.kills), body: row(f.body, s.body), skill: f.skill.map((r, k) => row(r, s.skill?.[k])), best: f.best.map((r, k) => row(r, s.best?.[k])), turns: Array.isArray(s.turns) ? s.turns : [], chiefs: row(f.chiefs, s.chiefs), felled: Array.isArray(s.felled) ? s.felled : [], husks: Array.isArray(s.husks) ? s.husks.map((v) => num(v, 0)) : [], pointed: num(s.pointed, 0), ways: row(f.ways, s.ways), inns: Array.isArray(s.inns) ? s.inns.filter((v) => PLACES[v]) : [], lost: num(s.lost, 0), sp: num(s.sp, s.tot ?? f.sp), card: num(s.card, -1), mused: num(s.mused, -9999), said: Array.isArray(s.said) ? s.said : [], auto: s.auto !== false, fates: (s.fates ?? []).filter((i) => FATES[i]), rites: f.rites.map((r, k) => row(r, s.rites?.[k])) };
   } catch { return null; }
 }
-/** 転生の間隔を詰める前の保存を、いまの並びに直す。姿・技・器・倒した相手はそのまま残し、増えた転生と札のぶんだけ番号をずらす */
-function carry(s: Save): Save {
-  // 3 より前は、時間で月が動いていた。もう脱いだ姿の本性は、聞き終えたことにする
-  if (s.r < 3) for (let k = 0; k < formAt(s.night); k++) s.best[k].forEach((l, j) => l && j < 5 && s.said.push(`n${k}.${j}`));
-  if (s.r >= 4) return s; if (s.r >= 2) return eight(s); const shift = (n: number, at: number, by: number) => (n > at ? by : 0), move = (i: number) => i + shift(i, 7, 4) + shift(i, 28, 7);
-  s.night += shift(s.night, 8, 4) + shift(s.night, 29, 7); s.fates = s.fates.map(move).filter((i) => FATES[i]); s.gains = Math.min(s.gains, GAINS.length); s.body[PUSH] = s.body[0]; s.peak = [...s.body]; return eight(s);
-}
-/** 夜の数を減らしたとき。同じ姿の同じくらいの所で、新しい夜をはじめる。姿・技の形・札・倒した相手は残る */
-function eight(s: Save): Save {
-  try { localStorage.setItem(`${KEY}-20h`, JSON.stringify(s)); } catch { /* 控えが取れなくても進める */ }
-  s.night = nightNow(s.night); s.fates = s.fates.filter((i) => i < fatesBy(s.night)); s.rites = s.rites.map((r, k) => (riteSpent(r) > earned(k, s.night) ? r.map(() => 0) : r)); s.r = 4; return s;
-}
-/** 月の高さと値段の決め方を変えたとき。夜の番号・姿・札・器・倒した相手はそのままで、その夜だけを始め直す */
-const again = (s: Save): Save => { if (s.r >= 6) return s; const f = fresh(); return Object.assign(s, { r: 6, nt: 0, tide: 0, bossOf: 0, e: f.e, tot: f.tot, sp: f.sp, body: f.body, skill: f.skill }); };
 const write = (s: Save) => { s.at = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* 保存できない環境でも、遊ぶことはできる */ } };
 
 export async function start() {
@@ -81,10 +67,18 @@ export async function start() {
   const html = document.documentElement, replay = $<HTMLButtonElement>('[data-replay]'); let tune: Overture | null = null, veiled = false;
   /** 音を起こす。ブラウザは、押される前には音を鳴らさせないので、題の釦から呼ぶ */
   const wake = () => { if (sound) return; try { sound = createSound(); sound.form = Math.min(2, sim.form); volume(); } catch { sound = null; } };
+  /** 話の音を用意する / 鳴らす（-2 で、いま鳴っているものをすぐに止める） */
+  const tuned = () => { try { if (sound) { tune ??= createOverture(sound.voices.ctx); volume(); } } catch { tune = null; } }, cue = (i: number) => (i < -1 ? tune?.end(0.04) : tune?.cue(i as -1));
   /** はじまりの話。話の間は曲を止め、絵ごとの音だけにする */
   const story = async () => {
-    wake(); sound?.hold(true); root.dataset.state = 'movie'; try { if (sound) { tune ??= createOverture(sound.voices.ctx); volume(); } } catch { tune = null; }
-    const cue = (i: number) => tune?.cue(i as -1), veil = (on: boolean) => { veiled = on; }; try { await opening($('[data-opening]'), calm, cue, veil); await movie($('[data-movie]'), calm, cue, veil); } catch (e) { console.warn('[karu]', e); } veil(false); tune?.end(2.4); sound?.hold(false);
+    wake(); sound?.hold(true); root.dataset.state = 'movie'; tuned();
+    const veil = (on: boolean) => { veiled = on; }; try { await opening($('[data-opening]'), calm, cue, veil); await movie($('[data-movie]'), calm, cue, veil); } catch (e) { console.warn('[karu]', e); } veil(false); tune?.end(2.4); sound?.hold(false);
+  };
+  /** 結末の話。スタッフロールのあと、真っ暗な中に一言だけ出して、題へ戻る（押せば、すぐに戻る） */
+  const finale = async () => {
+    playing = false; root.dataset.state = 'movie'; sound?.hold(true); tuned();
+    el.end.hidden = false; el.end.classList.remove('is-on'); try { await movie($('[data-movie]'), calm, cue, (on) => { veiled = on; }, FINALE); } catch (e) { console.warn('[karu]', e); }
+    tune?.end(2.4); root.dataset.state = 'play'; sound?.hold(false); sound?.mood({ form: sim.form, learned: 5, place: sim.place(), dawn: true, boss: false, awe: false, hush: false }); await roll($('[data-roll]'), calm); el.end.classList.add('is-on'); store(); const back = () => location.reload(); for (const n of ['pointerdown', 'keydown'] as const) addEventListener(n, back, { once: true }); after(6500, () => { el.end.classList.add('is-gone'); after(1800, back); });
   };
   const titled = () => { delete html.dataset.fall; root.dataset.state = 'ready'; enter.hidden = replay.hidden = false; resume.hidden = !saved; (saved ? resume : enter).focus({ preventScroll: true }); };
   replay.addEventListener('click', () => void story().then(titled));
@@ -95,7 +89,7 @@ export async function start() {
   const pause = (on: boolean) => { if (paused === on) return; paused = on; clearTimeout(hearing); hearing = 0; if (on) { quieten(); menu.show(playing); } else { menu.hide(); quieten(); } };
   /** 音量。止めている間に動かしたときは、少しのあいだだけ音を鳴らして確かめられる */
   const volume = () => { const { song, rest } = menu.set; sound?.level(song, rest); tune?.level(Math.max(song, rest)); if (isHeld()) quieten(); };
-  const menu = createMenu(pausedBox, recall(`${KEY}-sound`) === 'off', KEY, {
+  const menu = createMenu(pausedBox, recall(`${PREFS}-sound`) === 'off', PREFS, {
     close: () => pause(false), home: () => { keep(); location.reload(); },
     change(what) {
       if (scene) Object.assign(scene.feel, { shake: menu.set.shake, flash: menu.set.flash }); if (what !== 'song' && what !== 'rest') return;
@@ -115,7 +109,7 @@ export async function start() {
   const bury = () => { if (!victim || !mind.free) return; const [i, again] = victim, b = BOSSES[i]; victim = null; box.className = 'big'; const sec = feel.fell(b.name, again ? '' : b.title, () => sound?.cry('cast', 'senjin')); if (!scene?.cine) scene?.ward('flee', sec - 0.5); newsIn = Math.max(newsIn, sec); reading = now() + sec * 1000; if (!again) mind.fell(i); };
   let reading = 0; // 倒した相手の名を出している間（clock.ts の now()）。急ぎの題も、読み終わるまで待たせる
   const tell = (name: Word, note: string, cls = '', sec = 4, soon = false, ward: Ward | null = null) => { if (soon && now() > reading) news.length = newsIn = 0; if (news.length < 5) news.push({ name, note, cls, sec, ward }); };
-  const announce = (dt: number) => { if ((newsIn -= dt) > 0 || scene?.meeting) return; const n = news.shift(); if (!n) return; newsIn = n.sec + 0.15; box.innerHTML = `<b>${ruby(n.name)}</b><span>${n.note}</span>`; box.style.setProperty('--sec', `${n.sec}s`); box.className = `big ${n.cls}`; void box.offsetWidth; box.classList.add('is-on'); if (n.ward && scene && !scene.cine) scene.ward(n.ward, n.sec - 0.4); };
+  const announce = (dt: number) => { if ((newsIn -= dt) > 0 || scene?.meeting || scene?.striking) return; const n = news.shift(); if (!n) return; newsIn = n.sec + 0.15; box.innerHTML = `<b>${ruby(n.name)}</b><span>${n.note}</span>`; box.style.setProperty('--sec', `${n.sec}s`); box.className = `big ${n.cls}`; void box.offsetWidth; box.classList.add('is-on'); if (n.ward && scene && !scene.cine) scene.ward(n.ward, n.sec - 0.4); };
 
   /** 小さな知らせ。左の数字の下に、2つまで。続けて来たら順番を待たせ、待ちが長いときは早めに送る。あふれたぶんは数だけを伝える */
   const notes = $('[data-notes]'), waiting: [Word, string][] = []; let noteIn = 0, over = 0;
@@ -157,24 +151,50 @@ export async function start() {
     scene.onHabit = createWhisper($('[data-whisper]'), () => sim.titles(), $('.hud'), calm);
     scene.onOmen = (o) => note(o.name, o.text);
     scene.onShout = (t, k) => feel.shout(t, k, HUE[2]);
-    scene.title = !playing;
-    scene.onCast = (k, j) => { const d = FORMS[k].skills[j]; feel.call(d.name, HEAVY.has(d.id), HUE[k], newsIn <= 0 && !sim.boss); deck.fire(`s:${k}:${j}`); if (newsIn <= 0 && !sim.boss) mind.cast(k, j); };
+    scene.title = !playing; scene.onRouse = (b) => void roused(b);
+    scene.onUlt = (k, sec) => { news.length = newsIn = 0; box.className = 'big'; feel.cutin(ULTS[k].name, `/karu/cut/${String(k).padStart(2, '0')}.webp`, HUE[k], sec); deck.fire(k, 5); };
+    scene.onKing = (sec) => { news.length = newsIn = 0; box.className = 'big'; feel.cutin(ULTS[ULTS.length - 1].name, '/karu/cut/king.webp', HUE[ULTS.length - 1], sec); };
+    scene.onCast = (k, j) => { const d = FORMS[k].skills[j]; feel.call(d.name, HEAVY.has(d.id), HUE[k], newsIn <= 0 && !sim.boss); deck.fire(k, j); if (newsIn <= 0 && !sim.boss) mind.cast(k, j); };
   };
   if (scene) wire(scene);
+  /* ── 最初の夜の終わり。敗れて死に、呪いに起こされる。体の動きは scene.ts、暗い画面は awake.ts。曲は、斬り伏せられたときに止まり、気が弾けたときに戻る ── */
+  const gloom = createAwake($('[data-rouse]'), calm, cue); let rousing = false;
+  const doomed = () => {
+    if (!scene) return; rousing = true; closeAll(); tuned(); gloom.ready(); feel.reset(); purse.drop(); mind.leave(); victim = null; queue.length = news.length = 0; newsIn = showing = 0; chatT = 0; chat.classList.remove('is-on'); line.classList.remove('is-on'); box.className = 'big'; root.dataset.awaken = '';
+  };
+  /** 途中で景色が途切れたら、場面を畳んで、そのまま次の夜へ進む */
+  const spared = () => { rousing = waking = veiled = false; quiet = 7; gloom.clear(); delete root.dataset.awaken; tune?.end(0.6); sound?.hold(false); };
+  const roused = async (beat: Beat) => {
+    if (!rousing) return;
+    if (beat === 'silent') sound?.hold(true); if (beat === 'limp') gloom.limp(); if (beat === 'hush') void gloom.hush();
+    if (beat === 'dark') { await gloom.dark(() => { veiled = true; }); veiled = false; if (rousing && scene) { scene.rise(); void gloom.reveal(); } }
+    if (beat === 'cut') feel.cutin([tongue('憎憎憎憎'), ''], '/karu/cut/00.webp', '255, 40, 34', 1.26, true); // 言葉を忘れているので、名は読めない
+    if (beat === 'learn') { after(1200, () => rousing && gloom.veil()); try { await movie($('[data-movie]'), calm, cue, (on) => { veiled = on; }, LEARNED); } catch (e) { console.warn('[karu]', e); } veiled = false; tune?.end(2.4); if (rousing && scene) { scene.hunt(); void gloom.reveal(); } }
+    if (beat === 'burst') { sim.awaken(); waking = true; quiet = 0; after(420, () => mind.vow('従え')); sound?.hold(false); }
+    if (beat === 'flood') delete root.dataset.awaken; if (beat === 'done') spared();
+  };
   /** 自動の強化が手に入ったことを、1度だけ伝える。下の知らせや雑談とは重ねず、いま出ている題のすぐ次に出し、読み終わるまで次の題に譲らない */
   const taught = () => {
     if (!sim.save.night || sim.save.said.includes('auto')) return;
     if (showing > 0 || queue.length || chatT > 0 || !mind.free || scene?.cine || scene?.meeting) return after(400, taught);
     sim.once('auto'); const sec = 6; reading = now() + (Math.max(0, newsIn) + sec + 0.3) * 1000;
-    news.unshift({ name: ['自動の強化', ''], note: '燠がたまるとひとりでに強くなる<br>札の右上でいつでも切れる', cls: 'big--skill', sec });
+    news.unshift({ name: ['自動の強化', ''], note: '魂がたまるとひとりでに強くなる<br>札の右上でいつでも切れる', cls: 'big--skill', sec });
   };
   const autoButton = $<HTMLButtonElement>('[data-auto]'), turnAuto = () => { sim.save.auto = !sim.save.auto; sound?.cry('buy', '20'); autoLook(); store(); };
   const autoLook = () => { const { night, auto } = sim.save; autoButton.hidden = !night; autoButton.setAttribute('aria-checked', String(auto)); }; autoButton.addEventListener('click', turnAuto);
+  /** 起き上がったあとの夜。必殺技の名・姿・はじめての器・自動の強化を、戦いが戻ってから、1つずつ伝える */
+  const reborn = (e: Event & { type: 'rebirth' }) => {
+    const r = REBIRTHS[e.layer], rite = RITES[e.layer]; victim = null; purse.drop(); closeAll(); formUp(e.form); if (!scene && rousing) spared(); sim.save.felled[0] ??= [Math.floor(sim.save.time), sim.place()];
+    after(scene ? 4600 : 0, () => { victim = [0, false]; }); after(scene ? 9000 : 200, () => { tell(FORMS[e.form].name, FORMS[e.form].note, 'big--form', 5); tell(ULTS[0].name, `必殺技<br>${ULTS[0].what}`, 'big--form', 5); if (e.gifts[e.layer]) tell(rite.name, `新しい器が開いた。${rite.what}`, 'big--skill', 4); say('死しても憎しみは忘れない。それが彼の呪いの力'); say(`${r.coin[0]}を手に入れた。`); say(`新しい樹「${FORMS[e.form].name[0]}の樹」が生えた。`); }); after(26000, taught); store();
+  };
   const on = (e: Event) => {
-    scene?.react(e);
+    scene?.react(e); if (e.type === 'doom') return doomed(); if (e.type === 'rebirth' && e.awake) return reborn(e); if (rousing && e.type === 'boss') return;
     if (e.type === 'buy' && !e.auto) { scene?.lift(e.mark ? 0.09 : 0.022); deck.pulse(e.key, !!e.mark); tree.bought(e.key, !!e.mark); const t = now(); streak = t - waveAt < 700 ? streak + 1 : 0; if (e.mark || t - waveAt > 170) { waveAt = t; scene?.wave(streak, !!e.mark); } if (t - boughtAt > 60) { boughtAt = t; sound?.cry(e.mark ? 'step' : 'buy', String(e.level)); } }
     if (e.type === 'buy' && e.self) { deck.glow(e.key, !!e.mark); const t = now(); if (e.mark && e.felt && t - boughtAt > 1500) { boughtAt = t; sound?.cry('step', String(e.level)); } }
-    if (e.type === 'learn') { const p = partOf(e.kind, e.part); tell(p.name, p.what, 'big--skill'); }
+    if (e.type === 'learn') { const p = e.part === 8 ? ULTS[e.kind] : partOf(e.kind, e.part); tell(p.name, e.part === 8 ? `必殺技<br>${p.what}` : p.what, e.part === 8 ? 'big--form' : 'big--skill', 3.6); }
+    if (e.type === 'hone' && e.mark < 5 && !news.length && newsIn <= 0 && sim.once(`a${e.mark}`)) tell(partOf(e.kind, e.part).name, ART[e.mark - 1][1], 'big--skill', 3.4);
+    if (e.type === 'ult' && !scene) feel.call(ULTS[e.k].name, true, HUE[e.k], true);
+    if (e.type === 'spoils') { feel.spoils(e.n, big(e.amount), e.big); if (e.big) sound?.cry('step', '40'); }
     if (e.type === 'tide' && !scene?.over) { const w = sim.save.night ? 1 : 0, l = SWELL[w]; if (sim.once(`t${w}.${e.level}`)) { box.className = 'big'; tell(l[e.level - 1][0], l[e.level - 1][1], 'big--tide', 3.8, true, TIDE_WARD[w][e.level - 1]); } }
     if (e.type === 'buy' && e.mark && e.felt && e.mark < 5 && (!e.self || (!news.length && newsIn <= 0))) { const next = milestones(e.key).slice(0, e.mark).find(([id]) => sim.once(id)); if (next) tell(sim.name(e.key), next[1], 'big--skill', 3.4); /* まだ見せていない、いちばん手前の節目 */ }
     if (e.type === 'fate') { tree.bought(`fate:${e.i}`, true); sound?.cry('fate'); note([FATES[e.i].name, ''], FATES[e.i].what); }
@@ -184,23 +204,24 @@ export async function start() {
     if (e.type === 'gain') { const g = GAINS[e.i]; note([g[2], g[3]], g[4]); }
     if (e.type === 'place' && playing) tell(PLACES[e.i].name, PLACES[e.i].note, 'big--skill', 5, false, 'gone');
     if (e.type === 'odd') note(ODD[e.i].name, ODD[e.i].note);
-    if (e.type === 'boss') { const b = BOSSES[e.i]; if (e.how === 'come') { if (!e.again) tell(b.name, '大きな相手が道をふさいだ', 'big--boss', 4, true); } /* 2度目からは、上の札の名だけ */ else { sim.save.felled[e.i] ??= [Math.floor(sim.save.time), sim.place()]; victim = [e.i, !!e.again]; } }
+    if (e.type === 'boss') { const b = BOSSES[e.i]; if (e.how === 'come') { if (!e.again && e.tries === 1) tell(b.name, e.i === BOSSES.length - 1 ? 'あの夜と同じ 赤い目だ' : '大きな悪魔が道をふさいだ', 'big--boss', 4, true); } else if (e.how === 'repel') { if (e.i === BOSSES.length - 1 && !e.again) { const n = DEFEATS.findIndex((_, i) => sim.once(`k${i}`)); after(scene ? 5200 : 0, () => tell(['敗れた', 'やぶれた'], DEFEATS[n] ?? '強くなってもう一度挑む', 'big--boss', 3.6, true)); } else if (!e.again) { tell(['押し返された', ''], e.sealed ? '傷がふさがっていく。この体では殺しきれない' : '力が足りない。強くなってもう一度挑む', 'big--boss', 3.6, true); if (e.sealed && sim.once('sealed')) say('転生して 体ごと強くなるしかない。'); } } /* 2度目からは、上の札の名だけ */ else { sim.save.felled[e.i] ??= [Math.floor(sim.save.time), sim.place()]; victim = [e.i, !!e.again]; } }
     if (e.type === 'rebirth') { feel.reset(); purse.drop(); queue.length = 0; showing = 0; line.classList.remove('is-on'); mind.leave(); if (victim && !victim[1]) mind.fell(victim[0]); victim = null; }
     if (e.type === 'rite') { const r = RITES[e.k]; feel.call(r.event, true, HUE[Math.min(10, e.k + 1)], e.first && newsIn <= 0); if (e.first) tell(r.event, r.tell, 'big--skill', 3); }
     if (e.type === 'pour') { bowl.poured(e.k, e.j); sound?.cry(e.level % 5 ? 'buy' : 'step', '12'); }
     if (e.type === 'rebirth') {
+      /** 最後の相手に敗れたあとの転生。憎しみだけが残る */ const dying = () => (sim.save.bosses === BOSSES.length - 1 && sim.save.said.includes('k0') ? DEATHS.find((_, i) => sim.once(`x${i}`)) : undefined);
       const r = REBIRTHS[e.layer], rite = RITES[e.layer], way = WAYS[e.way], clock = spanOf(e.layer, e.first, e.way, calm, !!scene), { aside, lead, body, from } = clock;
       /** 場面の始まりから、ほかの知らせを待たせる秒。はじめての転生・ふつうの転生。寄り道では、場面の終わりまで */
       const wait = (first: number, again: number) => lead + (e.first ? first : aside ? body : again);
       reading = now() + (scene ? wait(10, body) : 0) * 1000; newsIn = scene ? wait(4.9, body) : 0; closeAll(); news.length = 0; box.className = 'big';
       if (way) after(((aside ? body : 0) + 1.2) * 1000, () => { const n = sim.save.ways[e.way]; if (n < 2) note(way.name, way.after); if (way.found) note(['懐の中', 'ふところのなか'], FOUND[(n - 1) % FOUND.length]); });
-      feel.rebirth(way?.name ?? r.name, `<small>${e.over > 1 ? `${sim.save.night - e.over + 1}度目から${sim.save.night}度目までの夜が` : `${sim.save.night}度目の夜が`}終わる</small>${sim.once(way ? `z${e.way}` : `r${e.layer}`) ? way?.end ?? r.end : ''}`, `${e.gifts.map((n, k) => (n ? `<span>${ruby(REBIRTHS[k].coin)} <em>＋${n}</em></span>` : '')).join('')}<strong>燠 <em>${big(e.power)} 倍</em></strong>`, HUE[Math.min(10, e.layer + 1)], e.first, way ? 1 : sim.save.night % 5, clock, aside ? body * 0.72 : e.first && lead ? from - 0.15 : lead + 2.7);
+      feel.rebirth(way?.name ?? r.name, `<small>${e.over > 1 ? `${sim.save.night - e.over + 1}度目から${sim.save.night}度目までの夜が` : `${sim.save.night}度目の夜が`}終わる</small>${dying() ?? (sim.once(way ? `z${e.way}` : `r${e.layer}`) ? way?.end ?? r.end : '')}`, `${e.gifts.map((n, k) => (n ? `<span>${ruby(REBIRTHS[k].coin)} <em>＋${n}</em></span>` : '')).join('')}<strong>魂 <em>${big(e.power)} 倍</em></strong>`, HUE[Math.min(10, e.layer + 1)], e.first, way ? 1 : sim.save.night % 5, clock, aside ? body * 0.72 : e.first && lead ? from - 0.15 : lead + 2.7);
       if (sim.save.rites[e.layer].every((v) => !v) && sim.rite.points(e.layer) === e.gifts[e.layer]) after(wait(6.5, body) * 1000, () => tell(rite.name, `新しい器が開いた。${rite.what}`, 'big--skill', 3.6));
       if (!scene) { formUp(e.form); if (e.first) tell(FORMS[e.form].name, FORMS[e.form].note, 'big--form', 4); }
       after(wait(10.5, body) * 1000, taught);
       if (e.first) after((lead + 7) * 1000, () => { say(`${r.coin[0]}を手に入れた。`); say(`新しい樹「${FORMS[e.form].name[0]}の樹」が生えた。`); });
     }
-    if (e.type === 'end') { closeAll(); victim = null; quiet = newsIn = news.length = 0; box.className = 'big'; mind.end(); after(END.card * 1000, () => { el.end.hidden = false; el.end.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 2400 }); }); }
+    if (e.type === 'end') { closeAll(); victim = null; quiet = newsIn = news.length = 0; box.className = 'big'; after(4400, () => mind.end()); after(END.card * 1000, () => void finale()); }
     if (e.type === 'rebirth' || e.type === 'boss' || e.type === 'fate') store();
   };
   /* 体の変化。はじめて起きたものだけ、ひとことで知らせる（毎夜の育ち直しでは、光るだけ） */
@@ -214,7 +235,7 @@ export async function start() {
   const hud = () => {
     const s = sim.save; put(el.ember, big(s.e)); put(el.rate, `1秒におよそ ${big(sim.rate)}`); put(el.kills, `${s.kills < 3 ? Math.floor(10 ** s.kills + 1e-6) : big(s.kills)}<small>体</small>`); put(el.fates, s.fates.length ? `宿した札 ${s.fates.length}枚${sim.shades() ? `　影の転生 ${sim.shades()}回` : ''}` : '');
     put(el.hours, `${s.night + 1}度目の夜`); put(el.place, ruby(PLACES[sim.place()].name)); put(el.titles, sim.titles().at(-1) ?? ''); if (shownForm < 0) formUp(sim.form);
-    const b = sim.boss; el.boss.classList.toggle('is-on', !!b); if (b) { if (b.i !== bossOf) el.bossName.innerHTML = ruby(BOSSES[(bossOf = b.i)].name); if ((bossIn -= 0.08) <= 0) { bossIn = 0.42; el.bossHp.style.setProperty('--p', String(Math.max(0, b.left / b.len))); if (!calm) el.boss.animate([{ translate: '0 3px' }, { translate: '0 -2px' }, { translate: '0' }], 130); } } else { bossOf = -1; el.bossHp.style.setProperty('--p', '1'); }
+    const b = sim.boss; el.boss.classList.toggle('is-on', !!b); if (b) { if (b.i !== bossOf) el.bossName.innerHTML = ruby(BOSSES[(bossOf = b.i)].name); if ((bossIn -= 0.08) <= 0) { bossIn = 0.42; el.bossHp.style.setProperty('--p', String(Math.max(0, b.hp))); if (!calm) el.boss.animate([{ translate: '0 3px' }, { translate: '0 -2px' }, { translate: '0' }], 130); } } else { bossOf = -1; el.bossHp.style.setProperty('--p', '1'); }
   };
   /* 心の声。強化で何かが変わった瞬間だけ、背景を暗くして映す */
   const mind = createMind(sim, $('[data-mind]'), calm, (f) => HUE[f], (c) => scene?.words(c), (kind) => sound?.cry('mind', String(kind)), chatter); let quiet = 7;
@@ -223,7 +244,7 @@ export async function start() {
     requestAnimationFrame(loop); const raw = Math.min(0.1, Math.max(0, (t - last) / 1000)); last = t; if (isHeld()) return; // 画面は、最後の1枚のまま残る
     if (playing) {
       sim.live = !!scene; if (!scene && purse.held > -90) purse.settle();
-      sim.step(raw); const l = sim.events.splice(0); l.forEach(on); bury(); if (!mind.on || showing > 0) speak(raw); if (mind.free && chatT <= 0 && !scene?.over) announce(raw); root.toggleAttribute('data-over', !!scene?.over); mind.look(); mind.frame(raw, (quiet -= raw) > 0 || (!!scene?.cine && !scene.over) || !!scene?.meeting || shellT > 0 || showing > 0 || (newsIn > 0 && mind.kind < 0)); root.toggleAttribute('data-mindful', mind.on); if (scene) scene.shine = mind.shine; post(raw); beside(raw); mutter(raw); if (scene) scene.talking = !mind.free || chatT > 0; watch(raw); const t = scene?.tally() ?? { kills: 0, got: 0, born: 0 }; feel.frame(raw, t.kills, scene?.awed || scene?.warded); if (scene) purse.frame(raw, t, scene.crown, scene.gemHue);
+      sim.step(raw); const l = sim.events.splice(0); l.forEach(on); if (!rousing) { bury(); if (!mind.on || showing > 0) speak(raw); } if (!rousing && mind.free && chatT <= 0 && !scene?.over) announce(raw); root.toggleAttribute('data-over', !!scene?.over); root.toggleAttribute('data-strike', !!scene?.striking); mind.look(); mind.frame(raw, (quiet -= raw) > 0 || (rousing && !waking) || (!!scene?.cine && !scene.over && !waking) || !!scene?.meeting || shellT > 0 || showing > 0 || (newsIn > 0 && mind.kind < 0)); root.toggleAttribute('data-mindful', mind.on); if (scene) scene.shine = mind.shine; post(raw); beside(raw); mutter(raw); if (scene) { scene.talking = !mind.free || chatT > 0; scene.waiting = newsIn > 0 || !!victim; } watch(raw); const t = scene?.tally() ?? { kills: 0, got: 0, born: 0 }; feel.frame(raw, t.kills, scene?.awed || scene?.warded); if (scene) purse.frame(raw, t, scene.crown, scene.gemHue);
       sound?.mood({ form: sim.form, learned: sim.save.best[sim.form].filter(Boolean).length, place: sim.place(), dawn: sim.save.ended, boss: !!scene?.fighting, awe: !!scene?.awed && !scene.meeting, hush: !!scene?.still || !!scene?.meeting || mind.on });
       if ((deckIn -= raw) <= 0) { deckIn = 0.08; deck.draw(); autoLook(); bowl.draw(); bowlButton.hidden = !sim.rite.open(0); bowlButton.classList.toggle('is-news', sim.rite.any()); hud(); treeButton.classList.toggle('is-news', tree.news); mirrorButton.hidden = !sim.save.turns.length; mirrorButton.classList.toggle('is-news', mirror.news); }
       if ((saveIn -= raw) <= 0) { saveIn = 8; store(); }
@@ -232,10 +253,17 @@ export async function start() {
   };
   requestAnimationFrame(loop);
 
-  /** 遊び始める。題を斬って、暗がりへ落ち、着地から始まる */
+  /** はじめての夜。話の暗がりのまま、うつむいた主人公から黒い気が噴き出し、ひとこと漏らして歩き出す。数字と札は、そのあとに出す */
+  let waking = false;
+  const dawn = () => {
+    const veil = $('[data-fall-veil]'), name = () => tell(PLACES[0].name, PLACES[0].note, 'big--form', 4.2, true); html.dataset.fall = ''; root.dataset.awaken = ''; root.dataset.state = 'play';
+    const s = scene?.awaken(); veil.querySelector<HTMLElement>('i')!.style.opacity = '0'; veil.animate([{ opacity: 1 }, { opacity: 1, offset: 0.2 }, { opacity: 0 }], { duration: 1500, fill: 'forwards' }).onfinish = () => { delete html.dataset.fall; };
+    waking = true; quiet = 0; const { at, go } = s ?? { at: 0.4, go: 4 }; after(at * 1000 + 350, () => mind.vow()); after(go * 1000, () => { waking = false; quiet = 7; delete root.dataset.awaken; after(900, name); });
+  };
+  /** 遊び始める。続きからなら、題を斬って、暗がりへ落ち、着地から始まる */
   const begin = () => {
     if (playing) return; playing = true; scene?.tally(); if (scene) scene.title = false; const anew = !sim.save.night && sim.save.time < 1;
-    root.dataset.state = 'play'; if (scene && !calm) { sever($('.title h1'), calm, 60); after(900, () => { html.dataset.fall = ''; void arrive(root, scene, calm); }); } if (anew) after(scene && !calm ? 3600 : 400, () => tell(PLACES[0].name, PLACES[0].note, 'big--form', 4.2, true));
+    if (anew) dawn(); else { root.dataset.state = 'play'; if (scene && !calm) { sever($('.title h1'), calm, 60); after(900, () => { html.dataset.fall = ''; void arrive(root, scene, calm); }); } }
     wake(); if (sound) sound.form = Math.min(2, sim.form); after(6000, taught); if (saved?.at && !anew) sim.miss((Date.now() - saved.at) / 1000);
   };
   resume.addEventListener('click', begin);
@@ -244,20 +272,20 @@ export async function start() {
     if (playing) return;
     if (saved && enter.dataset.sure === undefined) { enter.dataset.sure = ''; enter.textContent = 'Erase the save and start'; after(4500, () => { if (root.dataset.state !== 'ready') return; delete enter.dataset.sure; enter.textContent = 'NEW GAME'; }); return; }
     if (saved) { try { localStorage.setItem(`${KEY}-old`, localStorage.getItem(KEY) ?? ''); localStorage.removeItem(KEY); } catch { /* 消せない環境では、上書きになる */ } sim.renew(); shownForm = -1; scene?.anew(); }
-    void story().then(card);
+    void story().then(begin);
   });
-  /** 題だけを見せて、そのまま始まる */
+  /** 続きのとき。題だけを見せて、そのまま始まる */
   const card = () => { root.dataset.state = 'ready'; root.dataset.card = ''; after(calm ? 900 : 1700, begin); };
   let left = 0; const keep = () => { if (playing) store(); };
   document.addEventListener('visibilitychange', () => { quieten(); if (document.hidden) { left = Date.now(); keep(); } else if (playing && left) { sim.miss((Date.now() - left) / 1000); left = 0; } });
-  addEventListener('pagehide', keep); $('[data-close-end]').addEventListener('click', () => { el.end.hidden = true; scene?.dusk(); });
+  addEventListener('pagehide', keep);
 
   // 確認用: ?karu を付けると、window.karu から中身を触れる。skip(n) は n 回目の転生のあとまで早送りする（保存も書き換わる）
   if (Q.has('karu')) {
     const skip = (n: number, part = 0.5) => { sim.live = false; purse.settle(); const buyAll = () => { for (let i; (i = sim.fate()) >= 0 && i !== LAMP_OUT; ) sim.buy(`fate:${i}`); const k = [...sim.bodyKeys]; for (let j = 0; j <= sim.form; j++) k.push(...sim.keysOf(j)); sim.sweep(k); RITES.forEach((_, i) => sim.rite.open(i) && sim.buy(`p:${i}:all`)); }; for (let g = 0; g < 2e5 && (sim.save.night < n || sim.climb() < part); g++) { sim.step(Math.min(300, Math.max(1, sim.save.nt * 0.01))); buyAll(); if (sim.save.night < n && sim.full()) sim.buy('rebirth'); sim.events.length = 0; } scene?.debug.form(sim.form); scene?.debug.place(sim.place()); shownForm = -1; };
-    Object.assign(window, { karu: { pause, sim, purse, bowl, mirror, feel, get scene() { return scene; }, get sound() { return sound; }, mind, tree, skip, mark, lamp: LAMP_OUT, go: begin, goal: goalOf } });
+    Object.assign(window, { karu: { pause, sim, purse, bowl, mirror, feel, get scene() { return scene; }, get sound() { return sound; }, mind, tree, skip, mark, lamp: LAMP_OUT, finale, go: begin, goal: goalOf } });
   }
   document.body.dataset.ready = '1';
-  // 404 の穴から落ちてきたときは（合図は karu.astro の先頭で受け取る）、NEW GAME をもう押しているので、釦を挟まない。初めてなら話から、続きなら題から始まる
-  const fell = html.dataset.fall !== undefined; titled(); if (fell) { if (saved) { wake(); card(); } else void story().then(card); }
+  // 404 の穴から落ちてきたときは（合図は karu.astro の先頭で受け取る）、NEW GAME をもう押しているので、釦を挟まない。初めてなら話から戦いへ、続きなら題から始まる
+  const fell = html.dataset.fall !== undefined; titled(); if (fell) { if (saved) { wake(); card(); } else void story().then(begin); }
 }

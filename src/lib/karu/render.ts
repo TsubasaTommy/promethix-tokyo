@@ -54,7 +54,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, art: Art, lost: 
   const rp = (v: string, f: string, write: boolean, cmp: GPUCompareFunction, blend?: GPUBlendState, constants?: Record<string, number>) => dev.createRenderPipelineAsync({ layout: spl, vertex: { module: ms, entryPoint: v }, fragment: { module: ms, entryPoint: f, constants, targets: [{ format: HDR, blend }] }, primitive: { topology: 'triangle-list' }, depthStencil: { format: 'depth24plus', depthWriteEnabled: write, depthCompare: cmp } });
   const pl = dev.createBindGroupLayout({ entries: [{ binding: 0, visibility: both, buffer: {} }, tx(1), tx(2), { binding: 3, visibility: V.FRAGMENT, sampler: {} }, tx(4), { binding: 5, visibility: V.FRAGMENT, texture: {} }] }), ppl = dev.createPipelineLayout({ bindGroupLayouts: [pl] });
   const pp = (f: string, fmt: GPUTextureFormat) => dev.createRenderPipelineAsync({ layout: ppl, vertex: { module: mp, entryPoint: 'fullV' }, fragment: { module: mp, entryPoint: f, targets: [{ format: fmt }] } });
-  const [fluid, init, fill, step, drift, emit, back, foe, hero, bit, fx, fall, boss, bright, down, bx, by, grade] = await Promise.all([createFluid({ dev, head, uni, fxs: fxBuf, foes, noise, smp, tiled, into: HDR }), cp('init'), cp('fill'), cp('march'), cp('drift'), cp('emit'), rp('fullV', 'backF', false, 'always'), rp('foeV', 'foeF', true, 'less'), rp('heroV', 'heroF', false, 'always', INK), rp('bitV', 'bitF', false, 'less', ADD), Promise.all(Object.values(FX).map((KIND) => rp('fxV', 'fxF', false, 'always', INK, { KIND }))), rp('fallV', 'fallF', false, 'always', ADD), rp('bossV', 'bossF', false, 'less-equal', INK), pp('brightF', HDR), pp('downF', HDR), pp('blurX', HDR), pp('blurY', HDR), pp('gradeF', format)]);
+  const [fluid, init, fill, step, drift, emit, back, foe, hero, bit, fx, fall, boss, bright, down, bx, by, grade] = await Promise.all([createFluid({ dev, head, uni, fxs: fxBuf, foes, noise, hero: heroTex, smp, tiled, into: HDR }), cp('init'), cp('fill'), cp('march'), cp('drift'), cp('emit'), rp('fullV', 'backF', false, 'always'), rp('foeV', 'foeF', true, 'less'), rp('heroV', 'heroF', false, 'always', INK), rp('bitV', 'bitF', false, 'less', ADD), Promise.all(Object.values(FX).map((KIND) => rp('fxV', 'fxF', false, 'always', INK, { KIND }))), rp('fallV', 'fallF', false, 'always', ADD), rp('bossV', 'bossF', false, 'less-equal', INK), pp('brightF', HDR), pp('downF', HDR), pp('blurX', HDR), pp('blurY', HDR), pp('gradeF', format)]);
   const cg = dev.createBindGroup({ layout: cl, entries: [...[uni, foes, bits, grid, count, live, shown].map((buffer, binding) => ({ binding, resource: { buffer } })), { binding: 7, resource: fluid.flow }, { binding: 8, resource: smp }] });
 
   let tex: Record<string, GPUTextureView> = {}, pg: Record<string, GPUBindGroup> = {}, old: GPUTexture[] = [], scale = 1;
@@ -70,7 +70,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, art: Art, lost: 
   size(); addEventListener('resize', size);
   /* GPU の時間 */
   const qs = timed ? dev.createQuerySet({ type: 'timestamp', count: 6 }) : null, qb = timed ? buf(48, B.QUERY_RESOLVE | B.COPY_SRC) : null, pool = timed ? Array.from({ length: 3 }, () => ({ b: buf(48, B.COPY_DST | B.MAP_READ), busy: false })) : [];
-  /* 倒した数・体に触れた燠・背後にいる数・生まれた燠を、GPU から読み戻す */
+  /* 倒した数・体に触れた魂・背後にいる数・生まれた魂を、GPU から読み戻す */
   const tally = Array.from({ length: 3 }, () => ({ b: buf(48, B.COPY_DST | B.MAP_READ), busy: false })), sum = { kills: 0, got: 0, born: 0, rear: 0, near: 0, felled: 0, blows: 0, lord: [0, 0, 0, 0] as [x: number, y: number, z: number, hp: number] }; let seen = Array(12).fill(0) as number[];
   /** 技の光を、並びの順のまま描く。同じ種類が続く所は、まとめて1回で */
   const shine = (r: GPURenderPassEncoder, from: number, to: number) => { for (let i = from; i < to; ) { const k = fxs[i * 16 + 9]; let j = i + 1; while (j < to && fxs[j * 16 + 9] === k) j++; const p = fx[k]; if (p && !(off.size && off.has(`k${k}`))) { r.setPipeline(p); r.draw(6, j - i, 0, i); } i = j; } };
@@ -80,7 +80,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, art: Art, lost: 
     data, fxs, gpu, off, fluid, /** 送った仕事が、すべて終わるまで */ settled: () => dev.queue.onSubmittedWorkDone(),
     /** 確認用。GPU が途切れたことにする */
     lose() { dev.destroy(); lost('確認のため、わざと止めた'); },
-    /** 前に呼んでからの、倒した数・触れた燠・生まれた燠と、いま背後にいる数 */
+    /** 前に呼んでからの、倒した数・触れた魂・生まれた魂と、いま背後にいる数 */
     tally() { const t = { ...sum }; sum.kills = sum.got = sum.born = sum.felled = sum.blows = 0; return t; },
     /** 画質。1 が等倍 */
     set scale(v: number) { if (v !== scale) { scale = v; size(); } }, get scale() { return scale; },

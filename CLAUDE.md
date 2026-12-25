@@ -132,6 +132,11 @@ Astro 6 製の静的コーポレートサイト（受託開発会社 Promethix L
 会社サイトとは独立した、眺めて育てるゲーム（version 0.2。パソコン専用・`noindex`・サイトマップから除外）。3D 版（`/yoru`）は削除済み。
 
 - 2D の大群を薙ぎ払う、最後まで進む版。中身は `src/lib/karu/`。描画は生の WebGPU（`gpu.wgsl`）で、three.js は使わない。
+- 買うのは力・手数・魂呼びと、姿ごとの異能だけ。技と必殺技（`ults.ts`）は、力と手数の段（`sim.ts` の `NEED`）で勝手に覚える。
+- 敵には体力があり、大ボスを倒すごとに上がる。最初の夜だけは転生の札が無く、最初の大ボスとの決着がつくと場面に入り（`sim.ts` の `doom` → `awaken()`）、そこで最初の必殺技を得て次の夜へ進む。体の動きは `rouse.ts`、画面を覆う絵と言葉は `awake.ts`、真っ暗な画面に粒で描く字と炎は `souls.ts`、順番は `index.ts` の `roused()`。2体目からの大ボスは、会った夜には倒せず、転生が要る（`BOSS_HP` / `LOSSES`）。最後の相手だけは専用の戦い方をする（`scene.ts` の `KING`）。
+- 流体（`fluid.wgsl`）と粒は、斬撃・命中・体の気からだけ出す。何もない所から湧かせない。
+- 必殺技の帯の絵は `public/karu/cut/`（姿の番号）、話の絵は `public/karu/mov/`（`movie.ts` の `STORY`・`LEARNED`・`FINALE`）。結びのスタッフロールは `karu.astro` の `.roll` と `credits.ts`。
+- 場面を確かめるときは `/karu?karu` で始めてから、コンソールで `karu.scene.debug.come(0); karu.sim.defeat()`（最初の夜の終わり）/ `karu.finale()`（結末）。
 - 進み方（`sim.ts`）は描画も音も知らない。数字や言葉（`data.ts`）を変えたら `pnpm check:karu`。総プレイ時間の目標は置かず、時間から数字を逆算しない。
 - 画面を開いている間は、触らなくても進める。別タブと Esc では止める。待ちと時刻は `clock.ts` の `after()` / `now()` を使う。
 - 言葉や場面を見せている間は、敵を主人公に寄せない（`wards.ts`）。

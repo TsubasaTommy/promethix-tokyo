@@ -15,7 +15,7 @@ struct U {
   light: array<vec4f, 16>,   // 位置+半径 / 色
   spout: array<vec4f, 64>,   // 粒の出どころ。位置+累計 / 速さ+散り / 色+種類 / 広さ, 外向き, 上向き, 寿命
   strike: array<vec4f, 64>,  // x,z,半径,向き / 半角（負なら帯の幅）,持ち上げ,押す力,威力
-  gem: vec4f,      // 燠の色, 飛び方*10+形
+  gem: vec4f,      // 魂の色, 飛び方*10+形
   body: vec4f,     // 体の x,y,z, 触れたことになる半径
   aura: vec4f, aura2: vec4f, // 体から立つ気の色, 強さ / 高さ, 荒さ, 暗さ, 宙返りの角度
   cine: vec4f,     // 画面の傾き, 前のフレームの人数, 剣の届く長さ, 群れの顔ぶれ（整数部が組、小数部が次の組の混ざる割合）
@@ -26,9 +26,9 @@ struct U {
   shade: vec4f,    // 主人公の影: いくつ目の変化まで来ているか（grain.ts の SHADE） / 矢印の画面での場所 x, y（中央が 0、高さが 1）, 気づきの段（0 は差していない。husks.ts の POINTED）
   mind: vec4f, mind2: vec4f, // 心の声: 背景の暗さ, 現れ（0〜1）, 消え（0〜1）, 種類（mind.ts） / 色, 群れの影に透ける強さ
   flow: vec4f, flow2: vec4f, // 流体（fluid.ts の CURRENTS）: 渦, 浮く力, 速さの弱まり, 風 / 消える速さ, 見え方, 濃さ, 光
-  flow3: vec4f,    // 漂うものの色, わく量
-  flow4: vec4f,    // 燠見の段: 一体から出る燠の倍率, 粒の大きさ / 流体を映すか（0〜1） / 転生で、体から粒があふれる量（0〜1）
-  moons: vec4f,    // 残って稼いだぶんの月: まわりに並ぶ数（小数は、いま満ちていく月）/ 払い（wards.ts）の sink: 石畳へ沈む深さ（0〜1）/ 空き
+  flow3: vec4f,    // 煙の色, 体の気の濃さ
+  flow4: vec4f,    // 魂見の段: 一体から出る魂の倍率, 粒の大きさ / 流体を映すか（0〜1） / 転生で、体から粒があふれる量（0〜1）
+  moons: vec4f,    // 残って稼いだぶんの月: まわりに並ぶ数（小数は、いま満ちていく月）/ 払い（wards.ts）の sink: 石畳へ沈む深さ（0〜1）/ 出ている技の光の数 / 体の気の噴き上がり（0〜1）
   ward: vec4f,     // 払い（wards.ts）: flee 逃げ散る, gone 煙になって消える, gale 縁の嵐に吹き飛ばされる, part 離れて近寄らない（どれも 0〜1）
 };
 struct Foe { p: vec4f, v: vec4f, s: vec4f }; // 位置+大きさ（8 ごとに、絵の組が1つ上がる） / 速さ+回り / 状態, 経過, 種, 体力
@@ -84,9 +84,9 @@ fn burst(p: vec3f, v: vec3f, n: u32, seed: f32) {
     bits[(h + i) % cap] = Bit(vec4f(p + r * vec3f(0.5, 1.0, 0.3), 0.8), vec4f(v * 0.5 + r * vec3f(7.0, 7.5, 5.0), 0.8), vec4f(c, 1.0));
   }
 }
-/** 燠。倒した敵から飛び出し、場所ごとの形と飛び方で、体へ帰る。big は大きな敵のぶん */
+/** 魂。倒した敵から飛び出し、場所ごとの形と飛び方で、体へ帰る。big は大きな敵のぶん */
 fn drop(p: vec3f, v: vec3f, n0: u32, seed: f32, big: f32) {
-  let n = u32(f32(n0) * u.flow4.x + hash(seed * 17.0 + u.view.z)); // 燠見が1段上がるごとに、少しずつ増える
+  let n = u32(f32(n0) * u.flow4.x + hash(seed * 17.0 + u.view.z)); // 魂見が1段上がるごとに、少しずつ増える
   let h = atomicAdd(&count.head, n); atomicAdd(&count.born, n); let cap = arrayLength(&bits); let k0 = sqrt(u.ex.w);
   for (var i = 0u; i < n; i++) { let k = seed * 57.0 + f32(i) * 5.9 + u.view.z * 3.0; let r = vec3f(hash(k) - 0.5, hash(k + 1.0), hash(k + 2.0) - 0.5);
     let c = mix(u.gem.rgb * (0.7 + 0.6 * hash(k + 4.0)), vec3f(3.2, 2.3, 1.0), big * 0.45);
@@ -185,17 +185,18 @@ fn swept(i: f32) -> Foe {
       if (b.x < 0.0) { let e = vec2f(cos(a.w), sin(a.w)); let along = dot(d, e); let side = d.x * e.y - d.y * e.x; if (along < -0.5 || along > a.z || abs(side) > -b.x) { continue; } away = e * 0.55 + vec2f(e.y, -e.x) * sign(side) * 0.8; }
       else { if (lq > a.z + 0.3) { continue; } var ang = abs(atan2(dq.y, dq.x) - a.w); ang = min(ang, 6.28318 - ang); if (ang > b.x && l > 0.7) { continue; } }
       if (b.w <= 0.0) { f.p.x += away.x * b.z * dt; f.p.z += away.y * b.z * dt; continue; } // 倒さず、動かすだけ（引き寄せ・押し流し）
-      let ward = fract(u.misc.z); if (!lead && ward > 0.0 && b.z > 0.0 && f.s.w > 0.5) { if (hash(seed * 61.0 + floor(u.view.z * 1.6)) < ward) { // 受け止める（火花を散らして押される）か、跳びのく。同じ相手に、つづけては効かない
+      let ward = u.light[11].w; if (!lead && ward > 0.0 && b.z > 0.0 && f.s.w > 0.5) { if (hash(seed * 61.0 + floor(u.view.z * 1.6)) < ward) { // 受け止める（火花を散らして押される）か、跳びのく。同じ相手に、つづけては効かない
         f.s.w = 0.4; let hop = step(0.55, hash(seed * 29.0)); f.v = vec4f(away.x * (7.0 + 6.0 * hop), 0.0, away.y * (7.0 + 6.0 * hop), f.v.w); f.p.x += away.x * 0.3; f.p.z += away.y * 0.3; f.p.y = hop * 0.7 * u.ex.w; if (hop < 0.5) { burst(f.p.xyz + vec3f(-away.x * 0.4, 1.1, -away.y * 0.4), vec3f(-away.x * 7.0, 5.0, -away.y * 7.0), 7u, seed); } break; } }
       if (lead) { if (f.v.w > 0.0) { continue; } f.s.w -= 1.0; f.v.w = 0.3; } // 長は、続けて何度打たれても、一度に1つしか減らない
-      else { f.s.w -= b.w; }
+      else { f.s.w = min(f.s.w, ceil(u.misc.z) * select(1.0, 2.0, sizeOf(f.p.w) > 1.2)) - b.w; } // 打つ側が強くなれば、もう立っている敵も、すぐに柔らかくなる
       if (f.s.w <= 0.0) {
         f.s.x = 1.0; f.s.y = 0.0; let q = 0.7 + 0.6 * hash(seed * 31.0 + u.view.z);
-        f.v = vec4f(away.x * b.z * q, b.y * q, away.y * b.z * q, (hash(seed * 5.0) - 0.3) * 13.0);
+        f.v = vec4f(away.x * b.z * q, b.y * q, away.y * b.z * q, (hash(seed * 5.0) - 0.3) * 13.0); f.s.w = 0.0;
+        if (b.w > 90.0 && !lead) { f.s.w = -1.0; f.v = vec4f(away.x * 0.5, 0.0, away.y * 0.5, 0.0); } // 真っ二つ。飛ばずに、その場でずれ落ちる（描くのは foeF）
         if (lead) { atomicAdd(&count.felled, 1u); f.v = vec4f(f.v.x * 0.35, max(4.0, f.v.y * 0.6), f.v.z * 0.35, f.v.w * 0.25); drop(f.p.xyz + vec3f(0.0, 1.8, 0.0), f.v.xyz, 60u, seed + 2.0, 1.0); burst(f.p.xyz + vec3f(0.0, 1.8, 0.0), f.v.xyz, 40u, seed + 4.0); }
         atomicAdd(&count.kills, 1u); let big = select(0.0, 1.0, sizeOf(f.p.w) > 1.2); burst(f.p.xyz + vec3f(0.0, 0.9, 0.0), f.v.xyz, 3u, seed); drop(f.p.xyz + vec3f(0.0, 0.9, 0.0), f.v.xyz, select(select(2u, select(4u, 9u, u.crowd.x < 30.0), u.crowd.x < 700.0), 9u, big > 0.5), seed, big); break;
       } else if (lead) { f.p.x += away.x * 0.12; f.p.z += away.y * 0.12; burst(f.p.xyz + vec3f(0.0, 1.6, 0.0), vec3f(away.x * 6.0, 4.0, away.y * 6.0), 8u, seed + f.s.w); drop(f.p.xyz + vec3f(0.0, 1.6, 0.0), vec3f(away.x * 4.0, 4.0, away.y * 4.0), 3u, seed + f.s.w, 1.0); break;
-      } else { f.v.x += away.x * 9.0; f.v.z += away.y * 9.0; f.p.x += away.x * 0.35; f.p.z += away.y * 0.35; }
+      } else { f.v.x += away.x * 11.0; f.v.z += away.y * 11.0; f.p.x += away.x * 0.4 * u.ex.w; f.p.z += away.y * 0.4 * u.ex.w; burst(f.p.xyz + vec3f(-away.x * 0.3, 1.1, -away.y * 0.3), vec3f(-away.x * 5.0, 5.0, -away.y * 5.0), select(2u, 6u, u.crowd.x < 200.0), seed + f.s.w); } // 耐えた。のけぞって、火花が散る
     }
   } else {
     f.v.y -= 15.0 * u.ex.y * dt; f.p = vec4f(f.p.xyz + f.v.xyz * dt, f.p.w);
@@ -227,10 +228,10 @@ fn born(i: f32, near: f32) -> Foe {
   var own = hash(k + 5.0); if (u.crowd.x < 8.0 && kindOf(own) == 2.0) { own = hash(k + 6.0); } // 最初の数人に、硬い大男を混ぜない
   let big = kindOf(own) == 2.0; let face = floor(u.cine.w) + step(hash(k + 21.0), fract(u.cine.w)); let size = (0.92 + 0.2 * hash(i * 3.1)) * select(1.0, 1.32, big) + 8.0 * face;
   var p = vec2f(cos(a), sin(a)) * r; if (rusher(own)) { let z = laneOf(own) + (hash(k + 13.0) - 0.4) * 3.0 * u.ex.w; p = vec2f(edge(z, 1.0) + (0.5 + 0.35 * u.crowd.y * hash(k + 17.0)), z); } // 押し寄せる敵は、画面の右のすぐ外から
-  return Foe(vec4f(p.x, 0.0, p.y, size), vec4f(0.0), vec4f(0.0, 0.0, own, floor(u.misc.z) * select(1.0, 3.0, big)));
+  return Foe(vec4f(p.x, 0.0, p.y, size), vec4f(0.0), vec4f(0.0, 0.0, own, floor(u.misc.z + hash(k + 33.0)) * select(1.0, 2.0, big)));
 }
 @compute @workgroup_size(64) fn init(@builtin(global_invocation_id) id: vec3u) { if (id.x < arrayLength(&foes)) { foes[id.x] = born(f32(id.x), 0.0); } }
-/** 粒の種類: 0 燠（灯へ帰る） 1 火花 2 羽・花びら 3 昇る灯 4 吸い込まれる塵 */
+/** 粒の種類: 0 魂（灯へ帰る） 1 火花 2 羽・花びら 3 昇る灯 4 吸い込まれる塵 */
 @compute @workgroup_size(64) fn emit(@builtin(global_invocation_id) id: vec3u) {
   let n = f32(id.x); var j = 0u; loop { if (j >= 16u) { return; } if (n < u.spout[j * 4u].w) { break; } j++; }
   let a = u.spout[j * 4u]; let b = u.spout[j * 4u + 1u]; let c = u.spout[j * 4u + 2u]; let d = u.spout[j * 4u + 3u];
@@ -244,7 +245,7 @@ fn born(i: f32, near: f32) -> Foe {
   if (id.x >= arrayLength(&bits)) { return; }
   var b = bits[id.x]; if (b.p.w <= 0.0) { return; }
   let dt = u.view.w; b.p.w -= dt; b.p.x -= u.crowd.w * 0.86; b.p.z -= u.crowd.w * 0.5; let kind = b.c.w; let age = b.v.w - b.p.w; let s = f32(id.x) * 0.37; var v = b.v.xyz;
-  if (kind > 9.5) { // 燠
+  if (kind > 9.5) { // 魂
     let fl = floor((kind - 10.0) * 0.1); let q = hash(s + 3.0); let to = u.body.xyz - b.p.xyz; let l = length(to); let dir = to / max(l, 0.05); let side = vec3f(-dir.z, 0.0, dir.x); let k = sqrt(u.ex.w); let T = u.view.z;
     var wait = 0.35 + 0.45 * q; if (fl > 0.5 && fl < 2.5) { wait = 0.7 + 0.7 * q; } if (fl > 2.5 && fl < 4.5) { wait = 0.65 + 0.25 * q; } if (fl > 7.5) { wait = 0.8 + 0.3 * q; }
     if (age < wait) {
@@ -268,7 +269,7 @@ fn born(i: f32, near: f32) -> Foe {
   else if (kind < 2.5) { v = v * exp(-2.4 * dt) + vec3f(sin(u.view.z * 2.3 + s) * 2.6, -1.3 + cos(u.view.z * 3.1 + s) * 1.2, cos(u.view.z * 1.9 + s) * 1.4) * dt; }
   else if (kind < 3.5) { v = v * exp(-1.6 * dt) + vec3f(sin(u.view.z * 1.7 + s) * 2.4, 3.6, 0.0) * dt; }
   else { let to = u.light[0].xyz - b.p.xyz; let l = max(length(to), 0.2); v = v * exp(-0.6 * dt) + (to / l * 46.0 + vec3f(-to.z, 0.0, to.x) / l * 30.0) * dt; if (l < 0.6) { b.p.w = 0.0; } }
-  // 流れに乗る。羽と昇る灯はよく流され、火花と落ちたばかりの燠は少しだけ
+  // 流れに乗る。羽と昇る灯はよく流され、火花と落ちたばかりの魂は少しだけ
   if (u.flow4.z > 0.0) { let grip = select(select(select(0.0, 4.5, kind < 3.5), 3.0, kind < 1.5), select(0.0, 1.6, age < 0.6), kind > 9.5); let f = stream(b.p.xyz); let e = 1.0 - exp(-dt * grip * u.flow4.z); v = vec3f(mix(v.xy, v.xy * 0.75 + f, e), v.z); }
   b.v = vec4f(v, b.v.w); b.p = vec4f(b.p.xyz + v * dt, b.p.w); if (b.p.y < 0.03) { b.p.y = 0.03; b.v.y = abs(b.v.y) * 0.4; }
   bits[id.x] = b; if (b.p.w > 0.0) { live[atomicAdd(&shown.n, 1u)] = id.x; }
@@ -407,7 +408,7 @@ fn silhouette(w: vec2f, d: vec2f, flip: f32, sway: f32) -> f32 {
 }
 struct FoeV { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) s: vec4f, @location(2) w: vec4f, @location(3) @interpolate(flat) k: f32, @location(4) @interpolate(flat) band: f32, @location(5) n: vec2f };
 @vertex fn foeV(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> FoeV {
-  var o: FoeV; let f = foes[i]; if (f.s.x > 2.5) { o.p = vec4f(0.0, 0.0, 2.0, 1.0); return o; } let q = CORNER[v]; let kind = kindOf(f.s.z); let size = sizeOf(f.p.w);
+  var o: FoeV; let f = foes[i]; if (f.s.x > 2.5) { o.p = vec4f(0.0, 0.0, 2.0, 1.0); return o; } let halved = f.s.x > 0.5 && f.s.w < -0.5; let q = select(CORNER[v], (CORNER[v] - 0.5) * 1.7 + 0.5, halved); let kind = kindOf(f.s.z); let size = sizeOf(f.p.w);
   let H = 2.15 * size; var l = vec2f((q.x - 0.5) * 1.6125 * size, q.y * H); var frame = 8.0; let ally = allied(f32(i));
   if (f.s.x < 0.5) { frame = floor(fract(f.s.y * (1.0 + 0.4 * f.s.z) * (0.55 + u.crowd.z * 0.18) + f.s.z) * 8.0); }
   else { let a = f.s.y * f.v.w; let c = l - vec2f(0.0, H * 0.45); l = vec2f(c.x * cos(a) - c.y * sin(a), c.x * sin(a) + c.y * cos(a)) + vec2f(0.0, H * 0.45); }
@@ -416,14 +417,20 @@ struct FoeV { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) 
   if (f.s.x < 0.5 && !ally && !leads(f.p.w) && length(f.p.xz) < 4.2 * u.ex.w) { let beat = fract(f.s.y * (0.2 + 0.14 * hash(f.s.z * 3.7)) + hash(f.s.z * 8.3)); let wind = smoothstep(0.66, 0.78, beat) * (1.0 - smoothstep(0.79, 0.84, beat)); let hit = smoothstep(0.81, 0.86, beat) * (1.0 - smoothstep(0.9, 0.98, beat)); l = vec2f(l.x * (1.0 + 0.1 * hit) + l.y * (0.24 * wind - 0.5 * hit), l.y * (1.0 - 0.1 * wind - 0.14 * hit)); }
   l.x *= flip;
   o.p = project(f.p.xyz + vec3f(l.x, l.y - 0.05, 0.0)); if (f.p.z < 1.0 - u.cam.z) { o.p = vec4f(0.0, 0.0, 2.0, 1.0); }
-  o.uv = vec2f((frame + q.x) / 9.0, (kind + 1.0 - q.y) / 6.0); o.s = vec4f(f.s.xyz, f.p.y / H); o.w = vec4f(f.p.xz, o.p.w, q.y); o.k = select(select(0.0, 1.0, ally), 2.0 + min(1.0, f.v.w * 3.3), leads(f.p.w)); o.band = floor(f.p.w / 8.0); o.n = o.p.xy / max(o.p.w, 0.001); return o;
+  o.uv = vec2f((frame + q.x) / 9.0, (kind + 1.0 - q.y) / 6.0); o.s = vec4f(f.s.xyz, f.p.y / H); o.w = vec4f(f.p.xz, o.p.w, q.y); o.k = select(select(0.0, 1.0, ally), 2.0 + min(1.0, f.v.w * 3.3), leads(f.p.w)); if (halved) { o.k = -1.0; } o.band = floor(f.p.w / 8.0); o.n = o.p.xy / max(o.p.w, 0.001); return o;
 }
 @fragment fn foeF(i: FoeV) -> @location(0) vec4f {
-  let t = textureSampleBias(atlas, smp, i.uv, i32(i.band), -0.6); if (t.a < 0.45 || i.w.w + i.s.w < 0.0) { discard; } // 石畳より下は、見えない
+  var uv = i.uv; var seam = 0.0; var out = false;
+  if (i.k < -0.5) { // 真っ二つ。斬り口に沿って、上と下がずれていく
+    let a = 0.25 + (hash(i.s.z * 17.0) - 0.5) * 1.1; let d = vec2f(cos(a), sin(a)); let m = vec2f(-d.y, d.x); let c = vec2f((i.uv.x * 9.0 - 8.5) * 0.75, i.w.w - 0.46); let side = select(-1.0, 1.0, dot(c, m) > 0.0);
+    let s = 0.30 * (1.0 - exp(-i.s.y * 2.6)); let src = c - side * (d * s * -0.8 + m * s * 0.32); let on = dot(src, m) * side; seam = smoothstep(0.05, 0.0, on) * exp(-i.s.y * 2.2);
+    let q = vec2f(src.x / 0.75 + 0.5, src.y + 0.46); out = on < 0.0 || q.x < 0.02 || q.x > 0.98 || q.y < 0.01 || q.y > 0.99; uv = vec2f((8.0 + q.x) / 9.0, i.uv.y + (i.w.w - q.y) / 6.0);
+  }
+  let t = textureSampleBias(atlas, smp, uv, i32(i.band), -0.6); if (out || t.a < 0.45 || i.w.w + i.s.w < 0.0) { discard; } // 石畳より下は、見えない
   let l = lights(i.w.xy); let rim = t.g * t.g; let lit = 1.0 - u.tone.z * 0.75; var c = (vec3f(0.012, 0.011, 0.016) + u.fog.rgb * 0.12) * (0.035 + t.r * t.r * 2.8);
   c = c * (0.6 + 4.5 * min(l, vec3f(2.2))) + u.moon.rgb * rim * (0.05 + 0.42 * i.w.w * i.w.w) * lit + min(l, vec3f(1.6)) * rim * 0.42 + vec3f(3.2, 1.5, 0.3) * t.b;
-  if (i.k > 1.5) { c = c * 1.5 + u.gem.rgb * rim * 0.75 + vec3f(1.6, 1.3, 1.0) * (i.k - 2.0) * step(i.s.x, 0.5) * (0.12 + rim * 1.4 + t.r * 0.5); } // 群れの長は、縁が燠の色に光る
-  else { c += i.k * u.tint2.rgb * (rim * 0.9 + t.r * t.r * 0.35); }
+  if (i.k > 1.5) { c = c * 1.5 + u.gem.rgb * rim * 0.75 + vec3f(1.6, 1.3, 1.0) * (i.k - 2.0) * step(i.s.x, 0.5) * (0.12 + rim * 1.4 + t.r * 0.5); } // 群れの長は、縁が魂の色に光る
+  else { c += vec3f(5.0, 0.5, 0.25) * seam + max(i.k, 0.0) * u.tint2.rgb * (rim * 0.9 + t.r * t.r * 0.35); }
   if (i.s.x < 0.5) { c = mix(c, vec3f(0.12, 0.125, 0.135) * (0.2 + t.r + rim * 1.6), u.ex.z * 0.85); }
   if (i.s.x > 0.5) { c += u.tint.rgb * exp(-i.s.y * 16.0) * (0.015 + 0.22 * t.r * t.r + 0.5 * rim); }
   if (i.s.x > 1.5) { let k = (i.s.y - 0.45 - i.s.z * 0.3) / 0.75; let n = noise(i.uv * vec2f(9.0, 3.0) * 26.0) * 0.8 + i.w.w * 0.2; if (n < k) { discard; } c += mix(vec3f(3.4, 0.72, 0.09), u.tint.rgb * 2.0, 0.4) * smoothstep(0.08, 0.0, n - k) / (1.0 + u.crowd.x * 0.0003); }
@@ -437,7 +444,7 @@ struct BitV { @builtin(position) p: vec4f, @location(0) q: vec2f, @location(1) c
   let e = project(b.p.xyz + b.v.xyz * select(0.035, 0.06, kind > 0.5 && kind < 1.5)); var d = (e.xy / e.w - a.xy / a.w) * vec2f(u.view.x, 1.0); let L = length(d); d = select(vec2f(1.0, 0.0), d / max(L, 1e-5), L > 1e-4);
   var r = max(0.030 * (0.5 + h) * u.view.y / a.w, 0.0016); var len = min(L, 0.09);
   if (kind > 1.5 && kind < 2.5) { let t = u.view.z * (1.0 + h * 2.0) + h * 40.0; d = vec2f(cos(t), sin(t)); len = r * 3.2; r = r * (0.35 + 1.2 * abs(sin(t * 1.7))); }
-  if (kind > 9.5) { // 燠。形ごとに、向きと細長さを変える
+  if (kind > 9.5) { // 魂。形ごとに、向きと細長さを変える
     let sh = floor(kind - 10.0) % 10.0; let big = step(0.25, fract(kind)); r = max(0.042 * u.flow4.y * (0.65 + 0.6 * h) * (1.0 + big * 0.9) * (0.7 + 0.3 * u.ex.w) * u.view.y / a.w, 0.0022); let run = min(L * 0.32, 0.026);
     if (sh < 0.5) { r *= 0.6; len = max(run * 1.3, r); } else if (sh > 4.5 && sh < 5.5) { len = run; } else if (sh > 6.5 && sh < 7.5) { r *= 0.62; len = r * 2.6 + run; } else if (sh > 8.5) { len = r * 0.7 + run * 0.6; }
     else { let t = u.view.z * (1.5 + h * 3.0) * select(1.0, 0.0, sh > 1.5 && sh < 2.5) + h * 40.0; if (L < 0.02) { d = vec2f(cos(t), sin(t)); } len = run * 0.35; }
@@ -495,12 +502,16 @@ struct BossV { @builtin(position) p: vec4f, @location(0) uv: vec2f };
 @vertex fn bossV(@builtin(vertex_index) v: u32) -> BossV { let q = CORNER[v]; var o: BossV; let s = u.boss.z; let T = u.boss2.w; var l = vec2f((q.x - 0.5) * s * 1.15, q.y * s * 1.15 - s * 0.075); l.x += sin(T * 1.3) * 0.02 * l.y + l.y * (u.tone.x * 0.02); l.y *= 1.0 + 0.012 * sin(T * 2.1);
   o.p = project(vec3f(u.boss.x + l.x, l.y, u.boss.y)); o.uv = vec2f(q.x, 1.0 - q.y); return o; }
 @fragment fn bossF(i: BossV) -> @location(0) vec4f {
-  let w = vec2f(sin(i.uv.y * 16.0 + u.boss2.w * 2.4), cos(i.uv.x * 13.0 + u.boss2.w * 1.9)) * 0.0022 * smoothstep(0.2, 1.0, i.uv.y); let t = textureSampleLevel(bossTex, smp, i.uv + w, 0.0); if (t.a < 0.02) { discard; }
-  let e = textureSampleLevel(bossTex, smp, i.uv + w + vec2f(0.006, -0.008), 0.0).a; let rim = t.a * (1.0 - e); let l = lights(vec2f(u.boss.x - 1.0, u.boss.y));
+  // 斬られたあと。斜めの線から上が、線に沿って滑り落ちる（boss.w は、ずれの大きさ）
+  var uv = i.uv; let slip = u.boss.w; let nrm = vec2f(-0.33, 0.944); var seam = 0.0;
+  if (slip > 0.0) { let c = vec2f(0.5, 0.52); let up = uv - vec2f(0.944, 0.33) * slip * 0.42 + nrm * min(slip, 0.04) * 0.3; let d = dot(uv - c, nrm); let e = dot(up - c, nrm); if (e < 0.0) { uv = up; seam = smoothstep(0.02, 0.0, -e); } else if (d < 0.0) { discard; } else { seam = smoothstep(0.02, 0.0, d); } }
+  let w = vec2f(sin(uv.y * 16.0 + u.boss2.w * 2.4), cos(uv.x * 13.0 + u.boss2.w * 1.9)) * 0.0022 * smoothstep(0.2, 1.0, uv.y); let t = textureSampleLevel(bossTex, smp, uv + w, 0.0); if (t.a < 0.02) { discard; }
+  let e = textureSampleLevel(bossTex, smp, uv + w + vec2f(0.006, -0.008), 0.0).a; let rim = t.a * (1.0 - e); let l = lights(vec2f(u.boss.x - 1.0, u.boss.y));
   let ink = pow(t.rgb, vec3f(2.2)); let lit = min(mix(l, vec3f(dot(l, vec3f(0.3, 0.5, 0.2))), 0.45), vec3f(1.1)); // 光は絵の濃淡に掛ける（足すと、一色に潰れる）
   var c = ink * (0.6 + 1.2 * lit + u.tint.rgb * u.boss2.x * 0.7) + u.moon.rgb * rim * 0.7 + u.tint.rgb * u.boss2.x * rim * 1.5;
-  let hot = max(0.0, t.r - t.b * 1.6) * smoothstep(0.75, 1.0, t.r); c += vec3f(3.0, 1.1, 0.2) * hot;
-  let n = fbm(i.uv * 22.0) * 0.8 + (1.0 - i.uv.y) * 0.2; let k = u.boss2.y * 1.1; if (n < k) { discard; } c += (vec3f(3.4, 0.9, 0.14) + u.tint.rgb) * smoothstep(0.09, 0.0, n - k) * step(0.001, k);
+  let hot = max(0.0, t.r - t.b * 1.6) * smoothstep(0.75, 1.0, t.r); c += mix(vec3f(4.2, 0.12, 0.08), vec3f(3.0, 1.1, 0.2), smoothstep(0.2, 0.45, t.g)) * hot;
+  let n = fbm(uv * 22.0) * 0.8 + (1.0 - uv.y) * 0.2; let k = u.boss2.y * 1.1; if (n < k) { discard; } c += (vec3f(3.4, 0.9, 0.14) + u.tint.rgb) * smoothstep(0.09, 0.0, n - k) * step(0.001, k);
+  c += vec3f(5.0, 0.5, 0.35) * seam * exp(-slip * 1.6);
   return vec4f(mix(u.fog.rgb, c, 0.92) * t.a, t.a);
 }
 
@@ -515,7 +526,7 @@ struct FxV { @builtin(position) p: vec4f, @location(0) q: vec2f, @location(1) @i
   o.w = o.p.w / u.cam.z; if (o.p.w < 0.6) { o.p.w = 0.6; } o.p.z = 0.0; return o;
 }
 /** 芯の色。白に寄せるが、色は残す */
-fn hot(c: vec3f) -> vec3f { let m = max(c.r, max(c.g, max(c.b, 1e-3))); return pow(max(c, vec3f(0.0)) / m, vec3f(0.42)) * (0.75 + 0.45 * m); }
+fn hot(c: vec3f) -> vec3f { let m = max(c.r, max(c.g, max(c.b, 1e-3))); return pow(max(c, vec3f(0.0)) / m, vec3f(0.42)) * (0.75 + 0.45 * m) * min(1.0, m * 4.0); } // ごく暗い色は、芯も光らせない（黒い炎）
 /** 地面や空を走る、枝分かれした割れ目。1 に近いほど割れ目の中 */
 fn fissure(q: vec2f, sd: f32, reach: f32) -> f32 {
   let r = length(q); let a = atan2(q.y, q.x) + (noise(vec2f(r * 5.0 + sd * 9.0, sd)) - 0.5) * 1.5 + (noise(vec2f(r * 15.0, sd * 3.0)) - 0.5) * 0.35; var k = 0.0;
@@ -600,7 +611,7 @@ const NONE = vec4f(0.0);
     case 17u: { // 隠れる月。縁だけが燃える
       let g = smoothstep(0.0, 0.2, t) * smoothstep(1.0, 0.8, t); let R = 0.42; let d = r - R; let cor = exp(-max(0.0, d) * (7.0 - 4.0 * fbm(vec2f(a * 4.0, T * 0.3 + sd)))) * step(0.0, d); let ring = exp(-pow(d * 60.0, 2.0)); let bead = exp(-pow(length(q - vec2f(cos(0.9), sin(0.9)) * R) * 13.0, 2.0)); c = (col * cor * 1.1 + hot(col) * ring * 2.0 + hot(col) * bead * 5.0 * smoothstep(0.3, 0.5, t)) * g; al = smoothstep(0.01, -0.01, d) * g; }
     case 18u: { // 土煙
-      let n = fbm(q * 2.2 + vec2f(sd * 5.0, t * 1.2)); let m = smoothstep(1.0, 0.1, r + (n - 0.5) * 1.1); let g = smoothstep(0.0, 0.15, t) * o; c = col * m * (0.3 + n) * g; al = m * 0.55 * g; }
+      let n = fbm(q * 2.2 + vec2f(sd * 5.0, t * 1.2)); let m = smoothstep(1.0, 0.1, r + (n - 0.5) * 1.1); let g = smoothstep(0.0, 0.15, t) * o; c = col * m * (0.3 + n) * g; al = min(1.0, m * 0.55 * max(1.0, dark)) * g; } // 黒さを 1 より上げると、黒い煙になる
     case 20u: { // 稲妻
       let x = q.x * 0.5 + 0.5; let tk = floor(T * 26.0) + sd * 13.0; var y = q.y; let env = sin(clamp(x, 0.0, 1.0) * 3.14159); y += ((noise(vec2f(x * 7.0, tk)) - 0.5) * 1.1 + (noise(vec2f(x * 23.0, tk + 5.0)) - 0.5) * 0.45) * min(1.0, env * 2.5); let y2 = q.y + ((noise(vec2f(x * 9.0, tk + 9.0)) - 0.5) * 1.7) * env; let g = pow(o, 0.6); c = (hot(col) * smoothstep(0.045, 0.0, abs(y)) * 2.8 + col * exp(-abs(y) * 7.0) * 1.1 + hot(col) * smoothstep(0.02, 0.0, abs(y2)) * 0.9) * g; al = exp(-abs(y) * 5.0) * dark * g; }
     case 21u: { // 鎖
@@ -638,8 +649,9 @@ fn shout(c0: vec3f, n: vec2f) -> vec3f {
   let g = grit(q * vec2f(150.0, 84.0)) * 0.6 + grit(q * vec2f(330.0, 186.0)) * 0.4; q -= vec2f((g - 0.5) * 0.03, select(-0.05, 0.05, kind > 0.5 && kind < 1.5) * g) * z * z; if (abs(q.x - 0.5) > 0.5 || abs(q.y - 0.5) > 0.5) { return c0; }
   let s = textureSampleLevel(wordTex, smp, q, 0.0); let k = clamp((u.mind.y * 1.4 - s.g / max(s.r, 0.02)) / 0.4, 0.0, 1.0); let near = smoothstep(0.02, 0.42, s.b) * smoothstep(0.0, 0.25, u.mind.y) * (1.0 - z);
   let a = smoothstep(0.3, 0.7, s.r) * smoothstep(g * 0.8, g * 0.8 + 0.2, k) * smoothstep(z * 1.3 - 0.3, z * 1.3, g + 0.02); let hot = select(0.0, 1.0, kind > 0.5 && kind < 2.5); let tone = u.mind2.rgb / max(0.35, max(u.mind2.r, max(u.mind2.g, u.mind2.b)));
-  var c = c0 * (1.0 - near * mix(0.62, 0.8, hot)) + tone * s.b * hot * 0.2 * k * (1.0 - z); let edge = smoothstep(0.4, 0.0, abs(k - 0.5)) * step(0.001, k) + smoothstep(0.0, 0.4, z);
-  return mix(c, mix(tone, vec3f(1.0), 0.3) * (1.0 - 0.12 * (1.0 - hot)) + vec3f(0.5, 0.16, 0.0) * edge * hot, a);
+  let ask = step(kind, 0.5); // 問いは、青く光らせる
+  var c = c0 * (1.0 - near * mix(0.62, 0.8, hot)) + tone * s.b * (hot * 0.2 + ask * 0.55) * k * (1.0 - z); let edge = smoothstep(0.4, 0.0, abs(k - 0.5)) * step(0.001, k) + smoothstep(0.0, 0.4, z);
+  return mix(c, mix(tone, vec3f(1.0), 0.3 - 0.24 * ask) * (1.0 - 0.12 * (1.0 - hot)) * (1.0 + 0.7 * ask) + vec3f(0.5, 0.16, 0.0) * edge * hot, a);
 }
 struct Full { @builtin(position) p: vec4f, @location(0) n: vec2f };
 @vertex fn fullV(@builtin(vertex_index) i: u32) -> Full { let q = vec2f(f32((i << 1u) & 2u), f32(i & 2u)); return Full(vec4f(q * 2.0 - 1.0, 0.0, 1.0), vec2f(q.x, 1.0 - q.y)); }

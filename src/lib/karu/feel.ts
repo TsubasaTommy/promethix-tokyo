@@ -35,7 +35,7 @@ export function sparks(x: number, y: number, n: number, hue = '255, 160, 70', fo
 /** 何体斬ったか。数, 呼び名 */
 const RANKS: [number, string][] = [[100, '百鬼斬り'], [500, '五百鬼斬り'], [1e3, '千鬼斬り'], [5e3, '五千鬼斬り'], [1e4, '一万鬼斬り'], [5e4, '五万鬼斬り'], [1e5, '十万鬼斬り'], [5e5, '五十万鬼斬り'], [1e6, '百万鬼斬り'], [1e7, '千万鬼斬り'], [1e8, '一億鬼斬り']];
 export function createFeel(calm: boolean, onRank: (n: number) => void) {
-  const $ = (q: string) => document.querySelector<HTMLElement>(q)!, box = $('[data-chain]'), num = $('[data-chain-n]'), rank = $('[data-chain-rank]'), calls = $('[data-calls]'), band = $('[data-band]'), fell = $('[data-fell]');
+  const $ = (q: string) => document.querySelector<HTMLElement>(q)!, box = $('[data-chain]'), num = $('[data-chain-n]'), rank = $('[data-chain-rank]'), calls = $('[data-calls]'), band = $('[data-band]'), fell = $('[data-fell]'), cut = $('[data-cutin]'), prize = $('[data-spoils]'); let cutOff = 0;
   let total = 0, seen = 0, idle = 9, hit = 0, waits = 0, step = 0, ranked = 0, bandIn = 6, text = '', fellOff = 0, rebirthOff = 0, stillOff = 0, cuts: number[] = [], slash: number[] = [];
   /** 倒した相手の名を、すぐに片づける */
   const hush = () => { slash.forEach(cancel); cancel(fellOff); fell.hidden = true; };
@@ -77,6 +77,25 @@ export function createFeel(calm: boolean, onRank: (n: number) => void) {
       }
       gift.animate([{ opacity: 0, transform: 'translate(-50%, 26px)' }, { opacity: 1, transform: 'translate(-50%, 0)', offset: 0.1 }, { opacity: 1, transform: 'translate(-50%, 0)', offset: 0.88 }, { opacity: 0, transform: 'translate(-50%, -10px)' }], { duration: first ? 4400 : 3900, delay: at + (first ? 400 : 200), fill: 'both' });
       cancel(rebirthOff); rebirthOff = after(Math.max(T, gone), () => (el.hidden = true));
+    },
+    /** 必殺技の切り込み。斜めの帯が開いて、赤い目の絵と技の名が走り、斬り裂かれて閉じる。sec は出しておく秒 */
+    cutin(name: Word, art: string, hue: string, sec: number, /** 技の名の代わりに、悪魔の字を映す */ foreign = false) {
+      cancel(cutOff); cut.hidden = false; cut.style.setProperty('--hue', hue); cut.innerHTML = `<i style="background-image:url('${art}')"></i><u></u><b${foreign ? ' class="tongue"' : ''}>${ruby(name)}</b>`; const [pic, edge, word] = [...cut.children] as HTMLElement[], T = sec * 1000, ends = { duration: T, fill: 'both' as const };
+      if (calm) for (const n of [pic, edge, word]) n.animate([{ opacity: 0 }, { opacity: 1, offset: 0.12 }, { opacity: 1, offset: 0.85 }, { opacity: 0 }], ends);
+      else {
+        const thin = 'polygon(0 61%, 0 61%, 0 63%, 0 63%)', line = 'polygon(0 61%, 100% 37%, 100% 39%, 0 63%)', wide = 'polygon(0 24%, 100% 0, 100% 76%, 0 100%)';
+        pic.animate([{ clipPath: thin }, { clipPath: line, offset: 0.09, easing: SLAM }, { clipPath: wide, offset: 0.2 }, { clipPath: wide, offset: 0.86, easing: 'ease-in' }, { clipPath: line, offset: 0.96 }, { clipPath: line, opacity: 0 }], ends);
+        pic.animate([{ backgroundSize: '128%', backgroundPosition: '66% 50%' }, { backgroundSize: '112%', backgroundPosition: '46% 46%', offset: 0.22, easing: 'linear' }, { backgroundSize: '106%', backgroundPosition: '40% 46%' }], ends);
+        edge.animate([{ opacity: 0, transform: 'scaleX(0)' }, { opacity: 1, transform: 'none', offset: 0.2 }, { opacity: 1, transform: 'none', offset: 0.86 }, { opacity: 0, transform: 'scaleY(.05)' }], ends);
+        word.animate([{ opacity: 0, transform: 'translateX(46vw) skewX(-16deg)' }, { opacity: 0, transform: 'translateX(46vw) skewX(-16deg)', offset: 0.16, easing: SLAM }, { opacity: 1, transform: 'translateX(1vw) skewX(-10deg)', offset: 0.3, easing: 'linear' }, { opacity: 1, transform: 'translateX(-1.6vw) skewX(-10deg)', offset: 0.87 }, { opacity: 0, transform: 'translateX(-30vw) skewX(-24deg)' }], ends);
+      }
+      cutOff = after(T, () => { cut.hidden = true; cut.replaceChildren(); });
+    },
+    /** 連鎖でまとめて得た魂。必殺技のときは中央に大きく、小さな連鎖は右に */
+    spoils(n: number, amount: string, big: boolean) {
+      prize.className = `spoils${big ? '' : ' is-small'}`; prize.innerHTML = `<b>魂 ＋${amount}</b><span>${n.toLocaleString('ja-JP')}体をまとめて喰らった</span>`; prize.getAnimations().forEach((a) => a.cancel());
+      prize.animate(calm ? [{ opacity: 0 }, { opacity: 1, offset: 0.1 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }] : [{ opacity: 0, transform: 'scale(1.9)' }, { opacity: 1, transform: 'scale(.96)', offset: 0.09, easing: OUT }, { opacity: 1, transform: 'none', offset: 0.8 }, { opacity: 0, transform: 'translateY(-26px)' }], { duration: big ? 2600 : 1700, easing: SLAM });
+      if (big && !calm) sparks(innerWidth / 2, innerHeight * 0.44, 44, '255, 90, 60', 2.4);
     },
     /** 奪った通り名を叫ぶ。字が、群れを斬って走る */
     shout(text: string, k: number, hue: string) {

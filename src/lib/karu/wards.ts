@@ -3,7 +3,7 @@
  *   flee  背を向けて、画面の外へ逃げ散る        gone  その場で煙になって消え、誰もいなくなる
  *   gale  気の嵐が画面の縁を回り、触れた敵が吹き飛ばされて入ってこられない        sink  石畳の下へ沈んでいく
  *   part  離れて近寄らない        kneel  離れた所で、ひざまずく
- * 動きそのものは gpu.wgsl の march、嵐の見た目は fluid.wgsl。消えた敵は、倒した数にも燠にも数えない。
+ * 動きそのものは gpu.wgsl の march、嵐の見た目は fluid.wgsl。消えた敵は、倒した数にも魂にも数えない。
  */
 export type Ward = 'flee' | 'gone' | 'gale' | 'sink' | 'part' | 'kneel';
 

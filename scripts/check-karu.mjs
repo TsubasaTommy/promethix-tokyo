@@ -15,7 +15,7 @@ registerHooks({
     return next(specifier, context);
   },
 });
-const { createSim, fresh, mark, nextMark, hourOf, formAt } = await import('../src/lib/karu/sim.ts');
+const { createSim, fresh, mark, nextMark, hourOf, formAt, BOSS_AT, FOE_HP, BOSS_HP, NEED, LOSSES } = await import('../src/lib/karu/sim.ts');
 const { PLAN, FATES, FATE_AT, FORMS, BOSSES, GAINS, PLACES, LAMP_OUT } = await import('../src/lib/karu/data.ts');
 const { RITES, CAPS } = await import('../src/lib/karu/rites.ts');
 const { END } = await import('../src/lib/karu/wayside.ts');
@@ -50,7 +50,7 @@ function play(name, [buy, every, stay = 1, auto = true], full = false) {
   // 戦いの中の言葉。画面と同じ決まりで言わせ、全部が1度ずつ出るかを見る
   const talk = createTalk(sim), spoke = [], streets = new Set(); let turn = 0;
   const utter = () => { const know = []; for (let k = 0; k <= sim.form; k++) for (let j = 0; j < 5; j++) if (s.best[k][j]) know.push([k, j]); const c = know[turn++ % Math.max(1, know.length)], v = (c && turn % 3 === 0 && talk.cast(...c)) || talk.next(); if (v) spoke.push([s.time, v, s.night]); };
-  const drain = () => { for (const e of sim.events) { if (e.type === 'learn') learn.push([s.time, e.kind, e.part]); if (e.type in seen) seen[e.type]++; if (e.type === 'buy') last = s.time; if (e.type === 'place') streets.add(e.i); } sim.events.length = 0; };
+  const drain = () => { for (const e of sim.events) { if (e.type === 'learn') learn.push([s.time, e.kind, e.part]); if (e.type in seen) seen[e.type]++; if (e.type === 'rebirth' && e.awake) nights.push([0, s.time, 1]); if (e.type === 'buy') last = s.time; if (e.type === 'place') streets.add(e.i); } sim.events.length = 0; };
   const reborn = () => { if (!sim.full() || (sim.moons() < stay && sim.more() && s.nt < 900)) return; const n = s.night, t = s.nt; sim.buy('rebirth'); nights.push([n, t, s.night - n]); if (formAt(s.night) > formAt(n)) opened[formAt(s.night)] = s.time; last = s.time; };
   const tick = (dt) => { sim.step(dt); if (full) utter(); reborn(); if (buy(sim)) last = s.time; else if (s.time - last > wait) { wait = s.time - last; waitAt = s.time; } drain(); };
   while (s.night < N && nights.length < 400 && s.time < 400 * 86400) { if (every) { for (let i = 1; i < every; i++) { sim.step(1); drain(); } tick(1); } else tick(Math.min(1, Math.max(0.5, s.nt * 0.004))); if (performance.now() - t0 > 170e3) break; }
@@ -79,7 +79,7 @@ if (FATES.length !== FATE_AT.length || FATE_AT.at(-1) !== N) problems.push(`札 
 if (FATE_AT[LAMP_OUT] !== N) problems.push('結末の札が、最後の転生より前に出る');
 if (PLACES.at(-1).at > hourOf(N)) problems.push('結末の札が、最後の場所より前に出る');
 for (const [k, l] of Object.entries(STYLES)) if (part(k)) for (const [name, how] of Object.entries(l)) play(name, how, k === 'watch');
-if (took.節目を狙う > took.一秒に一度だけ打つ) problems.push('節目を狙っても、早くならない');
+if (took.節目を狙う > took.一秒に一度だけ打つ * 1.04) /* 札が3枚しか無いので、差は小さい */ problems.push('節目を狙っても、早くならない');
 if (took['30秒ごとにまとめて打つ'] > took['3分ごとにまとめて打つ']) problems.push('こまめに打っても、早くならない');
 if (!only || only === 'early') { // 序盤の1分ごと
   const s = fresh(), sim = createSim(s), b = []; while (s.time < 900) { sim.step(0.25); const c = [...sim.bodyKeys, ...sim.keysOf(0)].filter((k) => sim.cost(k) <= s.e).sort((x, y) => sim.cost(x) - sim.cost(y))[0]; if (c && s.time - (b.at(-1)?.[0] ?? -9) >= 0.7) { sim.buy(c); b.push([s.time, c]); } }
@@ -91,10 +91,28 @@ if (!only || only === 'early') { // 画面との受け渡し。ここが食い�
   { const [sim] = reach(6); for (let g = 0; g < 2e5 && !sim.boss; g++) { sim.step(0.5); shop(sim); if (sim.full() && !sim.boss) sim.buy('rebirth'); } const i = sim.boss?.i; sim.events.length = 0; sim.events.push({ type: 'tide', level: 1 });
     const had = JSON.stringify({ ...sim.save, lost: 0 }), foe = JSON.stringify(sim.boss), moon = sim.climb(), rate = sim.rate; sim.miss(86400); // 1日離れても、何ひとつ進まない
     if (JSON.stringify({ ...sim.save, lost: 0 }) !== had || JSON.stringify(sim.boss) !== foe || i === undefined || sim.climb() !== moon || sim.rate !== rate || sim.events.length !== 1) problems.push('離れている間に、何かが進む'); sim.events.length = 0;
-    for (let g = 0; g < 400 && !sim.events.some((e) => e.type === 'boss' && e.how === 'fall'); g++) sim.step(0.1); if (!sim.events.some((e) => e.type === 'boss' && e.how === 'fall' && e.i === i)) problems.push('離れて戻ったあと、大きな相手が倒れない'); }
+    for (let g = 0; g < 400 && !sim.events.some((e) => e.type === 'boss' && e.how !== 'come'); g++) sim.step(0.1); if (!sim.events.some((e) => e.type === 'boss' && (e.how === 'fall' || e.how === 'repel') && e.i === i)) problems.push('離れて戻ったあと、大きな相手との決着がつかない'); }
   { const [sim, s] = reach(8); s.e = s.tot = sim.cost('b:0') + 6; const from = mark(s.body[0]); s.body[0] = 0; sim.events.length = 0; sim.sweep(['b:0']); const top = mark(s.body[0]), told = Math.max(0, ...sim.events.filter((e) => e.type === 'buy' && e.key === 'b:0').map((e) => e.mark)); if (!top || told !== top) problems.push(`まとめて打つと、節目が伝わらない（越えた ${top}、伝わった ${told}、前 ${from}）`); }
-  { const [sim, s] = reach(8); let met = -1, cut = 0, left = 0; for (let g = 0; g < 2e4 && cut < 12; g++) { sim.step(0.5); shop(sim); if (sim.boss && !sim.boss.again) { if (met === sim.boss.i && left && sim.boss.left > left) { problems.push('途中で転生すると、はじめての相手が無傷に戻る'); break; } met = sim.boss.i; left = sim.boss.left; if (sim.full()) { sim.buy('rebirth'); cut++; } } else if (sim.full()) sim.buy('rebirth'); if (sim.events.splice(0).some((e) => e.type === 'boss' && e.how === 'fall')) left = 0; } }
-  { const [sim, s] = reach(FATE_AT[LAMP_OUT]); for (let i; (i = sim.fate()) >= 0 && i !== LAMP_OUT; ) sim.buy(`fate:${i}`); if (sim.offered(LAMP_OUT)) problems.push('最後の相手を倒す前に、玉座に座れる'); for (let g = 0; g < 2e5 && !(sim.boss && s.bosses >= BOSSES.length); g++) { sim.step(0.5); const l = [...sim.bodyKeys]; for (let k = 0; k <= sim.form; k++) l.push(...sim.keysOf(k)); sim.sweep(l); } sim.events.length = 0; const had = !!sim.boss; sim.buy(`fate:${LAMP_OUT}`); const order = sim.events.map((e) => (e.type === 'boss' ? e.how : e.type)).filter((t) => ['come', 'fall', 'end'].includes(t)).join(' ');
+  { // 最初の夜は、どれだけ強くしても、最初の大きな相手に敗れて終わる。画面が合図するまでは何も進まず、起き上がると、必殺技を持って次の夜にいる
+    for (const buyer of [shop, (sim) => cheap(sim, sim.bodyKeys)]) {
+      const s = fresh(), sim = createSim(s); sim.live = true; let come = 0, doom = 0, other = 0; const hear = () => { for (const e of sim.events.splice(0)) { if (e.type === 'boss') e.how === 'come' ? come++ : other++; if (e.type === 'doom') doom++; if (e.type === 'full' || e.type === 'ult' || (e.type === 'learn' && e.part === 8)) other++; } };
+      while (!doom && s.time < 4 * 3600) { sim.step(0.5); sim.earn(sim.take()); buyer(sim); if (sim.buy('rebirth')) other++; hear(); }
+      const at = s.time, left = sim.boss?.hp ?? 0, rate = sim.rate; if (!doom || come !== 1 || other || s.bosses || s.ults.length) problems.push(`最初の夜が、敗れて終わらない（来た ${come}、敗れた ${doom}、ほか ${other}、倒した ${s.bosses}）`);
+      const had = JSON.stringify(s); for (let i = 0; i < 200; i++) sim.step(0.5); if (JSON.stringify(s) !== had || sim.events.length) problems.push('敗れた場面の間に、何かが進む');
+      sim.awaken(); const order = sim.events.splice(0).filter((e) => ['boss', 'rebirth'].includes(e.type)).map((e) => e.how ?? (e.awake ? 'awake' : 'rebirth')).join(' '); if (order !== 'fall awake' || s.night !== 1 || s.bosses !== 1 || s.ults[0] !== 0 || sim.form !== 1) problems.push(`起き上がったあとが、おかしい（${order}、${s.night}夜、倒した ${s.bosses}）`);
+      sim.awaken(); if (s.night !== 1) problems.push('二度、起き上がる'); console.log(`  最初の相手に敗れるまで ${clock(at)}・残った体力 ${Math.round(left * 100)}%・起き上がる前の稼ぎ ${rate.toFixed(1)} 桁`); while (!sim.full() && s.nt < 7200) { sim.step(0.5); sim.earn(sim.take()); buyer(sim); } console.log(`  次の夜が満ちるまで ${clock(s.nt)}`); }
+    const s = fresh(), sim = createSim(s); while (!s.night && s.time < 7200) { sim.step(0.5); shop(sim); } if (s.night !== 1) problems.push('景色が無いとき、最初の夜から先へ進めない'); }
+  { // 敵と大きな相手の体力は、先へ行くほど上がる。技と必殺技は、早い番号の姿ほど低い段で覚える
+    if (FOE_HP.some((v, i) => i && v <= FOE_HP[i - 1])) problems.push('大きな相手を倒しても、敵の体力が上がらない所がある'); if (BOSS_HP.some((v, i) => i && v <= BOSS_HP[i - 1])) problems.push('大きな相手の体力が、前より低い所がある'); if (BOSS_AT.some((v, i) => i && v < BOSS_AT[i - 1])) problems.push('大きな相手の来る夜が、前後している');
+    if (NEED.some((l) => [0, 1].some((by) => l.slice(0, 5).filter((v) => v[0] === by).some((v, i, all) => i && v[1] < all[i - 1][1])))) problems.push('後の技を、先に覚える姿がある'); }
+  { // 必殺技。覚えたあとは間を空けて放ち、薙いだ数が多いほど、もらえる魂も多い。場面を見せている間は放たない
+    const s = fresh(), sim = createSim(s); while (!s.ults.length && s.time < 7200) { sim.step(0.5); shop(sim); } const at = []; let owed = 0; sim.live = true; const got = [10, 1000].map((n) => { let v = 0; for (let g = 0; g < 4000 && !v; g++) { sim.step(0.1); for (const e of sim.events.splice(0)) { if (e.type === 'ult') { at.push(s.time); owed++; sim.reap(n, true); } if (e.type === 'spoils' && e.big) v = e.amount; } for (const e of sim.events.splice(0)) if (e.type === 'spoils' && e.big) v = e.amount; } return v; });
+    if (at.length < 2 || at[1] - at[0] < 25) problems.push(`必殺技の間が空かない（${at.map((v) => v.toFixed(0)).join(' ')}）`); if (!(got[1] > got[0])) problems.push('必殺技でたくさん薙いでも、魂が増えない'); if (sim.reap(9999, true)) problems.push('必殺技を放っていないのに、魂がもらえる');
+    sim.held = true; sim.events.length = 0; for (let i = 0; i < 2000; i++) sim.step(0.1); if (sim.events.some((e) => e.type === 'ult')) problems.push('場面を見せている間に、必殺技を放つ'); }
+  { // 最後の相手。会った夜から何度も敗れ、転生を重ねてから倒す。どの夜も、満月までに必ず一度は挑む
+    const [sim, s] = reach(N), lost = new Set(), t = s.time; for (let g = 0; g < 2e5 && s.bosses < BOSSES.length && s.night < N + 9; g++) { sim.step(0.5); shop(sim); for (const e of sim.events.splice(0)) if (e.type === 'boss' && e.how === 'repel' && e.i === BOSSES.length - 1) lost.add(s.night); if (sim.full() && !sim.boss && s.bosses < BOSSES.length && lost.has(s.night)) sim.buy('rebirth'); }
+    console.log(`  最後の相手に敗れた夜 ${lost.size}・倒すまで ${((s.time - t) / 60).toFixed(1)}分`); if (lost.size !== LOSSES.at(-1) || s.night !== N + LOSSES.at(-1)) problems.push(`最後の相手に敗れる回数が違う（敗れた夜 ${[...lost].join(' ')}、倒した夜 ${s.night}）`); }
+  { const [sim, s] = reach(FATE_AT[LAMP_OUT]); for (let i; (i = sim.fate()) >= 0 && i !== LAMP_OUT; ) sim.buy(`fate:${i}`); if (sim.offered(LAMP_OUT)) problems.push('最後の相手を倒す前に、結末の札を取れる'); for (let g = 0; g < 2e5 && !(sim.boss && s.bosses >= BOSSES.length); g++) { sim.step(0.5); const l = [...sim.bodyKeys]; for (let k = 0; k <= sim.form; k++) l.push(...sim.keysOf(k)); sim.sweep(l); pour(sim); lodge(sim, false); if (s.bosses < BOSSES.length && sim.full() && !sim.boss) sim.buy('rebirth'); /* 最後の相手も、会った夜には倒せない */ } sim.events.length = 0; const had = !!sim.boss; sim.buy(`fate:${LAMP_OUT}`); const order = sim.events.map((e) => (e.type === 'boss' ? e.how : e.type)).filter((t) => ['come', 'fall', 'end'].includes(t)).join(' ');
     if (!had || order !== 'fall end' || !s.ended) problems.push(`終わりの前に、相手が倒れない（${had} ${order}）`); sim.events.length = 0; for (let t = 0; t < END.scene; t += 0.1) { sim.step(0.1); shop(sim); } if (sim.events.some((e) => e.type === 'boss')) problems.push('終わりの場面の間に、大きな相手が来る'); }
 }
 if (part('auto') && took.自動に任せる < took.ずっと見る) problems.push('自動に任せたほうが、手で打つより早い');

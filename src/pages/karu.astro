@@ -1,6 +1,7 @@
 ---
 // 『名を刈る夜』（仮題）。大群を薙ぎ払いながら育てる、眺めるゲーム。中身は src/lib/karu/。
 // 会社サイトの背面のステージとは別の描画を持つので、Base.astro は使わない。検索には載せない
+import { company } from '../data/site';
 import '../styles/yoru-fonts.css';
 ---
 
@@ -35,6 +36,7 @@ import '../styles/yoru-fonts.css';
         <button type="button" class="title__story title__menu" data-menu-open>OPTIONS</button>
       </section>
       <section class="opening" data-opening aria-live="polite" hidden></section>
+      <section class="rouse" data-rouse aria-live="polite" hidden></section>
       <section class="movie" data-movie aria-label="はじまりの話" hidden><canvas></canvas><p aria-live="polite"></p><button type="button">とばす</button></section>
       <div class="fall" data-fall-veil aria-hidden="true"><i></i></div>
       <p class="narrow">Please open this night on a wide desktop screen.</p>
@@ -42,7 +44,7 @@ import '../styles/yoru-fonts.css';
       <div class="hud">
         <div class="gains" data-gains aria-hidden="true"></div>
         <div class="coin">
-          <p class="coin__ember"><span data-ember>0</span><ruby>燠<rt>おき</rt></ruby></p>
+          <p class="coin__ember"><span data-ember>0</span><ruby>魂<rt>たましい</rt></ruby></p>
           <p class="coin__rate" data-rate></p>
           <p class="coin__kills">倒した数 <span data-kills>0</span></p>
           <p class="coin__fates" data-fates></p>
@@ -57,6 +59,8 @@ import '../styles/yoru-fonts.css';
           <p class="chain" data-chain><b data-chain-n></b><span>体薙いだ</span><strong data-chain-rank></strong></p>
         </div>
         <div class="band" data-band aria-hidden="true"></div>
+        <div class="cutin" data-cutin aria-hidden="true"></div>
+        <p class="spoils" data-spoils aria-hidden="true"></p>
         <div class="fell" data-fell role="status" hidden></div>
         <div class="rebirth" data-rebirth role="status" hidden></div>
         <div class="boss" data-boss>
@@ -85,6 +89,7 @@ import '../styles/yoru-fonts.css';
           <div class="fuse" data-fuse><i></i></div>
           <div class="deck__main">
             <div class="deck__now" data-now></div>
+            <div class="arts" data-arts aria-label="覚えた技"></div>
             <div class="deck__gate" data-gate></div>
           </div>
         </div>
@@ -97,10 +102,14 @@ import '../styles/yoru-fonts.css';
       <section class="tree mirror" data-mirror role="dialog" aria-modal="true" aria-label="姿見" hidden></section>
 
       <section class="end" data-end hidden>
-        <h2>魔王は倒れた。</h2>
-        <p>椅子に座る。灯はもう要らない。<br />胸の奥がひとりでに光っている。</p>
-        <p>魔界にはじめて朝が来る。</p>
-        <button type="button" data-close-end>もう一度</button>
+        <div class="roll" data-roll aria-label="スタッフ">
+          <div class="roll__list">
+            <h2>名を刈る夜</h2>
+            {['企画', '物語', 'ゲームデザイン', '監督'].map((v) => <p><span>{v}</span><b lang="en">Tsubasa Yamamoto</b></p>)}
+          </div>
+          <p class="roll__made"><span>制作</span><b lang="en">{company.brandName}</b></p>
+        </div>
+        <h2 class="end__next" lang="en">To be continued</h2>
       </section>
 
       <section class="halt" data-menu role="dialog" aria-modal="true" aria-label="オプション" hidden>
@@ -159,12 +168,17 @@ import '../styles/yoru-fonts.css';
   .title__again { margin: 10px 0 26px; color: var(--dim); font-size: 16px; } .title__again:empty { display: none; }
   .title__go[data-sure] { color: var(--gold); }
   [data-card] .title :is(.title__go, .title__again, .title__story, .title__how) { visibility: hidden; }
+  /* はじまりの話の間は、後ろの題を見せない。話のあとは、暗いまま夜が始まる */
+  [data-state='movie'] .title { opacity: 0; visibility: hidden; transition: none; } [data-state='movie'] .fall { display: block; }
   [data-state='ready'] .title__load, [data-state='play'] .title__load { display: none; }
   [data-state='play'] .title { opacity: 0; visibility: hidden; transition-delay: 0.7s, 1.5s; }
   .narrow { display: none; position: fixed; inset: auto 0 12vh; text-align: center; padding: 0 24px; }
 
   .hud { position: fixed; inset: 0; opacity: 0; visibility: hidden; transition: opacity 1.6s ease 0.5s; pointer-events: none; }
   [data-state='play'] .hud { opacity: 1; visibility: visible; }
+  /* 必殺技の間は、数字と札を引っこめて、画面を景色に渡す */
+  .hud > :is(.coin, .way, .form, .titles, .act, .deck, .band) { transition: opacity .35s; } [data-strike] .hud > :is(.coin, .way, .form, .titles, .act, .band, .chief) { opacity: 0; } [data-strike] .hud > .deck { opacity: .14; }
+  [data-awaken] .hud > :not(.cutin) { opacity: 0 !important; visibility: hidden; }
   .hud button { pointer-events: auto; }
   .coin { position: absolute; left: 3vw; top: 3.4vh; text-shadow: 0 0 18px #000, 0 0 4px #000; font-variant-numeric: tabular-nums; }
   .coin::before { content: ''; position: absolute; z-index: -1; left: -4vw; top: -5vh; width: 460px; height: 270px; background: radial-gradient(ellipse 100% 100% at 0 0, rgba(3, 4, 8, 0.8), rgba(3, 4, 8, 0.5) 50%, transparent); }
@@ -207,7 +221,7 @@ import '../styles/yoru-fonts.css';
   .tongue { font-family: 'Karu Tongue'; font-size: 1.9em; line-height: 1.3; letter-spacing: -.32em; opacity: .8; }
   .mind { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   [data-plain] .mind { width: auto; height: auto; clip-path: none; left: 50%; top: 12vh; writing-mode: vertical-rl; font-size: 52px; letter-spacing: 0.1em; opacity: 0; transition: opacity 0.8s; } [data-plain] .mind.is-on { opacity: 1; }
-  .opening { position: fixed; inset: 0; z-index: 60; background: #020204; display: flex; flex-direction: row-reverse; justify-content: center; gap: 2.6vw; cursor: pointer; writing-mode: horizontal-tb; } .opening span { writing-mode: vertical-rl; align-self: center; white-space: nowrap; font-size: clamp(26px, 2.5vw, 44px); letter-spacing: 0.14em; line-height: 1.6; } .opening span + span { padding-top: 3em; }
+  .opening { position: fixed; inset: 0; z-index: 60; background: #020204; cursor: pointer; }
   /* 群れの上に浮かぶ言葉・空白の名札。名乗らない夜は名を墨で伏せ、最後のほうでは札の名が読み替わる */
   .whisper { position: absolute; inset: 0; pointer-events: none; } .whisper span { position: absolute; writing-mode: vertical-rl; white-space: nowrap; opacity: 0; color: #dfe6f5; font: 700 22px/1.4 var(--mincho); letter-spacing: 0.12em; text-shadow: 0 0 12px #000, 0 0 4px #000; }
   .whisper .is-tag { width: 13px; height: 25px; background: #cdb68c; box-shadow: 0 0 0 1.5px #2b2118, 0 0 14px rgba(255, 220, 160, 0.4); } .whisper .is-row { font-size: 19px; color: #e2c48c; }
@@ -246,6 +260,14 @@ import '../styles/yoru-fonts.css';
   .band { position: absolute; left: 0; right: 0; top: 13vh; height: 20vh; opacity: 0; display: grid; place-items: center; background: linear-gradient(90deg, rgba(3, 4, 8, 0.94), rgba(var(--hue), 0.5) 50%, rgba(3, 4, 8, 0.94)), #05060a; }
   .band b { font-size: clamp(58px, 7.4vw, 124px); font-weight: 900; line-height: 1.3; letter-spacing: 0.22em; color: #fff; text-shadow: 0 0 34px rgb(var(--hue)), 0 0 6px #000; } .band rt { font-size: 0.18em; }
 
+  /* 必殺技の切り込み。斜めの帯が開き、赤い目の絵が流れる */
+  .cutin { position: absolute; inset: 0; z-index: 4; overflow: hidden; pointer-events: none; --hue: 255, 90, 70; }
+  .cutin i { position: absolute; left: -6vw; right: -6vw; top: 27vh; height: 40vh; background: #050308 center 46% / cover no-repeat; clip-path: polygon(0 24%, 100% 0, 100% 76%, 0 100%); } .cutin i::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(3, 2, 6, 0.75), transparent 34% 62%, rgba(3, 2, 6, 0.82)); }
+  .cutin u { position: absolute; left: -6vw; right: -6vw; top: 27vh; height: 40vh; background: linear-gradient(90deg, transparent, rgb(var(--hue)) 20%, #fff 50%, rgb(var(--hue)) 80%, transparent); clip-path: polygon(0 23.2%, 100% -.8%, 100% 0.6%, 0 24.6%, 0 99.4%, 100% 75.4%, 100% 76.8%, 0 100.8%); }
+  .cutin b { position: absolute; right: 6vw; top: 43vh; font-size: clamp(60px, 8.6vw, 150px); font-weight: 900; line-height: 1.2; letter-spacing: 0.1em; white-space: nowrap; color: #fff; text-shadow: 0 0 40px rgb(var(--hue)), 0 0 12px rgb(var(--hue)), 0 0 5px #000; } .cutin rt { font-size: 0.17em; }
+  .spoils { position: absolute; left: 0; right: 0; top: 36vh; text-align: center; opacity: 0; pointer-events: none; color: #fff1e4; text-shadow: 0 0 30px #000, 0 0 8px #000; font-variant-numeric: tabular-nums; }
+  .spoils b { display: block; font-size: clamp(54px, 6.4vw, 108px); font-weight: 900; line-height: 1.2; color: #ffd9a0; } .spoils span { font-size: clamp(24px, 2vw, 34px); } .spoils.is-small { top: auto; bottom: 47vh; left: auto; right: 3vw; text-align: right; } .spoils.is-small b { font-size: clamp(28px, 2.6vw, 44px); } .spoils.is-small span { font-size: 19px; }
+
   /* 強化の札。焼けた鉄 */
   .deck { position: absolute; inset: auto 0 0; padding: 70px 3vw 0; background: linear-gradient(transparent, rgba(3, 4, 8, 0.74) 34%, rgba(3, 4, 8, 0.86)); }
   .deck__bar { display: flex; align-items: baseline; gap: 34px; min-height: 34px; text-shadow: 0 0 10px #000, 0 0 3px #000; }
@@ -261,7 +283,13 @@ import '../styles/yoru-fonts.css';
   .fuse i { position: absolute; inset: 0; transform: translateX(calc(var(--p, 0) * 100%)); } .fuse i::before { content: ''; position: absolute; left: -9px; top: -8px; width: 18px; height: 18px; border-radius: 50%; background: radial-gradient(circle, #fff7de 14%, rgba(255, 154, 76, 0.8) 34%, transparent 70%); }
   .fuse.is-full::before { background: linear-gradient(90deg, var(--ember), #fff1d8); }
   .deck__main { display: flex; justify-content: space-between; gap: 26px; height: 168px; }
-  .deck__now, .deck__gate { display: flex; gap: 7px; min-width: 0; } .deck__now { flex: 1; }
+  .deck__now, .deck__gate { display: flex; gap: 7px; min-width: 0; }
+  .deck__now .card { flex: 0 1 112px; } .deck__now .card b { font-size: 30px; } .deck__now .card i { font-size: 22px; } .deck__now .card__cost { font-size: 18px; } .deck__now .card--skill b { font-size: 24px; }
+  /* 覚えた技の並び。押すものではないので、札の形にしない */
+  .arts { flex: 1; min-width: 0; display: flex; align-items: flex-start; justify-content: center; gap: clamp(12px, 1.7vw, 30px); padding-top: 6px; text-shadow: 0 0 10px #000, 0 0 3px #000; }
+  .arts span { writing-mode: vertical-rl; white-space: nowrap; font-size: 17px; line-height: 1.3; letter-spacing: 0.08em; color: #8d93a2; } .arts .is-known { font-size: 23px; color: #dcd8cd; } .arts rt { font-size: 0.42em; }
+  .arts .is-ult.is-known { font-size: 26px; font-weight: 900; color: transparent; background: linear-gradient(to top, #ff5a4a calc(var(--p, 0) * 100%), #7d5a5e 0); background-clip: text; text-shadow: none; }
+
   .card { --edge: #434a59; --deep: #10131b; --cut: polygon(0 15px, 100% 0, 100% 100%, 0 100%); --mark: none; position: relative; flex: 0 1 78px; min-width: 46px; height: 190px; padding: 19px 4px 31px; display: flex; flex-direction: column; align-items: center; justify-content: space-between; color: #b6b9c3; background: var(--edge); clip-path: var(--cut); transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), color 0.2s; user-select: none; touch-action: manipulation; }
   .card::before, .card::after, .card em { content: ''; position: absolute; inset: 1.8px 1.5px 0; clip-path: var(--cut); pointer-events: none; }
   .card::before { background: linear-gradient(105deg, rgba(255, 255, 255, 0.07), transparent 42%), var(--deep); }
@@ -380,9 +408,21 @@ import '../styles/yoru-fonts.css';
   :is([data-form='6'], [data-form='7'], [data-form='8'], [data-form='9'], [data-form='10']) .big { left: 44vw; }
   .deck, .coin, .way, .form, .titles, .act { transition: opacity .4s; } .hud:has(.rebirth.is-still:not([hidden])) :is(.deck, .coin, .way, .form, .titles, .act) { opacity: 0; pointer-events: none; }
   .shout { position: absolute; z-index: 2; left: 16vw; top: 30vh; font-weight: 900; line-height: 1; white-space: nowrap; color: #fff; text-shadow: 0 0 40px rgba(var(--hue), .95), 0 0 8px rgba(var(--hue), 1); pointer-events: none; }
-  .end { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 24px; text-align: center; background: radial-gradient(60vw 46vh at 50% 50%, rgba(3, 4, 8, 0.93), rgba(3, 4, 8, 0.8) 45%, rgba(3, 4, 8, 0.3)); line-height: 2; }
-  .end h2 { font-size: clamp(30px, 3.6vw, 54px); font-weight: 900; }
-  .end button { font-size: 21px; border-bottom: 1px solid var(--ember); padding: 6px 2px; }
+  .end { position: fixed; inset: 0; z-index: 50; display: grid; place-content: center; justify-items: center; gap: 9vh; background: #020204; }
+  .end > :not(.roll) { opacity: 0; pointer-events: none; } .end.is-on > :not(.roll) { opacity: 1; pointer-events: auto; transition: opacity 3s 0.8s; }
+  /* 結びのスタッフロール。押している間は速く流れる（credits.ts） */
+  .roll { position: absolute; inset: 0; overflow: hidden; cursor: pointer; text-align: center; visibility: hidden; } .roll.is-on { visibility: visible; }
+  .roll__list { position: absolute; left: 0; right: 0; top: 100%; display: grid; gap: 15vh; } .roll__list h2 { font-size: clamp(52px, 6.4vw, 108px); font-weight: 900; letter-spacing: 0.2em; padding-left: 0.2em; margin-bottom: 10vh; }
+  .roll p { display: grid; gap: 1.5vh; } .roll span { font-size: 22px; letter-spacing: 0.2em; padding-left: 0.2em; color: var(--gold); } .roll b { font-size: clamp(30px, 3.2vw, 54px); font-weight: 700; letter-spacing: 0.06em; color: #f1e9dd; }
+  .roll__made { position: absolute; inset: 0; align-content: center; opacity: 0; } .roll__made b { font-size: clamp(40px, 5vw, 86px); }
+  /* 最初の夜の終わりに、画面を覆う絵と言葉（awake.ts） */
+  .rouse { position: fixed; inset: 0; z-index: 45; overflow: hidden; pointer-events: none; }
+  .rouse__lid { position: absolute; left: -10vw; right: -10vw; top: -14vh; height: 76vh; background: radial-gradient(ellipse 62% 100% at 50% 0, #010102 86%, transparent); } .rouse__lid::before { content: ''; position: absolute; inset: 0 0 24vh; background: #010102; } .rouse__lid.is-low { top: auto; bottom: -14vh; background: radial-gradient(ellipse 62% 100% at 50% 100%, #010102 86%, transparent); } .rouse__lid.is-low::before { inset: 24vh 0 0; }
+  .rouse__black { position: absolute; inset: 0; background: #010102; } .rouse__art { position: absolute; inset: 0; background: #010102 center / cover no-repeat; } .rouse__hate { position: absolute; inset: 0; z-index: 2; }
+  .rouse__hate { place-content: center; display: grid; font-weight: 900; font-size: clamp(90px, 13vw, 250px); letter-spacing: .1em; padding-left: .1em; line-height: 1; color: #e0201c; text-shadow: 0 0 40px rgba(200, 10, 10, 0.6); } .rouse__souls { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .rouse__low { position: absolute; left: 0; right: 0; bottom: 13vh; text-align: center; font-size: clamp(26px, 2.3vw, 40px); letter-spacing: 0.12em; color: #f1ece4; text-shadow: 0 0 4px #000, 0 0 16px #000, 0 0 34px #000; }
+  .cutin b.tongue { top: 9vh; right: 12vw; writing-mode: vertical-rl; font-size: clamp(90px, 11vw, 190px); letter-spacing: -.32em; line-height: 1; opacity: 1; } .end.is-gone > :not(.roll) { opacity: 0; transition: opacity 1.6s; }
+  .end h2 { font-size: clamp(34px, 4vw, 64px); font-weight: 700; letter-spacing: 0.12em; color: #f1e9dd; }
   @media (max-width: 1240px) { .card:not(.card--all):not(.is-tight) b { font-size: 18px; } .card:not(.card--all) .card__cost { font-size: 13px; } .deck__bar { gap: 18px; } .deck__all { gap: 14px; } }
   @media (max-height: 760px) { .deck__main { height: 146px; } .card:not(.card--all) { height: 168px; padding-top: 16px; } .card:not(.card--all) b { font-size: 17px; letter-spacing: 0; } .card.is-tight:not(.card--all) b { font-size: 14px; } .card.card--gate b { font-size: 26px; } .deck { padding-top: 46px; } .act { bottom: 232px; } .chain strong { font-size: 24px; } .line { bottom: 226px; } }
   /* オプション。止まった戦いを右に残し、左の暗がりに並べる */
