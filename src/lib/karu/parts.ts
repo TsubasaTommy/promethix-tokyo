@@ -5,9 +5,9 @@
 import { load, type P } from './art';
 import { clamp01 } from '../env';
 
-type Name = 'demonwing' | 'whitewing' | 'blackwing' | 'dragontail' | 'wolftail' | 'bonearm' | 'spikes' | 'starwing' | 'shadowarm' | 'bladewing';
+type Name = 'demonwing' | 'whitewing' | 'blackwing' | 'dragontail' | 'wolftail' | 'bonearm' | 'spikes' | 'starwing' | 'shadowarm' | 'bladewing' | 'kingwing';
 /** 付け根の場所（絵の幅・高さに対する割合） */
-const ROOT: Record<Name, [number, number]> = { demonwing: [0.94, 0.84], whitewing: [0.93, 0.86], blackwing: [0.94, 0.72], dragontail: [0.96, 0.26], wolftail: [0.95, 0.55], bonearm: [0.97, 0.12], spikes: [0.5, 0.98], starwing: [0.93, 0.86], shadowarm: [0.97, 0.12], bladewing: [0.93, 0.86] };
+const ROOT: Record<Name, [number, number]> = { demonwing: [0.94, 0.84], whitewing: [0.93, 0.86], blackwing: [0.94, 0.72], dragontail: [0.96, 0.26], wolftail: [0.95, 0.55], bonearm: [0.97, 0.12], spikes: [0.5, 0.98], starwing: [0.93, 0.86], shadowarm: [0.97, 0.12], bladewing: [0.93, 0.86], kingwing: [0.94, 0.72] };
 interface Part { n: Name; hip?: boolean; /** 体の高さを1とした長さ */ size: number; rot: number; /** しなり, 速さ, ずれ */ flap: [number, number, number]; far?: boolean; dx?: number; /** 同じ姿の中で、どこまで進んだら生えるか */ from?: number }
 const w = (n: Name, size: number, rot: number, far = false, from = 0, phase = 0): Part => ({ n, size, rot, flap: [0.16, 2.1, phase], far, from });
 const tail = (n: Name, size: number, rot: number, from = 0, phase = 0): Part => ({ n, hip: true, size, rot, flap: [0.2, 2.6, phase], from });
@@ -23,7 +23,7 @@ export const GROWN: Part[][] = [
   [w('demonwing', 1.25, 0.32, true, 0, 0.7), w('bladewing', 0.95, -0.35, true, 0.4, 1.4), w('demonwing', 1.3, 0.02), tail('dragontail', 0.9, 0.5, 0.2)],
   [w('blackwing', 1.25, 0.42, true, 0, 0.6), w('blackwing', 0.95, -0.4, true, 0.5, 1.2), w('whitewing', 1.22, 0.02), w('whitewing', 0.9, -0.55, false, 0.35, 1.7)],
   [w('starwing', 1.12, 0.5, true, 0, 0.6), w('starwing', 1.22, 0.02), arm('shadowarm', 1.1, -0.35, true, 0.3, 1), w('starwing', 1, -0.6, false, 0.5, 1.6), tail('dragontail', 0.95, 0.5, 0.15)],
-  [0, 1, 2, 3, 4, 5, 6].map((i) => arm('shadowarm', 1.15 + (i % 2) * 0.25, 1.15 - i * 0.33, i % 2 === 0, i * 0.02, i * 1.3)),
+  [w('kingwing', 1.4, 0.45, true, 0, 0.7), w('kingwing', 1.05, -0.45, true, 0.3, 1.4), w('kingwing', 1.42, 0.04)], // 話の結びの絵と同じ、黒と赤の翼
 ];
 
 export function createParts(K: number) {

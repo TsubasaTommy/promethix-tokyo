@@ -5,8 +5,7 @@
 import type { Pose, V3 } from './pose';
 import { load, type P } from './art';
 import { createGrain, type Grain } from './grain';
-import { createHabits, NONE, type Quirk } from './habits';
-import { createKin, type Body } from './kin';
+import { lampMood, NONE, type Quirk } from './habits';
 import { createParts } from './parts';
 import { clamp01 } from '../env';
 import sheets from './hero.json';
@@ -30,7 +29,7 @@ const bend = (a: V, goal: V, l1: number, l2: number, pole: V): [V, V] => {
   return [add(add(a, u, l1 * c), w, l1 * Math.sqrt(1 - c * c)), add(a, u, d)];
 };
 /** 武器の [長さ, 握る所（絵の左端からの割合）, 太さ, 柄の高さ（絵の上端からの割合。省くと真ん中）] */
-const ARMS = [[0.7, 0.1, 1], [0.86, 0.1, 1], [0.92, 0.1, 1.05], [0.98, 0.1, 1.1], [0.92, 0.1, 1.05], [0.96, 0.15, 1.1, 0.37], [1, 0.1, 1.05], [1.02, 0.1, 1], [1, 0.1, 1], [1.05, 0.1, 1]];
+const ARMS = [[0.7, 0.1, 1], [0.86, 0.1, 1], [0.92, 0.1, 1.05], [0.98, 0.1, 1.1], [0.92, 0.1, 1.05], [0.96, 0.15, 1.1, 0.37], [1, 0.1, 1.05], [1.02, 0.1, 1], [1, 0.1, 1], [1.05, 0.1, 1], [1.1, 0.1, 1.05]];
 /** 立体の姿勢を写す向き。真横から、少しだけこちらへ向ける */
 const YAW = 0.42;
 /** 絵の中の1ピクセルが、体のどれだけにあたるか */
@@ -62,7 +61,7 @@ export async function createHero(first: number, ahead = true) {
   };
   const grown = createParts(K); grown.want(first); await want(first);
   const scarf = Array.from({ length: 16 }, () => ({ x: 0, y: 0, ox: 0, oy: 0 }));
-  const grain = createGrain(Q), kin = createKin(Q), habits = createHabits(Q); let hand0: P = [0, 0];
+  const grain = createGrain(Q);
   const trail: { h: P; t: P; age: number; v: number }[] = []; // 剣の軌跡。手元と切っ先の、少し前までの場所
   let fresh = true, used = first, lean = 0, leanV = 0, old: P = [0, 0];
   let laid: ImageBitmap | null = null, laying = false;
@@ -71,11 +70,11 @@ export async function createHero(first: number, ahead = true) {
     /** 力尽きて倒れた絵（hero/fall.webp。最初の夜の終わりだけ）を読んでおく */ rest() { if (!laid && !laying) { laying = true; load('hero/fall').then((b) => { laid = b; }).catch(() => { laying = false; }); } },
     /** draw で描いた体を、倒れた絵に替える */
     lay() { if (!laid) return; const w = K * FALL.wide, h = (w * laid.height) / laid.width; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, HERO, HERO); g.drawImage(laid, HERO / 2 - w * FALL.mid, HERO - (BASE / SPAN) * HERO - h * FALL.foot, w, h); },
-    draw(p: Pose, dt: number, time: number, wind: number, form: number, titles: number, lampRgb: string, roll = 0, slash = 0, body: { ripe: number; big: number; spread: number; grain: Grain; speed: number; quirk?: Quirk; /** 姿見のとき。影も絵の中に描く */ mirror?: boolean }): { lamp: P; /** 部位の場所。grain.ts の並び */ spots: P[] } {
+    draw(p: Pose, dt: number, time: number, wind: number, form: number, titles: number, lampRgb: string, roll = 0, slash = 0, body: { ripe: number; big: number; spread: number; grain: Grain; speed: number; quirk?: Quirk }): { lamp: P } {
       if (art.has(form)) { if (form !== used) { used = form; for (const k of art.keys()) if (k !== form && k !== form + 1) { art.delete(k); asked.delete(k); } } } else void want(form).catch(() => {});
       if (ahead) { void want(form + 1).catch(() => {}); grown.want(form + 1); }
       const A = art.get(used)!, parts = SHEETS[used], k0 = K * UNIT;
-      g.setTransform(1, 0, 0, 1, 0, 0); if (body.mirror) grain.keep(canvas, dt); g.clearRect(0, 0, HERO, HERO); g.imageSmoothingQuality = 'high';
+      g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, HERO, HERO); g.imageSmoothingQuality = 'high';
       const cy = Math.cos(YAW), sy = Math.sin(YAW), X0 = HERO / 2, Y0 = HERO - (BASE / SPAN) * HERO, lift = form >= 8 ? 0.06 + Math.sin(time * 1.4) * 0.02 : 0;
       const S = (v: V): P => { const c = Math.cos(p.turn), s = Math.sin(p.turn), x = v[0] * c + v[2] * s, z = -v[0] * s + v[2] * c; return [X0 + (z * cy - x * sy) * K, Y0 - (v[1] + lift) * K]; };
       const hip: V = [p.hip[0], 0.53 + p.hip[1], p.hip[2]], H1 = (v: V) => add(hip, rot(v, p.hipR)), C1 = (v: V) => H1(add([0, 0.1, 0], rot(v, p.chestR)));
@@ -94,10 +93,8 @@ export async function createHero(first: number, ahead = true) {
       const nk = S(neck), hp = S(hip), hd = S(add(neck, rot([0, 0.12, 0.012], p.headR))), up = Math.atan2(nk[1] - hp[1], nk[0] - hp[0]);
 
       const back = S(C1([0, 0.17, -0.03])), rear = S(H1([0, 0.02, -0.05])), limbs = (far: boolean) => grown.draw(g, used, far, back, rear, up, face, thin, time, body.ripe, body.big, body.spread);
-      grain.begin(body.grain, lampRgb, time, dt, face); if (body.mirror) grain.shadow(g, HERO, Y0); grain.ground(g, Y0, [[S(aR), p.fR[1] < 0.025], [S(aL), p.fL[1] < 0.025]], (body.speed * HERO) / SPAN);
-      const own: Body = { neck: nk, shoulder: S(sR), head: hd, hip: hp, lamp: hp, floor: Y0, face, lean: ((up + 10.9956) % 6.2832) - 3.1416, speed: (body.speed * HERO) / SPAN, roll, busy: slash > 0 || Math.abs(roll) > 0.02, centre: [X0, Y0 - 1.05 * (HERO / SPAN)] };
-      kin.begin(time, dt, ...grain.kin); habits.begin(time, dt, body.quirk ?? NONE);
-      limbs(true); kin.behind(g, own); habits.behind(g, own);
+      grain.begin(body.grain, lampRgb, time, dt, face); grain.ground(g, Y0, [[S(aR), p.fR[1] < 0.025], [S(aL), p.fL[1] < 0.025]], (body.speed * HERO) / SPAN);
+      limbs(true);
       /* 外套。1枚の絵を縦に細く切り、先へ行くほど大きく波打たせる。根元はばねで遅れてついてくる */
       { const q = parts.cape, vx = fresh ? 0 : (nk[0] - old[0]) / Math.max(dt, 0.008) / K, vy = fresh ? 0 : (nk[1] - old[1]) / Math.max(dt, 0.008) / K, h = Math.min(dt, 1 / 30), goal = Math.max(-0.9, Math.min(0.9, vy * 0.22 - (wind - 0.7) * 0.12)); old = nk;
         leanV += ((goal - lean) * 70 - leanV * 9) * h; lean += leanV * h; const slow = Math.max(0.72, Math.min(1.16, 0.9 + wind * 0.08 + Math.abs(vx) * 0.03));
@@ -105,7 +102,7 @@ export async function createHero(first: number, ahead = true) {
         g.save(); g.translate(wx, wy); g.scale(k0 * face * thin, k0); g.rotate((Number.isFinite(tilt) ? tilt : 0) + lean); const slope = (d: number) => (d / 330) * (0.24 + 0.53 * (d / 330)), worst = slope(root); // 波の傾きの上限
         /* 帯の幅は、先端の 2px と同じずれに収まるだけ、根元へ向かって広げる。どの画素も2度ずつ重なる */
         for (let x = 0, step = 2; x < q[2]; x += step) { const d = Math.max(0, root - x), u = d / 330, y = Math.sin(time * 4.2 - d * 0.021) * 15 * u * u + Math.sin(time * 7.3 - d * 0.043) * 5 * u * u, sx = u > 0 ? 1 + (slow - 1) * Math.min(1, u) : 1; step = d ? Math.max(2, Math.min(12, Math.floor((2 * worst) / slope(d)))) : q[2] - x; const w = Math.min(d ? step * 2 : step, q[2] - x); for (let i = d ? 1 : 2; i > 0; i--) g.drawImage(A.body, q[0] + x, q[1], w, q[3], (x - root) * sx, y - top, w * sx, q[3]); }
-        const cloth = (x: number, y: number): P => { const d = Math.max(0, root - x), u = d / 330, sx = u > 0 ? 1 + (slow - 1) * Math.min(1, u) : 1; return [(x - root) * sx, y - top + Math.sin(time * 4.2 - d * 0.021) * 15 * u * u + Math.sin(time * 7.3 - d * 0.043) * 5 * u * u]; }; grain.cape(g, q[2], q[3], cloth); kin.cape(g, q[2], q[3], cloth);
+        const cloth = (x: number, y: number): P => { const d = Math.max(0, root - x), u = d / 330, sx = u > 0 ? 1 + (slow - 1) * Math.min(1, u) : 1; return [(x - root) * sx, y - top + Math.sin(time * 4.2 - d * 0.021) * 15 * u * u + Math.sin(time * 7.3 - d * 0.043) * 5 * u * u]; }; grain.cape(g, q[2], q[3], cloth);
         g.restore(); }
       limbs(false);
       /* 緋い布。倒した相手の通り名が縫い込まれ、最後まで残る */
@@ -130,12 +127,12 @@ export async function createHero(first: number, ahead = true) {
       put('thighR', S(jL), S(kL)); put('shinR', S(kL), S(aL)); put('thighF', S(jR), S(kR)); put('shinF', S(kR), S(aR));
       if (used === 7 && arm) for (let i = 0; i < 4; i++) { const an = -2.5 + i * 0.5; wield(arm, [nk[0] + Math.cos(an) * 104 * Q * face, nk[1] + Math.sin(an) * 92 * Q + Math.sin(time * 1.8 + i) * 6 * Q], face > 0 ? an + 0.15 : Math.PI - an - 0.15, 1, 0.42); } // 宙に浮く四本の剣
       put('torso', hp, nk, 0.86, 1.06, false, thin); put('head', [nk[0] + 0.01 * K * face, nk[1]], hd, 1, 1, false, 1);
-      grain.gaze(g, (body.speed * HERO) / SPAN); grain.tags(g, hp, (hp[0] - hand0[0]) / K); hand0 = hp;
+      grain.gaze(g, (body.speed * HERO) / SPAN);
       if (arm) wield(arm, a0, point, seen, 1, face);
       else { g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 1.6 * Q; g.beginPath(); g.moveTo(...a0); g.lineTo(...t); g.stroke(); }
       grain.blade(g, a0, t); grain.after(g, [S(sR), S(eR), S(wR), t], slash);
       /* 剣の軌跡。体の回転（roll）を戻した向きで覚えるので、宙返りの間も弧がつながる */
-      { const [cx, cyy] = own.centre, spin = (q: P, a: number): P => { const x = q[0] - cx, y = q[1] - cyy; return [cx + x * Math.cos(a) - y * Math.sin(a), cyy + x * Math.sin(a) + y * Math.cos(a)]; }, h = spin(a0, -roll), e = spin(t, -roll), b = trail.at(-1);
+      { const cx = X0, cyy = Y0 - 1.05 * (HERO / SPAN), spin = (q: P, a: number): P => { const x = q[0] - cx, y = q[1] - cyy; return [cx + x * Math.cos(a) - y * Math.sin(a), cyy + x * Math.sin(a) + y * Math.cos(a)]; }, h = spin(a0, -roll), e = spin(t, -roll), b = trail.at(-1);
         for (const q of trail) q.age += dt; while (trail.length && trail[0].age > 0.13) trail.shift();
         if (slash > 0) { let v = 0; if (b) { const A0 = Math.atan2(b.t[1] - b.h[1], b.t[0] - b.h[0]), l0 = Math.hypot(b.t[0] - b.h[0], b.t[1] - b.h[1]), l1 = Math.hypot(e[0] - h[0], e[1] - h[1]); let d = Math.atan2(e[1] - h[1], e[0] - h[0]) - A0; d = ((d + 9.4248) % 6.2832) - 3.1416; v = clamp01((Math.abs(d) / Math.max(dt, 0.004) - 11) / 14); /* 構え直すときの、ゆっくりした動きには引かない */ const m = Math.min(10, Math.ceil(Math.abs(d) / 0.12)); for (let i = 1; i < m; i++) { const u = i / m, x = b.h[0] + (h[0] - b.h[0]) * u, y = b.h[1] + (h[1] - b.h[1]) * u, l = l0 + (l1 - l0) * u, a = A0 + d * u; trail.push({ h: [x, y], t: [x + Math.cos(a) * l, y + Math.sin(a) * l], age: dt * (1 - u), v }); } } trail.push({ h, t: e, age: 0, v }); }
         g.globalCompositeOperation = 'lighter';
@@ -148,12 +145,11 @@ export async function createHero(first: number, ahead = true) {
 
       /* 腰の灯。絵の中の灯の場所に、光を重ねる */
       const tq = parts.torso, [ox, oy] = parts.lamp, la = up - face * Math.atan2(tq[7] - tq[5], tq[6] - tq[4]);
-      const lamp: P = [hp[0] + (ox * Math.cos(la) - oy * face * Math.sin(la)) * k0, hp[1] + (ox * Math.sin(la) + oy * face * Math.cos(la)) * k0], mood = habits.lamp(), glow = (40 + form * 3) * Q * Math.max(0.1, mood.k), dead = lampRgb === '0,0,0'; lamp[0] += mood.dx * Q * face; lamp[1] += mood.dy * Q;
+      const lamp: P = [hp[0] + (ox * Math.cos(la) - oy * face * Math.sin(la)) * k0, hp[1] + (ox * Math.sin(la) + oy * face * Math.cos(la)) * k0], mood = lampMood(body.quirk ?? NONE, time), glow = (40 + form * 3) * Q * Math.max(0.1, mood.k), dead = lampRgb === '0,0,0'; lamp[0] += mood.dx * Q * face; lamp[1] += mood.dy * Q;
       if (dead) { g.globalCompositeOperation = 'source-atop'; const q = g.createRadialGradient(...lamp, 4, ...lamp, 34 * Q); q.addColorStop(0, 'rgba(4,4,6,.96)'); q.addColorStop(1, 'rgba(4,4,6,0)'); g.fillStyle = q; g.fillRect(lamp[0] - glow, lamp[1] - glow, glow * 2, glow * 2); g.globalCompositeOperation = 'source-over'; }
       else { const q = g.createRadialGradient(...lamp, 1, ...lamp, glow); q.addColorStop(0, 'rgba(255,240,200,.75)'); q.addColorStop(0.14, `rgba(${lampRgb},.55)`); q.addColorStop(0.4, `rgba(${lampRgb},.16)`); q.addColorStop(1, `rgba(${lampRgb},0)`); g.fillStyle = q; g.fillRect(lamp[0] - glow, lamp[1] - glow, glow * 2, glow * 2); }
-      if (!dead) grain.fire(g, lamp, (body.speed * HERO) / SPAN); own.lamp = lamp; kin.front(g, own); habits.front(g, own, S(hL)); const mouth: P = [hd[0] + 30 * Q * face, hd[1] + 26 * Q]; grain.breath(g, mouth, (body.speed * HERO) / SPAN);
-      const mix = (a: P, b: P, u: number): P => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
-      return { lamp, spots: [mix(a0, t, 0.55), S(wR), mix(S(kR), S(aR), 0.6), [hp[0], hp[1] + 22 * Q], [hd[0] + 20 * Q * face, hd[1] + 12 * Q], mix(hp, nk, 0.62), [nk[0] - 95 * Q * face, nk[1] + 95 * Q], lamp, [X0 - 30 * Q * face, Y0 - 10 * Q], [mouth[0] + 6 * Q * face, mouth[1]], [own.shoulder[0] - 18 * Q * face, own.shoulder[1] - 16 * Q], [nk[0] - 24 * Q * face, nk[1] + 6 * Q], [hp[0] - 12 * Q * face, hp[1] + 4 * Q]] };
+      if (!dead) grain.fire(g, lamp, (body.speed * HERO) / SPAN); const mouth: P = [hd[0] + 30 * Q * face, hd[1] + 26 * Q]; grain.breath(g, mouth, (body.speed * HERO) / SPAN);
+      return { lamp };
     },
   };
 }

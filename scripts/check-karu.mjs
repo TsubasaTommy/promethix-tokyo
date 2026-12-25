@@ -37,7 +37,7 @@ const keen = (sim) => { pour(sim); lodge(sim); let n = 0; for (; n < 400; n++) {
 const STYLES = {
   watch: { ずっと見る: [shop, 0] },
   styles: {
-    節目を狙う: [keen, 0], 一秒に一度だけ打つ: [(sim) => { pour(sim); lodge(sim); return cheap(sim, keys(sim)); }, 0], 器を割り振らない: [(sim) => { lodge(sim); return sim.sweep(keys(sim)); }, 0],
+    節目を狙う: [keen, 0], 一秒に一度だけ打つ: [(sim) => { pour(sim); lodge(sim); return cheap(sim, keys(sim)); }, 0], 器をたまに割り振る: [(sim) => { if (sim.save.time % 45 < 1) pour(sim); lodge(sim); return sim.sweep(keys(sim)); }, 0],
     札を宿さない: [(sim) => { pour(sim); return sim.sweep(keys(sim)); }, 0], 体だけ打つ: [(sim) => { pour(sim); lodge(sim); let n = 0; while (n < 30 && cheap(sim, sim.bodyKeys)) n++; return n; }, 0], 
   },
   // 最初の夜だけ手で打ち、あとは転生と器と札だけを押す / 自動の強化を切って、手だけで打つ
@@ -110,12 +110,14 @@ if (!only || only === 'early') { // 画面との受け渡し。ここが食い�
     if (at.length < 2 || at[1] - at[0] < 15) problems.push(`必殺技の間が空かない（${at.map((v) => v.toFixed(0)).join(' ')}）`); if (!(got[1] > got[0])) problems.push('必殺技でたくさん薙いでも、魂が増えない'); if (sim.reap(9999, true)) problems.push('必殺技を放っていないのに、魂がもらえる');
     sim.held = true; sim.events.length = 0; for (let i = 0; i < 2000; i++) sim.step(0.1); if (sim.events.some((e) => e.type === 'ult')) problems.push('場面を見せている間に、必殺技を放つ'); }
   { // 最後の相手。会った夜から何度も敗れ、転生を重ねてから倒す。どの夜も、満月までに必ず一度は挑む
-    const [sim, s] = reach(N), lost = new Set(), t = s.time; for (let g = 0; g < 2e5 && s.bosses < BOSSES.length && s.night < N + 9; g++) { sim.step(0.5); shop(sim); for (const e of sim.events.splice(0)) if (e.type === 'boss' && e.how === 'repel' && e.i === BOSSES.length - 1) lost.add(s.night); if (sim.full() && !sim.boss && s.bosses < BOSSES.length && lost.has(s.night)) sim.buy('rebirth'); }
+    const [sim, s] = reach(N), lost = new Set(), t = s.time; let met = 0; for (let g = 0; g < 2e5 && s.bosses < BOSSES.length && s.night < N + 9; g++) { sim.step(0.5); shop(sim); for (const e of sim.events.splice(0)) if (e.type === 'boss' && e.i === BOSSES.length - 1) { if (e.how === 'come') met++; else if (e.how === 'repel') lost.add(s.night); } if (sim.full() && !sim.boss && s.bosses < BOSSES.length && lost.has(s.night) && s.nt > 70) sim.buy('rebirth'); }
+    if (met !== 1 + LOSSES.at(-1)) problems.push(`最後の相手が ${met} 回来る（${1 + LOSSES.at(-1)} 回のはず）`);
     console.log(`  最後の相手に敗れた夜 ${lost.size}・倒すまで ${((s.time - t) / 60).toFixed(1)}分`); if (lost.size !== LOSSES.at(-1) || s.night !== N + LOSSES.at(-1)) problems.push(`最後の相手に敗れる回数が違う（敗れた夜 ${[...lost].join(' ')}、倒した夜 ${s.night}）`); }
   { const [sim, s] = reach(FATE_AT[LAMP_OUT]); lodge(sim, false); if (sim.offered(LAMP_OUT)) problems.push('最後の相手を倒す前に、結末の札を取れる'); for (let g = 0; g < 2e5 && s.bosses < BOSSES.length; g++) { sim.step(0.5); shop(sim); if (sim.full() && !sim.boss) sim.buy('rebirth'); }
-    s.auto = false; s.fates = s.fates.filter((i) => i !== LAMP_OUT); s.ended = false; sim.events.length = 0; if (!sim.offered(LAMP_OUT) || !sim.buy(`fate:${LAMP_OUT}`) || !s.ended || !sim.events.some((e) => e.type === 'end')) problems.push('最後の相手を倒しても、結末へ行けない'); sim.events.length = 0; for (let t = 0; t < END.scene; t += 0.1) sim.step(0.1); if (sim.events.some((e) => e.type === 'boss' || e.type === 'rush')) problems.push('終わりの場面の間に、敵が来る'); }
-  { // 一度も触らなくても、最後まで行ける。中ボスは毎夜来て、倒すと魂と倍率が増える
-    const s = fresh(), sim = createSim(s), n = { rush: 0, slain: 0, leap: 0 }; while (!s.ended && s.time < 7200) { sim.step(0.1); for (const e of sim.events.splice(0)) if (e.type in n) n[e.type]++; } console.log(`  触らずに眺めて、結末まで ${clock(s.time)}・中ボスの波 ${n.rush}・倒した中ボス ${n.slain}・跳ね上がり ${n.leap}`); if (!s.ended || s.time > 25 * 60) problems.push(`触らずに眺めていると、25分までに終わらない（${clock(s.time)}、${s.night}夜）`); if (n.rush < N * 2 || n.slain < N * 6) problems.push(`中ボスが少ない（波 ${n.rush}、倒した ${n.slain}）`);
+    s.auto = false; s.fates = s.fates.filter((i) => i !== LAMP_OUT); s.ended = false; sim.events.length = 0; if (sim.full()) problems.push('最後の相手を倒したあとも、転生できてしまう'); if (!sim.offered(LAMP_OUT) || !sim.buy(`fate:${LAMP_OUT}`) || !s.ended || !sim.events.some((e) => e.type === 'end')) problems.push('最後の相手を倒しても、結末へ行けない'); sim.events.length = 0; for (let t = 0; t < END.scene; t += 0.1) sim.step(0.1); if (sim.events.some((e) => e.type === 'boss' || e.type === 'rush')) problems.push('終わりの場面の間に、敵が来る'); }
+  { // 30秒ごとに器だけ割り振れば、ほかは触らなくても、最後まで行ける。中ボスは毎夜来て、倒すと魂と倍率が増える
+    const s = fresh(), sim = createSim(s), n = { rush: 0, slain: 0, leap: 0 }; for (let i = 0; !s.ended && s.time < 7200; i++) { sim.step(0.1); if (i % 300 === 0) pour(sim); for (const e of sim.events.splice(0)) if (e.type in n) n[e.type]++; } console.log(`  器だけ割り振って、結末まで ${clock(s.time)}・中ボスの波 ${n.rush}・倒した中ボス ${n.slain}・跳ね上がり ${n.leap}`); if (!s.ended || s.time > 25 * 60) problems.push(`器だけ割り振っていると、25分までに終わらない（${clock(s.time)}、${s.night}夜）`); if (n.rush < N * 2 || n.slain < N * 6) problems.push(`中ボスが少ない（波 ${n.rush}、倒した ${n.slain}）`);
+    const w = fresh(), z = createSim(w); while (w.night < 3) z.step(0.5); if (w.rites.flat().some(Boolean)) problems.push('転生の器を、ひとりでに割り振っている'); z.reading = true; const n0 = w.night; for (let i = 0; i < 1200; i++) z.step(0.5); if (w.night !== n0) problems.push('器を開いている間に、ひとりでに転生した');
     const q = fresh(), t = createSim(q); while (q.night < 2) { t.step(0.1); } while (!t.pack || q.tide > 5) t.step(0.05); t.live = true; const was = [q.tot, q.tide, t.surge()]; t.slay(); if (q.tot <= was[0] || q.tide !== was[1] + 1 || t.surge() <= was[2]) problems.push('中ボスを倒しても、魂か倍率が増えない'); }
 }
 if (!only || only === 'early') { // 主人公の体力と、押し寄せる敵の数

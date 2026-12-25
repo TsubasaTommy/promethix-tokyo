@@ -7,14 +7,6 @@ export async function load(name: string, premultiplyAlpha: PremultiplyAlpha = 'd
 }
 /** 同じ番号からは、いつも同じ値（0〜1） */
 export const rnd = (n: number) => { const v = Math.sin(n * 91.7 + 3.1) * 43758.5453; return v - Math.floor(v); };
-/** 灰色の絵（4×4、1マス256）を1マスずつ切り出し、それぞれの色を掛ける */
-export async function tinted(name: string, tints: string[], size = 128): Promise<HTMLCanvasElement[]> {
-  const sheet = await load(name), cells = tints.map((tint, i) => {
-    const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d')!; g.imageSmoothingQuality = 'high'; const cut = () => g.drawImage(sheet, (i % 4) * 256, Math.floor(i / 4) * 256, 256, 256, 0, 0, size, size);
-    cut(); g.globalCompositeOperation = 'multiply'; g.fillStyle = tint; g.fillRect(0, 0, size, size); g.globalCompositeOperation = 'destination-in'; cut(); return c;
-  });
-  sheet.close(); return cells;
-}
 /** 群れの絵（r 明るさ / g 縁 / b 光る所）を、半分ずつ小さくした並びで。別スレッドが使えなければ、その場で作る */
 export function crowd(set = 0, steps = 6): Promise<ImageBitmap[]> {
   const url = new URL(`/karu/foes${set || ''}.webp`, location.href).href;

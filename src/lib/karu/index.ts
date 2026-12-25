@@ -6,9 +6,8 @@ import { createMenu } from './menu';
 import { TIDE_WARD, type Ward } from './wards';
 import { createBowl } from './bowl';
 import { CHIEFS } from './chiefs';
-import { createMirror } from './mirror';
 import { createWhisper } from './whisper';
-import { grainOf, TURNS } from './grain';
+import { TURNS } from './grain';
 import { createMind } from './mind';
 import { createAwake } from './awake';
 import { FINALE, LEARNED, movie, opening } from './movie';
@@ -28,7 +27,7 @@ import { add, CALL, createSim, FATE_TIMES, fresh, goalOf, HORDE, mark, type Even
 import { createOverture, type Overture } from './overture';
 import { createSound } from './sound';
 import { STAY } from './figures';
-import { createTree } from './tree';
+import { createGuide } from './guide';
 import { HEAVY } from './vfx';
 
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector<T>(q)!;
@@ -118,7 +117,7 @@ export async function start() {
   const notes = $('[data-notes]'), waiting: [Word, string][] = []; let noteIn = 0, over = 0;
   const note = (name: Word, text: string) => { waiting.push([name, text]); if (waiting.length > 3) { waiting.shift(); over++; } };
   const post = (dt: number) => {
-    if ((noteIn -= dt) > 0 || notes.children.length > 0 || scene?.meeting) return; let l = waiting.shift(); if (!l && over) { l = [['ほかの知らせ', 'ほかのしらせ'], `${over}つ。体の変化は、姿見で見られる`]; over = 0; } if (!l) return;
+    if ((noteIn -= dt) > 0 || notes.children.length > 0 || scene?.meeting) return; let l = waiting.shift(); if (!l && over) { l = [['ほかの知らせ', 'ほかのしらせ'], `${over}つ`]; over = 0; } if (!l) return;
     noteIn = 0.9; const n = document.createElement('p'); n.innerHTML = `<b>${ruby(l[0])}</b>${l[1]}`; notes.append(n);
     n.animate(calm ? [{ opacity: 0 }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.9 }, { opacity: 0 }] : [{ opacity: 0, transform: 'translateX(-18px)' }, { opacity: 1, transform: 'none', offset: 0.08 }, { opacity: 1, transform: 'none', offset: 0.9 }, { opacity: 0, transform: 'none' }], { duration: 4200 + l[1].length * 130, easing: 'ease-out' }).onfinish = () => n.remove();
   };
@@ -132,17 +131,14 @@ export async function start() {
 
   const deck = createDeck(sim, calm, (key) => void sim.buy(key)), purse = createPurse(sim, calm), store = () => write({ ...sim.save, e: add(sim.save.e, purse.held), tot: add(sim.save.tot, purse.held) }), feel = createFeel(calm, (n) => { scene?.wave(6 + n * 2, n > 2); sound?.cry('step', '20'); });
   let streak = 0, waveAt = 0; // 続けて打った回数と、最後に衝撃波を出した時刻
-  const tree = createTree($('[data-tree]'), sim, (f) => HUE[f], (key) => void sim.buy(key), ruby, calm), treeButton = $<HTMLButtonElement>('[data-tree-open]');
   const bowl = createBowl($('[data-bowl]'), $('[data-seals]'), sim, (f) => HUE[f], (key) => void sim.buy(key), ruby, calm), bowlButton = $<HTMLButtonElement>('[data-bowl-open]');
-  bowlButton.addEventListener('click', () => bowl.show());
-  const mirror = createMirror($('[data-mirror]'), sim, (f) => HUE[f], () => grainOf(sim.save, sim.form), ruby, calm), mirrorButton = $<HTMLButtonElement>('[data-mirror-open]'); mirrorButton.addEventListener('click', () => mirror.show());
-  treeButton.addEventListener('click', () => tree.show());
-  const closeAll = () => { tree.hide(); bowl.hide(); mirror.hide(); };
+  bowlButton.addEventListener('click', () => bowl.show()); const guide = createGuide($('[data-guide]'), bowlButton, bowl, $('[data-bowl]'), sim, () => store());
+  const closeAll = () => bowl.hide();
   // Esc。開いているものがあれば閉じ、無ければ止めてオプションを出す。話の間は、話をとばす（movie.ts）
-  addEventListener('keydown', (e) => { if (e.key !== 'Escape' || e.repeat || !['ready', 'play'].includes(root.dataset.state!)) return; e.preventDefault(); if (paused) pause(false); else if (tree.open || bowl.open || mirror.open) closeAll(); else pause(true); });
+  addEventListener('keydown', (e) => { if (e.key !== 'Escape' || e.repeat || !['ready', 'play'].includes(root.dataset.state!)) return; e.preventDefault(); if (paused) pause(false); else if (bowl.open) closeAll(); else pause(true); });
   // 全画面では、Esc がブラウザに取られて全画面が解けることがある。そのときも止める
   document.addEventListener('fullscreenchange', () => { menu.screen(); if (!document.fullscreenElement && playing) pause(true); });
-  addEventListener('keydown', (e) => { if (!playing || paused || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return; const key = e.key.toLowerCase(); if (e.key === 'Escape') return; else if (key === 'a') { if (!autoButton.hidden) turnAuto(); } else if (key === 'm') { tree.hide(); bowl.hide(); if (mirror.open) mirror.hide(); else if (!mirrorButton.hidden) mirror.show(); } else if (key === 't') { bowl.hide(); mirror.hide(); tree.open ? tree.hide() : tree.show(); } else if (key === 'u') { tree.hide(); mirror.hide(); bowl.open ? bowl.hide() : bowl.show(); } });
+  addEventListener('keydown', (e) => { if (!playing || paused || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return; const key = e.key.toLowerCase(); if (e.key === 'Escape') return; else if (key === 'a') { if (!autoButton.hidden) turnAuto(); } else if (key === 'u') { bowl.open ? bowl.hide() : bowl.show(); } });
   const el = { ember: $('[data-ember]'), rate: $('[data-rate]'), kills: $('[data-kills]'), horde: $('[data-horde]'), fates: $('[data-fates]'), place: $('[data-place]'), hours: $('[data-hours]'), form: $('[data-form]'), titles: $('[data-titles]'), boss: $('[data-boss]'), bossName: $('[data-boss-name]'), bossHp: $('[data-boss-hp]'), end: $('[data-end]') };
   let bossOf = -1, bossIn = 0, shownForm = -1, deckIn = 0, saveIn = 8, playing = false, boughtAt = 0;
   const formUp = (f: number) => { shownForm = f; el.form.innerHTML = ruby(FORMS[f].name); root.dataset.form = String(f); root.style.setProperty('--hue', HUE[f]); if (sound) sound.form = Math.min(2, f); };
@@ -193,11 +189,11 @@ export async function start() {
   /** 起き上がったあとの夜。必殺技の名・姿・はじめての器・自動の強化を、戦いが戻ってから、1つずつ伝える */
   const reborn = (e: Event & { type: 'rebirth' }) => {
     const r = REBIRTHS[e.layer], rite = RITES[e.layer]; victim = null; purse.drop(); closeAll(); formUp(e.form); if (!scene && rousing) spared(); sim.save.felled[0] ??= [Math.floor(sim.save.time), sim.place()];
-    after(scene ? 4600 : 0, () => { victim = [0, false]; }); after(scene ? 9000 : 200, () => { tell(FORMS[e.form].name, FORMS[e.form].note, 'big--form', 5); tell(ULTS[0].name, `必殺技<br>${ULTS[0].what}`, 'big--form', 5); if (e.gifts[e.layer]) tell(rite.name, `新しい器が開いた。${rite.what}`, 'big--skill', 4); say('死しても憎しみは忘れない。それが彼の呪いの力'); say(`${r.coin[0]}を手に入れた。`); say(`新しい樹「${FORMS[e.form].name[0]}の樹」が生えた。`); }); after(26000, taught); store();
+    after(scene ? 4600 : 0, () => { victim = [0, false]; }); after(scene ? 9000 : 200, () => { tell(FORMS[e.form].name, FORMS[e.form].note, 'big--form', 5); tell(ULTS[0].name, `必殺技<br>${ULTS[0].what}`, 'big--form', 5); if (e.gifts[e.layer]) tell(rite.name, `新しい器が開いた。${rite.what}`, 'big--skill', 4); say('死しても憎しみは忘れない。それが彼の呪いの力'); say(`${r.coin[0]}を手に入れた。`); }); after(26000, taught); store();
   };
   const on = (e: Event) => {
     scene?.react(e); if (e.type === 'doom') return doomed(); if (e.type === 'rebirth' && e.awake) return reborn(e); if (rousing && e.type === 'boss') return;
-    if (e.type === 'buy' && !e.auto) { scene?.lift(e.mark ? 0.09 : 0.022); deck.pulse(e.key, !!e.mark); tree.bought(e.key, !!e.mark); const t = now(); streak = t - waveAt < 700 ? streak + 1 : 0; if (e.mark || t - waveAt > 170) { waveAt = t; scene?.wave(streak, !!e.mark); } if (t - boughtAt > 60) { boughtAt = t; sound?.cry(e.mark ? 'step' : 'buy', String(e.level)); } }
+    if (e.type === 'buy' && !e.auto) { scene?.lift(e.mark ? 0.09 : 0.022); deck.pulse(e.key, !!e.mark); const t = now(); streak = t - waveAt < 700 ? streak + 1 : 0; if (e.mark || t - waveAt > 170) { waveAt = t; scene?.wave(streak, !!e.mark); } if (t - boughtAt > 60) { boughtAt = t; sound?.cry(e.mark ? 'step' : 'buy', String(e.level)); } }
     if (e.type === 'buy' && e.self) { deck.glow(e.key, !!e.mark); const t = now(); if (e.mark && e.felt && t - boughtAt > 1500) { boughtAt = t; sound?.cry('step', String(e.level)); } }
     if (e.type === 'learn' && (e.part === 8 || !sim.save.night || news.length < 1)) { const p = e.part === 8 ? ULTS[e.kind] : partOf(e.kind, e.part); tell(p.name, e.part === 8 ? `必殺技<br>${p.what}` : p.what, e.part === 8 ? 'big--form' : 'big--skill', e.part === 8 ? 2.8 : 2); }
     if (e.type === 'hone' && e.mark < 5 && !news.length && newsIn <= 0 && sim.once(`a${e.mark}`)) tell(partOf(e.kind, e.part).name, ART[e.mark - 1][1], 'big--skill', 3.4);
@@ -210,7 +206,7 @@ export async function start() {
     if (e.type === 'broken' && !scene?.over) { feel.surge(1, false); if (sim.once('broken')) tell(['押し切られた', ''], '体力が尽きて、魂の倍率が最初に戻る', 'big--boss', 3.2, true); else note(['押し切られた', ''], '魂の倍率が最初に戻る'); }
     if (e.type === 'tide' && !scene?.over && !sim.save.night) { const w = 0, l = SWELL[w]; /* 2つめの夜からは、倍率だけを見せる */ if (sim.once(`t${w}.${e.level}`)) { box.className = 'big'; tell(l[e.level - 1][0], l[e.level - 1][1], 'big--tide', 3.8, true, TIDE_WARD[w][e.level - 1]); } }
     if (e.type === 'buy' && e.mark && e.felt && e.mark < 5 && (!e.self || (!news.length && newsIn <= 0))) { const next = milestones(e.key).slice(0, e.mark).find(([id]) => sim.once(id)); if (next) tell(sim.name(e.key), next[1], 'big--skill', 3.4); /* まだ見せていない、いちばん手前の節目 */ }
-    if (e.type === 'fate') { tree.bought(`fate:${e.i}`, true); sound?.cry('fate'); note([FATES[e.i].name, ''], `得る魂がずっと${FATE_TIMES}倍になる`); }
+    if (e.type === 'fate') { sound?.cry('fate'); note([FATES[e.i].name, ''], `得る魂がずっと${FATE_TIMES}倍になる`); }
     if (e.type === 'settle' && sim.once('settle')) say('開いたままの札は、しばらくするとひとりでに宿る。');
     if (e.type === 'way' && sim.once(`y${e.i}`)) say(WAYS[e.i].sign);
     if (e.type === 'full' && sim.once(`f${e.layer}`)) { say(`${REBIRTHS[e.layer].why}。`); }
@@ -220,7 +216,7 @@ export async function start() {
     if (e.type === 'boss') { const b = BOSSES[e.i]; if (e.how === 'come') { if (!e.again && e.tries === 1) tell(b.name, e.i === BOSSES.length - 1 ? 'あの夜と同じ 赤い目だ' : '大きな悪魔が道をふさいだ', 'big--boss', 4, true); } else if (e.how === 'repel') { if (e.i === BOSSES.length - 1 && !e.again) { const n = DEFEATS.findIndex((_, i) => sim.once(`k${i}`)); after(scene ? 5200 : 0, () => tell(['敗れた', 'やぶれた'], DEFEATS[n] ?? '強くなってもう一度挑む', 'big--boss', 3.6, true)); } else if (!e.again) { tell(['押し返された', ''], e.sealed ? '傷がふさがっていく。この体では殺しきれない' : '力が足りない。強くなってもう一度挑む', 'big--boss', 3.6, true); if (e.sealed && sim.once('sealed')) say('転生して 体ごと強くなるしかない。'); } } /* 2度目からは、上の札の名だけ */ else { sim.save.felled[e.i] ??= [Math.floor(sim.save.time), sim.place()]; victim = [e.i, !!e.again]; } }
     if (e.type === 'rebirth') { feel.surge(1, true); feel.reset(); purse.drop(); queue.length = 0; showing = 0; line.classList.remove('is-on'); mind.leave(); if (victim && !victim[1]) mind.fell(victim[0]); victim = null; }
     if (e.type === 'rite') { const r = RITES[e.k]; feel.call(r.event, true, HUE[Math.min(10, e.k + 1)], e.first && newsIn <= 0); if (e.first) tell(r.event, r.tell, 'big--skill', 3); }
-    if (e.type === 'pour') { bowl.poured(e.k, e.j); sound?.cry(e.level % 5 ? 'buy' : 'step', '12'); }
+    if (e.type === 'pour') { bowl.poured(e.k, e.j); guide.poured(); sound?.cry(e.level % 5 ? 'buy' : 'step', '12'); }
     if (e.type === 'rebirth') {
       /** 最後の相手に敗れたあとの転生。憎しみだけが残る */ const dying = () => (sim.save.bosses === BOSSES.length - 1 && sim.save.said.includes('k0') ? DEATHS.find((_, i) => sim.once(`x${i}`)) : undefined);
       const r = REBIRTHS[e.layer], rite = RITES[e.layer], way = WAYS[e.way], clock = spanOf(e.layer, e.first, e.way, calm, !!scene), { aside, lead, body, from } = clock;
@@ -232,7 +228,7 @@ export async function start() {
       if (sim.save.rites[e.layer].every((v) => !v) && sim.rite.points(e.layer) === e.gifts[e.layer]) after(wait(6.5, body) * 1000, () => tell(rite.name, `新しい器が開いた。${rite.what}`, 'big--skill', 3.6));
       if (!scene) { formUp(e.form); if (e.first) tell(FORMS[e.form].name, FORMS[e.form].note, 'big--form', 4); }
       after(wait(10.5, body) * 1000, taught);
-      if (e.first) after((lead + 7) * 1000, () => { say(`${r.coin[0]}を手に入れた。`); say(`新しい樹「${FORMS[e.form].name[0]}の樹」が生えた。`); });
+      if (e.first) after((lead + 7) * 1000, () => say(`${r.coin[0]}を手に入れた。`));
     }
     if (e.type === 'end') { closeAll(); victim = null; quiet = newsIn = news.length = 0; box.className = 'big'; after(4400, () => mind.end()); after(END.card * 1000, () => void finale()); }
     if (e.type === 'rebirth' || e.type === 'boss' || e.type === 'fate') store();
@@ -259,10 +255,10 @@ export async function start() {
       sim.live = !!scene; if (!scene && purse.held > -90) purse.settle();
       if (!prelude) sim.step(raw); const l = sim.events.splice(0); l.forEach(on); if (!rousing) { bury(); if (!mind.on || showing > 0) speak(raw); } if (!rousing && mind.free && chatT <= 0 && !scene?.over) announce(raw); root.toggleAttribute('data-over', !!scene?.over); root.toggleAttribute('data-strike', !!scene?.striking); mind.look(); mind.frame(raw, (quiet -= raw) > 0 || (rousing && !waking) || (!!scene?.cine && !scene.over && !waking) || !!scene?.meeting || shellT > 0 || showing > 0 || (newsIn > 0 && mind.kind < 0)); root.toggleAttribute('data-mindful', mind.on); if (scene) scene.shine = mind.shine; post(raw); beside(raw); mutter(raw); if (scene) { scene.talking = !mind.free || chatT > 0; scene.waiting = newsIn > 0 || !!victim; } watch(raw); const t = scene?.tally() ?? { kills: 0, got: 0, born: 0 }; feel.frame(raw, t.kills, scene?.awed || scene?.warded); if (scene) purse.frame(raw, t, scene.crown, scene.gemHue);
       sound?.mood({ form: sim.form, learned: sim.save.best[sim.form].filter(Boolean).length, place: sim.place(), dawn: sim.save.ended, boss: !!scene?.fighting, awe: !!scene?.awed && !scene.meeting, hush: !!scene?.still || !!scene?.meeting || mind.on });
-      if ((deckIn -= raw) <= 0) { deckIn = 0.08; deck.draw(); autoLook(); bowl.draw(); bowlButton.hidden = !sim.rite.open(0); bowlButton.classList.toggle('is-news', sim.rite.any()); hud(); treeButton.classList.toggle('is-news', tree.news); mirrorButton.hidden = !sim.save.turns.length; mirrorButton.classList.toggle('is-news', mirror.news); }
+      if ((deckIn -= raw) <= 0) { deckIn = 0.08; deck.draw(); autoLook(); bowl.draw(); bowlButton.hidden = !sim.rite.open(0); { const n = bowl.spare; bowlButton.classList.toggle('is-spare', n > 0); if (n) bowlButton.dataset.spare = String(n); else delete bowlButton.dataset.spare; bowlButton.setAttribute('aria-label', n ? `転生の器、使える点が${n}` : '転生の器'); } sim.reading = bowl.open; guide.draw(sim.save.nt > 12 && root.dataset.awaken === undefined && !rousing && !waking && !scene?.cine && !scene?.meeting && !scene?.over && html.dataset.fall === undefined && now() > reading, newsIn <= 0 && !news.length && !mind.on); hud(); }
       if ((saveIn -= raw) <= 0) { saveIn = 8; store(); }
     }
-    if (started && !veiled) scene?.frame(raw); tree.frame(raw); mirror.frame(raw);
+    if (started && !veiled) scene?.frame(raw);
   };
   requestAnimationFrame(loop);
 
@@ -296,7 +292,7 @@ export async function start() {
   // 確認用: ?karu を付けると、window.karu から中身を触れる。skip(n) は n 回目の転生のあとまで早送りする（保存も書き換わる）
   if (Q.has('karu')) {
     const skip = (n: number, part = 0.5) => { sim.live = sim.stage = false; purse.settle(); const buyAll = () => { for (let i; (i = sim.fate()) >= 0 && i !== LAMP_OUT; ) sim.buy(`fate:${i}`); const k = [...sim.bodyKeys]; for (let j = 0; j <= sim.form; j++) k.push(...sim.keysOf(j)); sim.sweep(k); RITES.forEach((_, i) => sim.rite.open(i) && sim.buy(`p:${i}:all`)); }; for (let g = 0; g < 2e5 && (sim.save.night < n || sim.climb() < part); g++) { sim.step(Math.min(300, Math.max(1, sim.save.nt * 0.01))); buyAll(); if (sim.save.night < n && sim.full()) sim.buy('rebirth'); sim.events.length = 0; } scene?.debug.form(sim.form); scene?.debug.place(sim.place()); shownForm = -1; };
-    Object.assign(window, { karu: { pause, sim, purse, bowl, mirror, feel, get scene() { return scene; }, get sound() { return sound; }, mind, tree, skip, mark, lamp: LAMP_OUT, finale, go: begin, goal: goalOf } });
+    Object.assign(window, { karu: { pause, sim, purse, bowl, feel, get scene() { return scene; }, get sound() { return sound; }, mind, skip, mark, lamp: LAMP_OUT, finale, go: begin, goal: goalOf } });
   }
   document.body.dataset.ready = '1';
   // 404 の穴から落ちてきたときは（合図は karu.astro の先頭で受け取る）、NEW GAME をもう押しているので、釦を挟まない。初めてなら話から戦いへ、続きなら題から始まる

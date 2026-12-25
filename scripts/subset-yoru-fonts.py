@@ -15,7 +15,7 @@ spec.loader.exec_module(base)
 
 OUT = base.ROOT / 'public' / 'yoru' / 'fonts'
 CSS = base.SRC / 'styles' / 'yoru-fonts.css'
-NAMES = ('data.ts', 'index.ts', 'sim.ts', 'format.ts', 'tree.ts', 'deck.ts', 'feel.ts', 'rites.ts', 'bowl.ts', 'movie.ts', 'grain.ts', 'omens.ts', 'mirror.ts', 'chiefs.ts', 'husks.ts', 'ways.ts', 'whisper.ts', 'mind.ts', 'lines.ts', 'menu.ts', 'ults.ts', 'awake.ts')
+NAMES = ('data.ts', 'index.ts', 'sim.ts', 'format.ts', 'guide.ts', 'deck.ts', 'feel.ts', 'rites.ts', 'bowl.ts', 'movie.ts', 'grain.ts', 'omens.ts', 'chiefs.ts', 'husks.ts', 'ways.ts', 'whisper.ts', 'mind.ts', 'lines.ts', 'menu.ts', 'ults.ts', 'awake.ts')
 SOURCES = [base.SRC / 'pages' / 'karu.astro', *(base.SRC / 'lib' / 'karu' / n for n in NAMES)]
 FACES = [('Zen Old Mincho', 700), ('Zen Old Mincho', 900), ('Zen Kaku Gothic New', 400)]
 

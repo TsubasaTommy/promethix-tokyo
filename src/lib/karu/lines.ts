@@ -34,7 +34,7 @@ export const NATURES: string[][] = [
 export const DREADS: string[][] = [
   ['一人で来たぞ\n喰っていいか'], ['また来たぞ\nあいつだ'], ['竜か\nいや竜の骨だ'], ['重い音がする\n近い'], ['狼だ', '赤い目の\n狼がいる'], ['足音がしない\nどこだ', 'もう\n斬られている'], ['角がある\n仲間か', '仲間ではない'], ['目を合わせるな', '王が替わった'], ['上だ', '空から来るぞ'], ['門を閉めろ', 'あれは星か\nいや 歩いている'], ['陛下だ\nなぜ外にいる', '陛下が\n二人いる'],
 ];
-/** 大きな相手（data.ts の BOSSES の順）が、はじめて倒れるときの最後の言葉。これも読めない字で映し、姿見の通り名にも添える */
+/** 大きな相手（data.ts の BOSSES の順）が、はじめて倒れるときの最後の言葉。これも読めない字で映す */
 export const WISHES = ['あの夜の\n生き残りか', '飛べぬ翼は\n重かった', '空はもう\n閉じている', '腹の中で\nまだ鳴っている', '鍵は初めから\nかかっていない', '右は\nおまえにやる', '脱いでも脱いでも\n私だった', 'おまえの終わりも\n見えている', 'これで\n晴れる', 'やっと\n声が出た', '次は\nおまえが着ろ', '舟賃は\nいらない', '雨漏りは\n直しておいた', 'どれが顔か\n忘れた', '熱くて\n手放せなかった', 'やっと\n眠れる', '強いものに\n倒されたかった', '月は\n甘くなかった', '火は\nおまえが持て', '最後まで\n似なかった', '終わりの鐘を\n鳴らせ', '止まると\n静かだな', 'こんなに\n軽いのか', '厚みのあるやつは\n嫌いだ', 'ここまで来たのは\nおまえが二番目だ', '壁の向こうには\n何があった', '外は\n明るいか', 'その目は\n私の目だ'];
 /** 雑談。姿ごと。戦いながら、ふと漏らすこと */
 export const CHATS: string[][] = [
@@ -61,7 +61,7 @@ const ORDER: Say[][] = CHATS.map((chats, f) => {
   cards.forEach(([[ask, reply], i], n) => put(cards.length, n, 0.5, { kind: ASK, text: ask, reply, id: `q${i}` })); DREADS[f].forEach((text, i) => put(DREADS[f].length, i, 0.62, { kind: DREAD, text, id: `d${f}.${i}` })); chats.forEach((text, i) => put(chats.length, i, 0.3, { kind: CHAT, text, id: `c${f}.${i}` }));
   return l.sort((a, b) => a[0] - b[0]).map((v) => v[1]);
 });
-/** 戦いの中で言うもの。通しで約20分なので、物語に要るものだけに絞る。残りは、姿見で読める（kept） */
+/** 戦いの中で言うもの。通しで約20分なので、物語に要るものだけに絞る。残りは出さない */
 const SPOKEN = new Set('q1 q3 q4 q6 q7 q8 q12 q14 q15 q16 q17 q18 q19 q20 c0.1 c1.0 c1.1 c2.0 c3.0 c3.3 c4.0 c4.3 c5.0 c5.3 c6.3 c6.4 c7.0 c7.1 c8.2 c8.3 c9.2 c9.3 c10.0 c10.1 c10.2 p0 p1 p2 p5 p6 p7 p11 p17 n0.4 n1.4 n2.3 n3.2 n4.4 n5.3 n6.2 n7.4 n8.3 n9.2 n10.4 d4.1 d6.1 d7.1 d8.1 d10.1'.split(' '));
 /** つぶやきにするものは、雑談として出す */
 export const lowly = (text: string) => text.startsWith(LOW), plain = (text: string) => (lowly(text) ? text.slice(LOW.length) : text);
@@ -71,8 +71,6 @@ const everyLine = (): string[] => [...ORDER.flat().map((v) => v.id), ...NATURES.
 
 /** 戦いの中で出す言葉の印 */
 export const allLines = (): string[] => everyLine().filter((id) => SPOKEN.has(id) || id.startsWith('w'));
-/** 口に出さなかった言葉。いまの姿・着いた所までのぶん（姿見に並べる） */
-export const kept = (form: number, at: number): string[] => [...ORDER.slice(0, form + 1).flat().filter((v) => !SPOKEN.has(v.id) && v.kind !== DREAD).map((v) => (v.reply ? plain(v.reply) : v.text)), ...NATURES.slice(0, form + 1).flatMap((l, k) => l.map((_, j) => nature(k, j))).filter((v) => !SPOKEN.has(v.id)).map((v) => v.text), ...STREET.slice(0, at + 1).filter((_, i) => !SPOKEN.has(`p${i}`))].map((t) => t.replace(/\n/g, ' '));
 
 /** 次に何を言うか。返したものは、言ったことにする */
 export function createTalk(sim: Sim) {

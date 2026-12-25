@@ -42,7 +42,7 @@ export function createBowl(root: HTMLElement, row: HTMLElement, sim: Sim, hue: (
   /* 左上の印。器ごとに1つ増えていく。輪が満ちると、起こりが始まる */
   const seals: HTMLButtonElement[] = [];
   return {
-    show, hide, get open() { return open; },
+    show, hide, get open() { return open; }, /** いま見ている器 */ get at() { return k; }, /** まだ割り振っていない点の合計 */ get spare() { return opened().filter(sim.rite.ready).reduce((n, i) => n + sim.rite.points(i), 0); },
     /** 注いだ。輪の目盛りと札が光る */
     poured(i: number, j: number) { if (!open || i !== k) return; draw(); if (calm) return; ups.children[j].animate([{ transform: 'scale(1.06)', color: '#fff' }, {}], { duration: 260, easing: 'ease-out' }); const t = ticks[j].filter((q) => q.classList.contains('is-on')).at(-1); t?.animate([{ stroke: '#fff', strokeWidth: '34' }, {}], { duration: 420, easing: 'ease-out' }); $('seal').animate([{ transform: 'scale(1.09)' }, { transform: 'none' }], { duration: 300, easing: 'cubic-bezier(.1,.9,.2,1)' }); },
     draw() {
