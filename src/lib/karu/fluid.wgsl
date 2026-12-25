@@ -2,7 +2,6 @@
    速さの単位は、画面の高さを1として1秒に進む量。x は右、y は下が正。
    flow: xy 速さ, z 熱, w 膨らみ（爆発なら正、吸い込みなら負。圧力を解くときに使って、消える） / dye: rgb 光る色, a 煙の濃さ
    画面に居座らせない: 湧き続ける霧は置かない。煙も光も短く消え、動きの止まった煙は映さない（転生の溜めの間だけ、長く残す） */
-struct Fx { a: vec4f, b: vec4f, c: vec4f, d: vec4f };
 @group(0) @binding(1) var<storage, read> fxs: array<Fx>;
 @group(0) @binding(2) var<storage, read> foes: array<Foe>;
 @group(0) @binding(3) var smp: sampler;
@@ -13,8 +12,6 @@ struct Fx { a: vec4f, b: vec4f, c: vec4f, d: vec4f };
 @group(1) @binding(1) var tb: texture_2d<f32>;
 @group(1) @binding(2) var tc: texture_2d<f32>;
 struct Mote { p: vec4f, c: vec4f, v: vec4f }; // 場所, 残り, 寿命 / 色, 種 / 速さ, 体の気から出たか, 空き
-fn noise(p: vec2f) -> f32 { let i = floor(p); let f = p - i; return textureSampleLevel(noiseTex, tiled, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 256.0, 0.0).r; }
-fn fbm(p: vec2f) -> f32 { return noise(p) * 0.55 + noise(p * 2.13 + 7.1) * 0.29 + noise(p * 4.31 + 3.7) * 0.16; }
 fn step1() -> f32 { return min(u.view.w, 0.034); }
 /** 煙と光の消える速さ。動いていない所ほど早い */
 fn fading(sp: f32) -> f32 { return mix(0.8 + 1.0 * u.flow2.x + 3.0 * smoothstep(0.35, 0.03, sp), u.flow2.x, u.flow4.w); }
@@ -31,8 +28,9 @@ fn bodyAt(q: vec2f) -> f32 { if (any(q < vec2f(0.0)) || any(q > vec2f(1.0))) { r
 /** 体の気の強さ。u.moons.w は、技の直前などの噴き上がり（0〜1） */
 fn aura() -> f32 { return u.flow3.w * step(0.01, u.aura.w) + u.moons.w * 2.6; }
 
-struct Full { @builtin(position) p: vec4f, @location(0) n: vec2f };
-@vertex fn fullV(@builtin(vertex_index) i: u32) -> Full { let q = vec2f(f32((i << 1u) & 2u), f32(i & 2u)); return Full(vec4f(q * 2.0 - 1.0, 0.0, 1.0), vec2f(q.x, 1.0 - q.y)); }
+/** 主人公の絵の中の場所（heroUv）も添える。まっすぐな写し方なので、角で求めて間を取っても同じ値になる */
+struct Body { @builtin(position) p: vec4f, @location(0) n: vec2f, @location(1) q: vec2f };
+@vertex fn bodyV(@builtin(vertex_index) i: u32) -> Body { let f = whole(i); return Body(f.p, f.n, heroUv(f.n)); }
 fn px() -> vec2f { return 1.0 / vec2f(textureDimensions(ta)); }
 
 /** 画面の縁を回る嵐（払いの gale）。xy は回る向き、z は縁からの帯の強さ */
@@ -42,13 +40,13 @@ fn ring(n: vec2f) -> vec3f { let c = (n - 0.5) * 2.0; let e = length(c * vec2f(1
 @fragment fn curlF(i: Full) -> @location(0) vec4f { let h = px(); let l = textureSampleLevel(ta, smp, i.n - vec2f(h.x, 0.0), 0.0).y; let r = textureSampleLevel(ta, smp, i.n + vec2f(h.x, 0.0), 0.0).y; let t = textureSampleLevel(ta, smp, i.n - vec2f(0.0, h.y), 0.0).x; let b = textureSampleLevel(ta, smp, i.n + vec2f(0.0, h.y), 0.0).x;
   return vec4f(((r - l) - (b - t)) * 0.5 / h.y, 0.0, 0.0, 1.0); }
 /** 運ぶ・弱まる・浮く・渦を強める・風。ta 流れ, tb 渦, tc 煙 */
-@fragment fn advectF(i: Full) -> @location(0) vec4f {
+@fragment fn advectF(i: Body) -> @location(0) vec4f {
   let dt = step1(); let h = px(); let v0 = textureSampleLevel(ta, smp, i.n, 0.0).xy; let past = i.n - (v0 * dt - walked()) / wide();
   var s = textureSampleLevel(ta, smp, past, 0.0); var v = s.xy * exp(-dt * u.flow.z); let heat = s.z * exp(-dt * 1.7); let d = textureSampleLevel(tc, smp, i.n, 0.0);
   let c = textureSampleLevel(tb, smp, i.n, 0.0).r; let g = vec2f(abs(textureSampleLevel(tb, smp, i.n + vec2f(h.x, 0.0), 0.0).r) - abs(textureSampleLevel(tb, smp, i.n - vec2f(h.x, 0.0), 0.0).r), abs(textureSampleLevel(tb, smp, i.n + vec2f(0.0, h.y), 0.0).r) - abs(textureSampleLevel(tb, smp, i.n - vec2f(0.0, h.y), 0.0).r));
   let n = g / (length(g) + 1e-3); v += vec2f(n.y, -n.x) * clamp(c, -60.0, 60.0) * u.flow.x * h.y * dt * 10.0;
   v.y -= (heat * 2.2 + min(d.a, 1.6) * 0.35 * u.flow.y) * dt * 1.6;
-  let lift = bodyAt(heroUv(i.n)); if (lift > 0.01) { v.y -= lift * (3.0 + min(aura(), 4.0) * 5.0) * dt; } // 体の気は、昇る
+  let lift = bodyAt(i.q); if (lift > 0.01) { v.y -= lift * (3.0 + min(aura(), 4.0) * 5.0) * dt; } // 体の気は、昇る
   // 場所の風。大きさの違う渦が、ゆっくり入れ替わる
   let T = u.view.z; let q = i.n * wide() * 2.6; let e = 0.25; let f = vec2f(q.x + T * 0.11, q.y - T * 0.07); let a = fbm(f + vec2f(0.0, e)) - fbm(f - vec2f(0.0, e)); let b = fbm(f + vec2f(e, 0.0)) - fbm(f - vec2f(e, 0.0)); v += vec2f(a, -b) * u.flow.w * dt * 3.4;
   let g0 = ring(i.n); if (g0.z > 0.0) { let w = vec2f(g0.y, -g0.x); v += (g0.xy * 3.0 - w * 0.25 - v) * min(1.0, dt * 7.0) * g0.z; }
@@ -58,7 +56,20 @@ fn ring(n: vec2f) -> vec3f { let c = (n - 0.5) * 2.0; let e = length(c * vec2f(1
 @fragment fn divF(i: Full) -> @location(0) vec4f { let h = px(); let l = textureSampleLevel(ta, smp, i.n - vec2f(h.x, 0.0), 0.0).x; let r = textureSampleLevel(ta, smp, i.n + vec2f(h.x, 0.0), 0.0).x; let t = textureSampleLevel(ta, smp, i.n - vec2f(0.0, h.y), 0.0).y; let b = textureSampleLevel(ta, smp, i.n + vec2f(0.0, h.y), 0.0).y;
   return vec4f((r - l + b - t) * 0.5 - textureSampleLevel(ta, smp, i.n, 0.0).w * h.y, 0.0, 0.0, 1.0); }
 fn four(p: vec2i) -> vec4f { let m = vec2i(textureDimensions(ta)) - 1; return vec4f(textureLoad(ta, clamp(p - vec2i(1, 0), vec2i(0), m), 0).r, textureLoad(ta, clamp(p + vec2i(1, 0), vec2i(0), m), 0).r, textureLoad(ta, clamp(p - vec2i(0, 1), vec2i(0), m), 0).r, textureLoad(ta, clamp(p + vec2i(0, 1), vec2i(0), m), 0).r); }
-@fragment fn pressF(i: Full) -> @location(0) vec4f { let p = vec2i(i.p.xy); let f = four(p); return vec4f((f.x + f.y + f.z + f.w - textureLoad(tb, p, 0).r) * 0.25, 0.0, 0.0, 1.0); }
+/* 圧力をならす。ta 圧力, tb 湧き出し。16 四方ずつ、まわりの4マスも手もとに写し、そこで何回かならしてから書き戻す（1回ごとに画面全体を描くのと、同じ答えになる） */
+@group(1) @binding(3) var calm: texture_storage_2d<rgba16float, write>;
+/** 1度に手もとでならす回数。偶数で、4 まで */
+override TURNS: u32 = 4u;
+const RIM = 4; const TILE = 24; const CELLS = 576u;
+var<workgroup> held: array<f32, 1152>; var<workgroup> well: array<f32, 576>;
+@compute @workgroup_size(16, 16) fn pressC(@builtin(workgroup_id) g: vec3u, @builtin(local_invocation_index) li: u32) {
+  let z = vec2i(textureDimensions(ta)); let o = vec2i(g.xy) * 16 - RIM;
+  for (var k = li; k < CELLS; k += 256u) { let w = o + vec2i(i32(k) % TILE, i32(k) / TILE); if (all(w >= vec2i(0)) && all(w < z)) { held[k] = textureLoad(ta, w, 0).r; well[k] = textureLoad(tb, w, 0).r; } }
+  for (var r = 0u; r < TURNS; r++) { workgroupBarrier(); let a = (r & 1u) * CELLS; let b = CELLS - a; let e = i32(r) + 1;
+    for (var k = li; k < CELLS; k += 256u) { let c = vec2i(i32(k) % TILE, i32(k) / TILE); let w = o + c; if (any(c < vec2i(e)) || any(c >= vec2i(TILE - e)) || any(w < vec2i(0)) || any(w >= z)) { continue; }
+      let j = a + k; held[b + k] = (held[j - select(0u, 1u, w.x > 0)] + held[j + select(0u, 1u, w.x < z.x - 1)] + held[j - select(0u, 24u, w.y > 0)] + held[j + select(0u, 24u, w.y < z.y - 1)] - well[k]) * 0.25; } }
+  workgroupBarrier(); let c = vec2i(i32(li) % 16, i32(li) / 16) + RIM; let w = o + c; if (all(w < z)) { textureStore(calm, w, vec4f(held[c.y * TILE + c.x], 0.0, 0.0, 1.0)); }
+}
 /** ta 圧力, tb 流れ */
 @fragment fn projectF(i: Full) -> @location(0) vec4f { let p = vec2i(i.p.xy); let f = four(p); let v = textureLoad(tb, p, 0); return vec4f(v.xy - vec2f(f.y - f.x, f.w - f.z) * 0.5, v.z, 0.0); }
 
@@ -69,19 +80,18 @@ fn sharp(uv: vec2f) -> vec4f { let z = vec2f(textureDimensions(ta)); let s = uv 
   let k = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y; let p = vec2i(c - 0.5); let m = vec2i(z) - 1; let e = textureLoad(ta, clamp(p, vec2i(0), m), 0); let g = textureLoad(ta, clamp(p + vec2i(1, 0), vec2i(0), m), 0); let h = textureLoad(ta, clamp(p + vec2i(0, 1), vec2i(0), m), 0); let i = textureLoad(ta, clamp(p + 1, vec2i(0), m), 0);
   return clamp(r / k, min(min(e, g), min(h, i)), max(max(e, g), max(h, i))); }
 /** ta 煙, tb 流れ */
-@fragment fn dyeF(i: Full) -> @location(0) vec4f {
+@fragment fn dyeF(i: Body) -> @location(0) vec4f {
   let dt = step1(); let half0 = textureSampleLevel(tb, smp, i.n, 0.0).xy; let mid = i.n - (half0 * dt * 0.5) / wide(); let v = textureSampleLevel(tb, smp, mid, 0.0).xy; let past = i.n - (v * dt - walked()) / wide();
   var d = sharp(past); let hot0 = max(d.r, max(d.g, d.b)); let gone = fading(length(v)); d /= vec4f(vec3f(1.0 + dt * (gone + u.flow2.x + hot0 * mix(2.4, 5.0, u.flow4.w))), 1.0 + dt * (gone + d.a * mix(4.0, 0.9, u.flow4.w))); // 濃い所ほど早く冷める。技が重なっても、画面が光で埋まらない
   if (any(past < vec2f(0.0)) || any(past > vec2f(1.0))) { d *= 0.6; }
   let T = u.view.z;
   // 体の気。描かれている姿そのものから立ちのぼり、ちぎれて消える
-  let q = heroUv(i.n); let b = bodyAt(q); if (b > 0.01) { let w = smoothstep(0.42, 0.72, fbm(q * vec2f(26.0, 13.0) + vec2f(0.0, T * 2.4))); let hue = u.aura.rgb / max(max(u.aura.r, u.aura.g), max(u.aura.b, 1e-3)); let k = aura(); d += vec4f(hue * (2.5 + k * 13.0), 0.6 + k * 1.6) * min(1.0, k * 8.0) * b * w * dt; }
+  let q = i.q; let b = bodyAt(q); if (b > 0.01) { let w = smoothstep(0.42, 0.72, fbm(q * vec2f(26.0, 13.0) + vec2f(0.0, T * 2.4))); let hue = u.aura.rgb / max(max(u.aura.r, u.aura.g), max(u.aura.b, 1e-3)); let k = aura(); d += vec4f(hue * (2.5 + k * 13.0), 0.6 + k * 1.6) * min(1.0, k * 8.0) * b * w * dt; }
   return max(d, vec4f(0.0));
 }
 
 /* ── 技の光・主人公・倒れた人が、流れに力と色を足す ── */
 struct Push { @builtin(position) p: vec4f, @location(0) q: vec2f, @location(1) @interpolate(flat) ax: vec2f, @location(2) @interpolate(flat) ay: vec2f, @location(3) @interpolate(flat) i: u32 };
-const CORNER = array<vec2f, 6>(vec2f(0, 0), vec2f(1, 0), vec2f(0, 1), vec2f(0, 1), vec2f(1, 0), vec2f(1, 1));
 fn lay(f: Fx, q: vec2f) -> vec3f { let kind = f.c.y;
   if (kind < 9.5) { let ro = f.b.z; let k = vec2f(q.x * cos(ro) - q.y * sin(ro), q.x * sin(ro) + q.y * cos(ro)); let l = vec3f(k.x, k.y * sin(f.b.y), k.y * cos(f.b.y)) * f.a.w; let y = f.b.x; return f.a.xyz + vec3f(l.x * cos(y) - l.z * sin(y), l.y, l.x * sin(y) + l.z * cos(y)); }
   if (kind > 19.5 && kind < 24.5) { return mix(f.a.xyz, f.b.xyz, q.x * 0.5 + 0.5); }
@@ -129,7 +139,7 @@ fn work(i: Push) -> Work {
 /** 倒れた人は、宙を舞う間に煙へほどける */
 struct Fade { @builtin(position) p: vec4f, @location(0) q: vec2f, @location(1) c: vec4f, @location(2) v: vec2f };
 @vertex fn fadeV(@builtin(vertex_index) v: u32, @builtin(instance_index) n: u32) -> Fade {
-  var o: Fade; let f = foes[n]; if (f.s.x < 0.5 || f.s.x > 2.5) { o.p = vec4f(0.0, 0.0, 2.0, 1.0); return o; }
+  var o: Fade; let f = foes[order[arrayLength(&order) / 2u + n]];
   let c = seat(f.p.xyz + vec3f(0.0, 0.8, 0.0)); let e = seat(f.p.xyz + vec3f(0.0, 0.8, 0.0) + f.v.xyz * 0.05); let q = CORNER[v] * 2.0 - 1.0; let r = max(sizeOf(f.p.w) * 0.75 * u.view.y * 0.5 / c.z, 0.006); let at = c.xy + q * r / wide();
   o.p = vec4f(at.x * 2.0 - 1.0, 1.0 - at.y * 2.0, 0.0, 1.0); o.q = q; o.v = (e.xy - c.xy) * wide() * 20.0; let k = 1.0 / (1.0 + u.crowd.x * 0.0009); o.c = vec4f(u.gem.rgb * 0.5 * k, 0.3 * k + 0.03); return o;
 }
@@ -144,12 +154,12 @@ fn silk(uv: vec2f, v: vec2f, fine: f32) -> f32 { let sp = length(v); let d = v /
   let look = u.flow2.y; let h = px() * 1.5; let warp0 = (vec2f(noise(i.n * wide() * 60.0), noise(i.n * wide() * 60.0 + 31.0)) - 0.5) * h * 1.4; let n = i.n + warp0; let d = textureSampleLevel(ta, smp, n, 0.0); let l = textureSampleLevel(ta, smp, n - vec2f(h.x, 0.0), 0.0).a; let r = textureSampleLevel(ta, smp, n + vec2f(h.x, 0.0), 0.0).a; let t = textureSampleLevel(ta, smp, n - vec2f(0.0, h.y), 0.0).a; let b = textureSampleLevel(ta, smp, n + vec2f(0.0, h.y), 0.0).a;
   let grad = vec2f(r - l, b - t); let f = textureSampleLevel(tb, smp, i.n, 0.0); let sp = length(f.xy); let nor = normalize(vec3f(-grad * 5.0, 0.55)); let lamp = (seat(u.hero.xyz).xy - i.n) * wide(); let near = exp(-dot(lamp, lamp) * 5.0); let moon = normalize(vec3f(u.sky.x * 0.6 + 0.2, -0.75, 0.5)); let face = clamp(dot(nor, moon), 0.0, 1.0); let glow = clamp(dot(nor, normalize(vec3f(lamp, 0.25))), 0.0, 1.0);
   let alive = mix(smoothstep(0.05, 0.45, sp), 1.0, u.flow4.w); // 動いている煙だけを映す
-  var a = max(0.0, d.a * alive - 0.16 * (1.0 - u.flow4.w)); /* うすく広がった膜は見せない */ let lum = max(d.r, max(d.g, d.b)); let hue = d.rgb / max(lum, 1e-3); let tint = u.flow3.rgb; let thin = max(0.0, lum - 0.10 * (1.0 - u.flow4.w)); let lit = thin * thin / (0.35 + thin); var c = hue * lit / (1.0 + lit * 0.9); var al = 1.0 - exp(-a * u.flow2.z); var body = tint * (0.25 + 0.95 * face) + vec3f(1.0, 0.55, 0.2) * glow * near * 0.22;
+  var a = max(0.0, d.a * alive - 0.16 * (1.0 - u.flow4.w)); /* うすく広がった膜は見せない */ let lum = max(d.r, max(d.g, d.b)); let hue = d.rgb / max(lum, 1e-3); let tint = u.flow3.rgb; let thin = max(0.0, lum - 0.10 * (1.0 - u.flow4.w)); let lit = thin * thin / (0.35 + thin); var c = hue * lit / (1.0 + lit * 0.9); let z0 = a * 5.0 + lum * 2.0; let fz = max(fwidth(z0), 1e-3); if (a <= 0.0 && lum < 0.002) { return vec4f(0.0); } /* 煙も光も無い所は、ここで終わる */ var al = 1.0 - exp(-a * u.flow2.z); var body = tint * (0.25 + 0.95 * face) + vec3f(1.0, 0.55, 0.2) * glow * near * 0.22;
   if (look < 0.5) { let k = silk(i.n, f.xy, 90.0); c *= 0.7 + 0.5 * k; al *= 0.75 + 0.4 * k; }
   else if (look < 1.5) { let k = pow(1.0 - abs(sin(a * 7.0 + lum * 3.0 + u.view.z * 0.7)), 7.0) * smoothstep(0.04, 0.3, a + lum); body *= 0.7; c += tint * k * 1.5 + tint * pow(max(nor.x * moon.x + nor.z * 0.9, 0.0), 24.0) * al * 0.5; }
   else if (look < 2.5) { let e = lum * (1.0 + f.z * 0.5); /* 熱だけの所は光らせない */ c = hue * vec3f(1.0, 0.62, 0.42) * pow(e, 1.35) * 0.75 + vec3f(1.0, 0.75, 0.4) * smoothstep(1.2, 3.0, e) * 1.1; let k = silk(i.n, f.xy, 110.0); c *= 0.45 + 1.0 * k; body *= 0.55; c += vec3f(1.0, 0.28, 0.05) * f.z * 0.16 * a; }
   else if (look < 3.5) { let w = atan2(f.y, f.x); let hs = 0.5 + 0.5 * cos(w + vec3f(0.0, 2.1, 4.2)); c = mix(c, lit * (0.25 + hs) * 0.7, 0.5) * (0.6 + 0.7 * silk(i.n, f.xy, 120.0)); body *= (0.5 + hs); let g = noise(i.n * wide() * 420.0); c += vec3f(1.0) * smoothstep(0.93, 1.0, g) * al * 1.6; }
-  else if (look < 4.5) { let z = a * 5.0 + lum * 2.0; let e = abs(fract(z) - 0.5) / max(fwidth(z), 1e-3); let line = smoothstep(1.3, 0.3, abs(e - 0.0)) * step(0.05, a + lum); c = mix(vec3f(0.75), d.rgb, min(1.0, lum)) * line * 0.9; al = line * 0.6; body = vec3f(0.0); }
+  else if (look < 4.5) { let e = abs(fract(z0) - 0.5) / fz; let line = smoothstep(1.3, 0.3, abs(e - 0.0)) * step(0.05, a + lum); c = mix(vec3f(0.75), d.rgb, min(1.0, lum)) * line * 0.9; al = line * 0.6; body = vec3f(0.0); }
   else if (look < 5.5) { let k = silk(i.n, f.xy, 150.0); al *= 0.25 + 0.95 * k; body *= 0.35 + 1.25 * k; c *= 0.5 + 1.1 * k; }
   else if (look < 6.5) { let s1 = pow(max(dot(reflect(vec3f(0.0, 0.0, -1.0), nor), moon), 0.0), 18.0); let rim = pow(1.0 - nor.z, 2.0); body = tint * (0.12 + 0.35 * face + rim * 0.9); c += (tint + 0.35) * s1 * 1.9 * al; al = min(1.0, al * 1.35); }
   else { body = tint * (0.7 + 0.5 * face); c = body * al * 0.0 + vec3f(0.0); al = clamp(al + lum * 0.55, 0.0, 0.94); body = mix(body, vec3f(0.02), smoothstep(0.1, 1.1, lum)); }
@@ -162,6 +172,14 @@ fn silk(uv: vec2f, v: vec2f, fine: f32) -> f32 { let sp = length(v); let d = v /
    自分の速さを持って飛び、流れには後から巻かれる */
 @group(0) @binding(6) var<storage, read_write> motes: array<Mote>;
 @group(0) @binding(7) var<storage, read> seen: array<Mote>;
+/** 生きている粒の番号と、それを描くための間接描画の引数 */
+struct Alive { corners: u32, n: atomic<u32>, a: u32, b: u32 };
+@group(0) @binding(9) var<storage, read_write> alive: Alive;
+@group(0) @binding(10) var<storage, read_write> list: array<u32>;
+@group(0) @binding(11) var<storage, read> listed: array<u32>;
+/** 倒れて煙になる敵の番号は、後半にある（gpu.wgsl の sift） */
+@group(0) @binding(12) var<storage, read> order: array<u32>;
+fn enlist(i: u32) { list[atomicAdd(&alive.n, 1u)] = i; }
 fn hueOf(c: vec3f) -> vec3f { return c / max(max(c.r, c.g), max(c.b, 1e-3)); }
 fn spark(at: vec2f, v: vec2f, c: vec3f, life: f32, k: f32, own: f32) -> Mote { return Mote(vec4f(at, life, life), vec4f(c, hash(k + 2.0)), vec4f(v, own, 0.0)); }
 const NIL = Mote(vec4f(0.0), vec4f(0.0), vec4f(0.0));
@@ -196,22 +214,23 @@ fn fromFoe(k: f32, dt: f32, way: vec2f) -> Mote {
   return spark(c.xy + way * r * hash(k + 1.3) / wide(), clamp(e * (0.3 + 0.5 * h), vec2f(-0.9), vec2f(0.9)) + way * (0.06 + 0.42 * h * h), mix(hueOf(u.tint.rgb + u.gem.rgb), vec3f(1.0, 0.85, 0.6), 0.4 * h) * (0.8 + 0.8 * h), 0.2 + 0.55 * hash(k + 9.0), k, 0.0);
 }
 @compute @workgroup_size(64) fn floatC(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= arrayLength(&motes)) { return; } let dt = step1(); if (dt <= 0.0) { return; } var m = motes[id.x]; let k = f32(id.x) * 0.618 + fract(u.view.z * 7.13) * 91.0; let full = u.flow4.w; let a0 = hash(k + 6.3) * 6.2832; let way = vec2f(cos(a0), sin(a0));
+  if (id.x >= arrayLength(&motes)) { return; } let dt = step1(); var m = motes[id.x]; if (dt <= 0.0) { if (m.p.z > 0.0) { enlist(id.x); } return; } let k = f32(id.x) * 0.618 + fract(u.view.z * 7.13) * 91.0; let full = u.flow4.w; let a0 = hash(k + 6.3) * 6.2832; let way = vec2f(cos(a0), sin(a0));
   if (m.p.z <= 0.0) { let kin = id.x % 6u; var b = NIL;
     if (kin == 0u) { b = fromBody(k, dt, way); }
     else if (hash(k + 3.3) < full) { let at = vec2f(hash(k), hash(k + 3.7)); let d = textureSampleLevel(tb, smp, at, 0.0); let e = max(d.r, max(d.g, d.b)); if (hash(k + 5.1) * 3.0 < e * e * 8.0) { b = spark(at, textureSampleLevel(ta, smp, at, 0.0).xy, mix(hueOf(d.rgb), u.gem.rgb * 0.5, 0.2) * (0.35 + 0.6 * min(e, 1.5)), 0.7 + 1.9 * hash(k + 9.0), k, 0.0); } }
     else if (kin < 4u) { b = fromBlade(k, dt, way); } else { b = fromFoe(k, dt, way); }
-    if (b.p.z > 0.0) { motes[id.x] = b; } return;
+    if (b.p.z > 0.0) { motes[id.x] = b; enlist(id.x); } return;
   }
   let f = textureSampleLevel(ta, smp, m.p.xy, 0.0).xy; let q = m.p.xy * wide() * 9.0 + vec2f(m.c.w * 3.0, u.view.z * 0.6); let e = 0.3; let eddy = vec2f(noise(q + vec2f(0.0, e)) - noise(q - vec2f(0.0, e)), noise(q - vec2f(e, 0.0)) - noise(q + vec2f(e, 0.0)));
   var v = mix(m.v.xy, f, 1.0 - exp(-dt * mix(2.6, 14.0, full))); v += (eddy * 2.6 + vec2f(0.0, select(0.22, -0.30, m.v.z > 0.5 || u.flow.y > 1.0))) * dt * (1.0 - full);
   v += way * step(1.0 - dt * 5.0, hash(k + 13.0)) * 0.22 * (1.0 - full); // ときどき、ぱちっと向きを変える
   let off = any(m.p.xy < vec2f(-0.02)) || any(m.p.xy > vec2f(1.02));
-  motes[id.x] = Mote(vec4f(m.p.xy + (v * dt - walked()) / wide(), m.p.z - dt * select(1.0, 4.0, off), m.p.w), m.c, vec4f(v, m.v.zw));
+  let left = m.p.z - dt * select(1.0, 4.0, off); if (left > 0.0) { enlist(id.x); }
+  motes[id.x] = Mote(vec4f(m.p.xy + (v * dt - walked()) / wide(), left, m.p.w), m.c, vec4f(v, m.v.zw));
 }
 struct Dot { @builtin(position) p: vec4f, @location(0) q: vec2f, @location(1) c: vec3f };
 @vertex fn moteV(@builtin(vertex_index) v: u32, @builtin(instance_index) n: u32) -> Dot {
-  var o: Dot; let m = seen[n]; if (m.p.z <= 0.0) { o.p = vec4f(0.0, 0.0, 2.0, 1.0); return o; } let q = CORNER[v] * 2.0 - 1.0; let a = m.p.z / m.p.w; let sp = length(m.v.xy); let d = select(vec2f(1.0, 0.0), m.v.xy / max(sp, 1e-4), sp > 1e-3);
+  var o: Dot; let m = seen[listed[n]]; let q = CORNER[v] * 2.0 - 1.0; let a = m.p.z / m.p.w; let sp = length(m.v.xy); let d = select(vec2f(1.0, 0.0), m.v.xy / max(sp, 1e-4), sp > 1e-3);
   let r = (0.0009 + 0.0013 * m.c.w * m.c.w) * (1.0 + 1.1 * u.flow4.w) * mix(0.45 + 0.75 * a, 1.0, u.flow4.w); let at = m.p.xy + (d * q.x * (r + min(sp * 0.009, 0.014)) + vec2f(-d.y, d.x) * q.y * r) / wide();
   let wink = 0.35 + 1.5 * step(0.55, hash(floor(u.view.z * 22.0) * 0.37 + m.c.w * 91.0)); let shine = mix(min(1.0, (1.0 - a) * 12.0) * a * wink * 1.3, sin(a * 3.14159) * (0.7 + 0.8 * step(0.8, fract(m.c.w * 7.0 + u.view.z * 2.0))), u.flow4.w); // 生まれてすぐ光り、またたきながら消える
   o.p = vec4f(at.x * 2.0 - 1.0, 1.0 - at.y * 2.0, 0.0, 1.0); o.q = q; o.c = m.c.rgb * shine * (1.0 - 0.95 * u.mind.x) * u.flow2.w * u.flow4.z; return o; }

@@ -33,6 +33,7 @@ struct U {
 };
 struct Foe { p: vec4f, v: vec4f, s: vec4f }; // 位置+大きさ（8 ごとに、絵の組が1つ上がる） / 速さ+回り / 状態, 経過, 種, 体力
 struct Bit { p: vec4f, v: vec4f, c: vec4f }; // 位置+残り / 速さ+寿命 / 色+種類
+struct Fx { a: vec4f, b: vec4f, c: vec4f, d: vec4f };
 struct Count { kills: atomic<u32>, head: atomic<u32>, got: atomic<u32>, rear: atomic<u32>, born: atomic<u32>, near: atomic<u32>, felled: atomic<u32>, lx: atomic<i32>, ly: atomic<i32>, lz: atomic<i32>, lhp: atomic<u32>, blows: atomic<u32> };
 @group(0) @binding(0) var<uniform> u: U;
 
@@ -55,10 +56,12 @@ const G = 256; const CELL = 0.8;
 fn cell(p: vec2f) -> vec2i { return vec2i(floor(p / CELL)) + vec2i(90, 60); }
 
 //#compute
-/** 生きている粒の番号と、それを描くための間接描画の引数 */
-struct Shown { corners: u32, n: atomic<u32>, a: u32, b: u32 };
+/** 生きている粒の番号と、間接描画の引数（粒 / 画面に見える敵 / 倒れて煙になる敵） */
+struct Shown { corners: u32, n: atomic<u32>, a: u32, b: u32, corners2: u32, seen: atomic<u32>, a2: u32, b2: u32, corners3: u32, fallen: atomic<u32>, a3: u32, b3: u32 };
 @group(0) @binding(5) var<storage, read_write> live: array<u32>;
 @group(0) @binding(6) var<storage, read_write> shown: Shown;
+/** 前半は画面に見える敵、後半は倒れて煙になる敵の番号 */
+@group(0) @binding(9) var<storage, read_write> order: array<u32>;
 @group(0) @binding(7) var flowTex: texture_2d<f32>;
 @group(0) @binding(8) var flowSmp: sampler;
 /** 流体の速さを、その場所の世界の速さに直す */
@@ -76,12 +79,13 @@ fn at(c: vec2i) -> f32 { if (c.x < 0 || c.y < 0 || c.x >= G || c.y >= G) { retur
   let c = cell(f.p.xz); if (c.x < 0 || c.y < 0 || c.x >= G || c.y >= G) { return; }
   atomicAdd(&grid[u32(c.y * G + c.x)], 1u);
 }
-fn burst(p: vec3f, v: vec3f, n: u32, seed: f32) {
-  let h = atomicAdd(&count.head, n); let cap = arrayLength(&bits);
+/** 火花。太いもののまわりに、細かい粒を散らす */
+fn burst(p: vec3f, v: vec3f, n0: u32, seed: f32) {
+  let n = n0 + u32(f32(n0) * 5.0 * u.light[15].w); let h = atomicAdd(&count.head, n); let cap = arrayLength(&bits);
   for (var i = 0u; i < n; i++) {
     let k = seed * 91.0 + f32(i) * 7.3 + u.view.z; let r = vec3f(hash(k) - 0.5, hash(k + 1.0), hash(k + 2.0) - 0.5); let q = hash(k + 4.0);
-    let c = select(mix(vec3f(2.4, 0.26, 0.03), vec3f(3.4, 1.15, 0.22), q), u.tint.rgb * 1.5, q > 0.62);
-    bits[(h + i) % cap] = Bit(vec4f(p + r * vec3f(0.5, 1.0, 0.3), 0.8), vec4f(v * 0.5 + r * vec3f(7.0, 7.5, 5.0), 0.8), vec4f(c, 1.0));
+    let c = select(mix(vec3f(2.4, 0.26, 0.03), vec3f(3.4, 1.15, 0.22), q), u.tint.rgb * 1.5, q > 0.62); let fine = i >= n0; let life = select(0.8, 0.35 + 0.8 * hash(k + 5.0), fine);
+    bits[(h + i) % cap] = Bit(vec4f(p + r * vec3f(0.5, 1.0, 0.3), life), vec4f(v * 0.5 + r * vec3f(7.0, 7.5, 5.0) * select(1.0, 0.4 + 1.1 * q, fine), life), vec4f(c, select(1.0, 5.0, fine)));
   }
 }
 /** 魂。倒した敵から飛び出し、場所ごとの形と飛び方で、体へ帰る。big は大きな敵のぶん */
@@ -212,6 +216,14 @@ fn swept(i: f32) -> Foe {
   if (f.p.x < -30.0 - u.crowd.y * 0.35 || f.p.z < -9.0 - u.cam.z || length(f.p.xz) > u.crowd.y * 1.25 + 12.0) { f = born(fi, 0.75); }
   foes[id.x] = f;
 }
+/** 描く敵だけを選り分ける。いなくなった敵と、画面の外の敵は、頂点の計算にも送らない */
+@compute @workgroup_size(64) fn sift(@builtin(global_invocation_id) id: vec3u) {
+  if (f32(id.x) >= u.crowd.x) { return; } let p = foes[id.x].p; let state = foes[id.x].s.x; if (state > 2.5) { return; }
+  if (state >= 0.5) { order[arrayLength(&order) / 2u + atomicAdd(&shown.fallen, 1u)] = id.x; }
+  if (p.z < 1.0 - u.cam.z) { return; } let a = project(p.xyz); let r = sizeOf(p.w) * 4.5 * u.view.y; // 回っても、真っ二つに広がっても、はみ出さない大きさ
+  if (a.w > 1.0 && (abs(a.x) > a.w + r / u.view.x || abs(a.y) > a.w + r)) { return; }
+  order[atomicAdd(&shown.seen, 1u)] = id.x;
+}
 /** 奥行き z の所での、画面の端のすぐ外の x。side は 1 が右、-1 が左 */
 fn edge(z: f32, side: f32) -> f32 { let c = 1.0 / sqrt(1.0 + u.cam.w * u.cam.w); return u.cam.x + side * 1.12 * (max(z + u.cam.z, 1.0) * c + u.cam.y * u.cam.w * c) * u.view.x / u.view.y; }
 fn rusher(seed: f32) -> bool { return hash(seed * 41.7) < 0.62 * smoothstep(10.0, 40.0, u.crowd.x); }
@@ -239,11 +251,70 @@ fn born(i: f32, near: f32) -> Foe {
   let r = vec3f(hash(k + 2.0) - 0.5, hash(k + 3.0) - 0.5, hash(k + 4.0) - 0.5) * 2.0; let life = d.w * (0.55 + 0.6 * hash(k + 5.0));
   let h = atomicAdd(&count.head, 1u) % arrayLength(&bits);
   bits[h] = Bit(vec4f(a.xyz + out * d.x * q + vec3f(0.0, max(0.0, r.y) * d.x * 0.15, 0.0), life), vec4f(b.xyz + r * b.w + out * d.y * (0.5 + 0.7 * hash(k + 6.0)) + vec3f(0.0, d.z * hash(k + 7.0), 0.0), life), vec4f(c.rgb * (0.6 + 0.8 * hash(k + 8.0)), select(c.w, 10.5 + u.gem.w, c.w < 0.5)));
-  if (c.w < 0.5) { atomicAdd(&count.born, 1u); bits[h].p.w = 7.0; bits[h].v.w = 7.0; }
+  if (c.w < 0.5) { atomicAdd(&count.born, 1u); bits[h].p.w = 7.0; bits[h].v.w = 7.0; return; }
+  let more = u32(6.0 * u.light[15].w); let b0 = bits[h]; for (var i = 0u; i < more; i++) { let e = k + 20.0 + f32(i) * 5.3; let g = vec3f(hash(e), hash(e + 1.0), hash(e + 2.0)) - 0.5; grain(b0.p.xyz + g * d.x * 0.25, b0.v.xyz * (0.45 + 0.75 * hash(e + 3.0)) + g * (1.0 + b.w), b0.c.rgb * (0.3 + 0.6 * hash(e + 4.0)), life * (0.5 + 0.8 * hash(e + 5.0))); }
+}
+
+/* ── 細かい粒 ── 技の光・倒れた敵・体の気の、いまの形から毎フレーム生まれ、流体に乗って散る（種類 5） */
+@group(0) @binding(10) var<storage, read_write> forms: array<Fx>;
+@group(0) @binding(11) var foeArt: texture_2d_array<f32>;
+@group(0) @binding(12) var bodyArt: texture_2d<f32>;
+fn grain(p: vec3f, v: vec3f, c: vec3f, life: f32) { bits[atomicAdd(&count.head, 1u) % arrayLength(&bits)] = Bit(vec4f(p, life), vec4f(v, life), vec4f(c, 5.0)); }
+/** 1つの技の光から、1枚あたりに生む回数（1組は 64） */
+const TRIES = 12u;
+@compute @workgroup_size(64) fn shed(@builtin(workgroup_id) g: vec3u, @builtin(local_invocation_index) m: u32) {
+  let n = u32(u.moons.z); if (g.x >= n) { return; } let f = forms[g.x]; let kind = f.c.y; let t = f.c.x; let col = f.d.rgb; let top = max(col.r, max(col.g, col.b));
+  if (t > 0.72 || t < 0.0 || top < 0.09) { return; } // 黒い光は、粒を出さない
+  let R = f.a.w; let rate = u.light[15].w * u.view.w * 60.0 * min(1.0, 15.0 / f32(n)) * min(1.0, R / (1.6 * u.ex.w)) * (1.0 - t * 0.9);
+  for (var j = 0u; j < TRIES; j++) {
+    let k = f32(g.x * 768u + m * TRIES + j) * 1.931 + fract(u.view.z * 7.13) * 211.0; if (hash(k) > rate) { continue; }
+    let h1 = hash(k + 1.0); let h2 = hash(k + 2.0); let h3 = hash(k + 3.0); let h4 = hash(k + 4.0); let r3 = vec3f(h3, h4, hash(k + 5.0)) - 0.5; let s1 = h1 * 2.0 - 1.0; let s2 = h2 * 2.0 - 1.0; let turn = h1 * 6.28318; let ray = vec2f(cos(turn), sin(turn));
+    var q = vec2f(0.0); var go = vec2f(0.0); var lift = 0.0; var white = 0.25; var line = false; // q は絵の中の場所、go は絵の中での向き
+    if (kind < 0.5) { let head = mix(-2.35, 2.35, 1.0 - pow(1.0 - min(1.0, t * 2.8), 3.0)); let tail = mix(-2.4, 2.35, smoothstep(0.1, 1.0, t)); let a = mix(head, tail, h1 * h1); let w = 0.56 * sqrt(max(0.0, 1.0 - pow(a / 2.4, 2.0))); let r = 0.965 - w * h2 * h2 * 0.8; q = vec2f(cos(a), sin(a)) * r; go = vec2f(-sin(a), cos(a)) * (1.6 + 2.2 * h3) + vec2f(cos(a), sin(a)) * 0.7 * h4; white = 0.75 * (1.0 - h2); }
+    else if (kind < 1.5) { let e = (1.0 - pow(1.0 - t, 3.0)) * 0.93; q = ray * e * (1.0 - 0.10 * h2 * h2); go = ray * (0.5 + 1.8 * h3) * (1.0 - t); lift = 0.25 * h4; white = 0.5; }
+    else if (kind < 2.5) { let y = s1 * 0.96; let e = 1.05 - abs(y) * 0.22; q = vec2f(-0.55 + sqrt(max(0.0, e * e - y * y)) - h2 * h2 * 0.35 * (1.0 - y * y), y); go = vec2f(-0.4 - 0.7 * h3, y * 0.3); white = 0.7 * (1.0 - h2); }
+    else if (kind < 3.5) { if (h4 > 0.4) { continue; } q = ray * sqrt(h2) * 0.8; lift = 0.5 + 1.6 * h3; }
+    else if (kind < 4.5) { if (h4 > 0.5) { continue; } q = ray * select(0.6, 0.93, h2 > 0.4); go = vec2f(-ray.y, ray.x) * 0.3; lift = 0.2 + 0.7 * h3; }
+    else if (kind < 5.5) { q = ray * sqrt(h2) * 0.9; lift = 0.6 + 1.7 * h3; }
+    else if (kind < 6.5) { q = ray * (0.86 + 0.2 * h2); go = vec2f(-ray.y, ray.x) * 1.4 - ray * 0.8; white = 0.5; }
+    else if (kind < 7.5) { q = ray * h2 * 0.8; go = ray * (1.0 + 2.0 * h3); white = 0.6; }
+    else if (kind < 9.5) { if (h4 > 0.4) { continue; } q = vec2f(s1 * 0.6, s2 * 0.6); go = vec2f(0.0, -0.6); }
+    else if (kind < 10.5) { q = vec2f(s1 * h2 * 0.42, h3 * 2.0 - 1.0); lift = 1.0 + 2.4 * h4; white = 0.6 * (1.0 - h2); }
+    else if (kind < 11.5) { q = ray * sqrt(h2) * (0.3 + 0.5 * t); go = ray * (0.8 + 2.4 * h3) * (1.0 - t); lift = 0.4 * h4; white = 0.5; }
+    else if (kind > 12.5 && kind < 13.5) { q = vec2f(s1 * 0.38 * (1.0 - h2 * 0.6), h2 * 1.5 - 0.9); lift = 0.6 + 1.4 * h3; }
+    else if (kind > 13.5 && kind < 14.5) { q = ray * h2 * h2 * 0.6; go = ray * (2.0 + 5.0 * h3); white = 0.9; }
+    else if (kind > 14.5 && kind < 15.5) { q = ray * (0.7 + 0.5 * h2); go = vec2f(-ray.y, ray.x) * 1.8 - ray * 1.2; white = 0.5; }
+    else if (kind > 19.5 && kind < 24.5) { line = true; white = 0.6; }
+    else { continue; } // 絵そのものを出す技は、形が分からないので出さない
+    var w = f.a.xyz; var v = vec3f(0.0);
+    if (line) { let d = f.b.xyz - w; let l = max(length(d), 0.01); w += d * h1 + r3 * R * 0.7; v = r3 * R * 2.0 + d / l * R * s2 * 1.5; }
+    else if (kind < 9.5) { let ro = f.b.z; let y = f.b.x; let ct = cos(f.b.y); let st = sin(f.b.y); let a = vec2f(q.x * cos(ro) - q.y * sin(ro), q.x * sin(ro) + q.y * cos(ro)) * R; let b = vec2f(go.x * cos(ro) - go.y * sin(ro), go.x * sin(ro) + go.y * cos(ro)) * R;
+      w += vec3f(a.x * cos(y) - a.y * ct * sin(y), a.y * st, a.x * sin(y) + a.y * ct * cos(y)); v = vec3f(b.x * cos(y) - b.y * ct * sin(y), b.y * st, b.x * sin(y) + b.y * ct * cos(y)); }
+    else { let ro = f.b.z; let a = vec2f(q.x, q.y * f.b.w) * R; let b = go * R; w += vec3f(a.x * cos(ro) - a.y * sin(ro), a.x * sin(ro) + a.y * cos(ro), 0.0); v = vec3f(b.x * cos(ro) - b.y * sin(ro), b.x * sin(ro) + b.y * cos(ro), 0.0); }
+    if (w.y < 0.0) { continue; } let fine = u.ex.w * 1.2; v = v + vec3f(0.0, lift * min(R, 3.0 * u.ex.w), 0.0) + r3 * fine;
+    grain(w, v, mix(col, vec3f(top), white * 0.6) * (0.35 + 0.9 * h4 * h4) * (0.55 + 0.45 * min(1.0, 14.0 / f32(n))), 0.3 + 0.75 * hash(k + 6.0) * hash(k + 7.0) + 0.15 * lift);
+  }
+}
+/** 倒れた敵が、絵の形のまま細かい粒に崩れる */
+@compute @workgroup_size(64) fn crumble(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= atomicLoad(&shown.fallen)) { return; } let i = order[arrayLength(&order) / 2u + id.x]; let f = foes[i]; if (f.s.x < 1.5 || f.s.x > 2.5) { return; }
+  let k0 = (f.s.y - 0.45 - f.s.z * 0.3) / 0.75; if (k0 < 0.0 || k0 > 0.95) { return; } let size = sizeOf(f.p.w); let H = 2.15 * size; let kind = kindOf(f.s.z);
+  let odds = u.light[15].w * u.view.w * 60.0 * min(1.0, 500.0 / f32(atomicLoad(&shown.fallen)));
+  for (var j = 0u; j < 8u; j++) { let k = f32(id.x * 8u + j) * 2.317 + fract(u.view.z * 5.31) * 307.0; if (hash(k) > odds) { continue; }
+    let q = vec2f(hash(k + 1.0), hash(k + 2.0)); let t = textureSampleLevel(foeArt, flowSmp, vec2f((8.0 + q.x) / 9.0, (kind + 1.0 - q.y) / 6.0), i32(floor(f.p.w / 8.0)), 1.0); if (t.a < 0.45) { continue; }
+    let a = f.s.y * f.v.w; let c = vec2f((q.x - 0.5) * 1.6125 * size, (q.y - 0.45) * H); let w = f.p.xyz + vec3f(c.x * cos(a) - c.y * sin(a), c.x * sin(a) + c.y * cos(a) + H * 0.45, -0.05); if (w.y < 0.0) { continue; }
+    let r = vec3f(hash(k + 3.0), hash(k + 4.0), hash(k + 5.0)) - 0.5; grain(w, vec3f(r.x * 1.6, 0.5 + 2.2 * hash(k + 6.0), r.z) * sqrt(u.ex.w), mix(vec3f(2.2, 0.55, 0.10), u.tint.rgb * 1.3, hash(k + 7.0)) * (0.25 + 0.6 * t.g + 0.3 * r.y), 0.5 + 0.9 * hash(k + 8.0)); }
+}
+/** 体の気。輪郭のうち、上を向いた縁から立ちのぼる */
+@compute @workgroup_size(64) fn exhale(@builtin(global_invocation_id) id: vec3u) {
+  let k = f32(id.x) * 1.713 + fract(u.view.z * 3.77) * 401.0; if (hash(k) > u.light[15].w * u.view.w * 60.0 * min(1.4, u.aura.w)) { return; }
+  let q = vec2f(hash(k + 1.0), hash(k + 2.0)); let uv = vec2f(q.x, 1.0 - q.y); if (textureSampleLevel(bodyArt, flowSmp, uv, 0.0).a < 0.6 || textureSampleLevel(bodyArt, flowSmp, uv + vec2f((hash(k + 3.0) - 0.5) * 0.02, -0.012), 0.0).a > 0.3) { return; }
+  let s = u.ex.w; let a = u.aura2.w; let l = vec2f((q.x - 0.5) * 6.4, q.y * 6.4 - 2.65); let w = vec3f((l.x * cos(a) - l.y * sin(a)) * s, (l.x * sin(a) + l.y * cos(a) + 1.05) * s + u.boss2.z, -0.36); if (w.y < 0.02) { return; }
+  let r = vec3f(hash(k + 4.0), hash(k + 5.0), hash(k + 6.0)); grain(w, vec3f((r.x - 0.5) * 0.7, 0.7 + 1.9 * r.y * r.y, (r.z - 0.5) * 0.3) * s, u.aura.rgb * (0.4 + 1.0 * r.z * r.z), 0.4 + 0.9 * r.x);
 }
 @compute @workgroup_size(64) fn drift(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= arrayLength(&bits)) { return; }
-  var b = bits[id.x]; if (b.p.w <= 0.0) { return; }
+  if (bits[id.x].p.w <= 0.0) { return; } var b = bits[id.x];
   let dt = u.view.w; b.p.w -= dt; b.p.x -= u.crowd.w * 0.86; b.p.z -= u.crowd.w * 0.5; let kind = b.c.w; let age = b.v.w - b.p.w; let s = f32(id.x) * 0.37; var v = b.v.xyz;
   if (kind > 9.5) { // 魂
     let fl = floor((kind - 10.0) * 0.1); let q = hash(s + 3.0); let to = u.body.xyz - b.p.xyz; let l = length(to); let dir = to / max(l, 0.05); let side = vec3f(-dir.z, 0.0, dir.x); let k = sqrt(u.ex.w); let T = u.view.z;
@@ -268,15 +339,29 @@ fn born(i: f32, near: f32) -> Foe {
   else if (kind < 1.5) { v = (v - vec3f(0.0, 11.0 * dt, 0.0)) * exp(-1.1 * dt); }
   else if (kind < 2.5) { v = v * exp(-2.4 * dt) + vec3f(sin(u.view.z * 2.3 + s) * 2.6, -1.3 + cos(u.view.z * 3.1 + s) * 1.2, cos(u.view.z * 1.9 + s) * 1.4) * dt; }
   else if (kind < 3.5) { v = v * exp(-1.6 * dt) + vec3f(sin(u.view.z * 1.7 + s) * 2.4, 3.6, 0.0) * dt; }
+  else if (kind > 4.5) { v = (v - vec3f(0.0, 1.6 * dt, 0.0)) * exp(-3.0 * dt) + vec3f(sin(u.view.z * 3.1 + s) , cos(u.view.z * 2.3 + s * 1.7), 0.0) * 3.0 * dt; } // 細かい粒。すぐに勢いを失い、流れに任せて漂う
   else { let to = u.light[0].xyz - b.p.xyz; let l = max(length(to), 0.2); v = v * exp(-0.6 * dt) + (to / l * 46.0 + vec3f(-to.z, 0.0, to.x) / l * 30.0) * dt; if (l < 0.6) { b.p.w = 0.0; } }
   // 流れに乗る。羽と昇る灯はよく流され、火花と落ちたばかりの魂は少しだけ
-  if (u.flow4.z > 0.0) { let grip = select(select(select(0.0, 4.5, kind < 3.5), 3.0, kind < 1.5), select(0.0, 1.6, age < 0.6), kind > 9.5); let f = stream(b.p.xyz); let e = 1.0 - exp(-dt * grip * u.flow4.z); v = vec3f(mix(v.xy, v.xy * 0.75 + f, e), v.z); }
+  if (u.flow4.z > 0.0) { let grip = select(select(select(select(0.0, 6.0, kind > 4.5), 4.5, kind < 3.5), 3.0, kind < 1.5), select(0.0, 1.6, age < 0.6), kind > 9.5); let f = stream(b.p.xyz); let e = 1.0 - exp(-dt * grip * u.flow4.z); v = vec3f(mix(v.xy, v.xy * 0.75 + f, e), v.z); }
   b.v = vec4f(v, b.v.w); b.p = vec4f(b.p.xyz + v * dt, b.p.w); if (b.p.y < 0.03) { b.p.y = 0.03; b.v.y = abs(b.v.y) * 0.4; }
   bits[id.x] = b; if (b.p.w > 0.0) { live[atomicAdd(&shown.n, 1u)] = id.x; }
 }
 
+//#shared
+/* 景色（//#scene）と流体（fluid.wgsl）が、どちらも使うもの。noiseTex と tiled は、それぞれが持つ */
+ // 位置+大きさ / 向き,倒し,ひねり,縦横比（線なら終点） / 経過,種類,強さ,種 / 色+黒さ
+const CORNER = array<vec2f, 6>(vec2f(0, 0), vec2f(1, 0), vec2f(0, 1), vec2f(1, 0), vec2f(1, 1), vec2f(0, 1));
+/** なめらかな模様。格子の乱数を焼いた表（render.ts の NOISE 四方・くり返す）を、間を取って1回だけ読む。式で作るのと同じ形になる */
+fn noise(p: vec2f) -> f32 { let i = floor(p); let f = p - i; return textureSampleLevel(noiseTex, tiled, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 256.0, 0.0).r; }
+fn fbm(p: vec2f) -> f32 { return noise(p) * 0.55 + noise(p * 2.13 + 7.1) * 0.29 + noise(p * 4.31 + 3.7) * 0.16; }
+
+//#screen
+/* 画面いっぱいの三角形。左上が 0,0。流体と仕上げ（//#post）が使う */
+struct Full { @builtin(position) p: vec4f, @location(0) n: vec2f };
+fn whole(i: u32) -> Full { let q = vec2f(f32((i << 1u) & 2u), f32(i & 2u)); return Full(vec4f(q * 2.0 - 1.0, 0.0, 1.0), vec2f(q.x, 1.0 - q.y)); }
+@vertex fn fullV(@builtin(vertex_index) i: u32) -> Full { return whole(i); }
+
 //#scene
-struct Fx { a: vec4f, b: vec4f, c: vec4f, d: vec4f }; // 位置+大きさ / 向き,倒し,ひねり,縦横比（線なら終点） / 経過,種類,強さ,種 / 色+黒さ
 @group(0) @binding(1) var<storage, read> foes: array<Foe>;
 @group(0) @binding(2) var<storage, read> bits: array<Bit>;
 @group(0) @binding(3) var<storage, read> grid: array<u32>;
@@ -292,9 +377,7 @@ struct Fx { a: vec4f, b: vec4f, c: vec4f, d: vec4f }; // 位置+大きさ / 向�
 @group(0) @binding(13) var noiseTex: texture_2d<f32>;
 @group(0) @binding(14) var tiled: sampler;
 @group(0) @binding(15) var<storage, read> live: array<u32>;
-/** なめらかな模様。格子の乱数を焼いた表（render.ts の NOISE 四方・くり返す）を、間を取って1回だけ読む。式で作るのと同じ形になる */
-fn noise(p: vec2f) -> f32 { let i = floor(p); let f = p - i; return textureSampleLevel(noiseTex, tiled, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 256.0, 0.0).r; }
-fn fbm(p: vec2f) -> f32 { return noise(p) * 0.55 + noise(p * 2.13 + 7.1) * 0.29 + noise(p * 4.31 + 3.7) * 0.16; }
+@group(0) @binding(16) var<storage, read> order: array<u32>;
 /** 近い石の境目。x: 境目までの近さ, y: 石の番号 */
 fn cells(p: vec2f) -> vec2f { let i = floor(p); let f = p - i; let at = vec2i(i); var a = 9.0; var b = 9.0; var id = 0.0;
   for (var y = -1; y < 2; y++) { for (var x = -1; x < 2; x++) { let h = textureLoad(noiseTex, (at + vec2i(x, y)) & vec2i(255), 0).rg; let e = vec2f(f32(x), f32(y)) + h - f; let d = dot(e, e); if (d < a) { b = a; a = d; id = h.x; } else if (d < b) { b = d; } } }
@@ -311,7 +394,6 @@ fn words(n: vec2f) -> vec3f {
 }
 /** 心の声が出ている間の、背景の明るさ */
 fn hush(n: vec2f) -> f32 { return 1.0 - u.mind.x * (1.0 - 0.25 * smoothstep(0.75, 1.6, length(n * vec2f(1.0, 1.1)))); }
-const CORNER = array<vec2f, 6>(vec2f(0, 0), vec2f(1, 0), vec2f(0, 1), vec2f(1, 0), vec2f(1, 1), vec2f(0, 1));
 struct Full { @builtin(position) p: vec4f, @location(0) n: vec2f };
 @vertex fn fullV(@builtin(vertex_index) i: u32) -> Full { let q = vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0; return Full(vec4f(q, 1.0, 1.0), q); }
 fn town(a: f32, w: f32, k: f32) -> f32 { let x = a * w; let i = floor(x); let f = abs(fract(x) - 0.5) * 2.0; let r = hash2(vec2f(i, k)); let kind = u.low.w;
@@ -406,9 +488,9 @@ fn silhouette(w: vec2f, d: vec2f, flip: f32, sway: f32) -> f32 {
     if (M > 2.5) { let eye = (w - (d0 * 1.72 * u.ex.w + vec2f(0.10 * flip * u.ex.w, -0.35))) / u.ex.w; col += vec3f(1.0, 0.45, 0.14) * exp(-dot(eye * vec2f(1.0, 0.8), eye) * 260.0) * 1.6; } }
   return vec4f(mix(u.fog.rgb * lit, col, exp(-t * 0.012)) * hush(i.n) + words(i.n), 1.0);
 }
-struct FoeV { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) s: vec4f, @location(2) w: vec4f, @location(3) @interpolate(flat) k: f32, @location(4) @interpolate(flat) band: f32, @location(5) n: vec2f };
-@vertex fn foeV(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> FoeV {
-  var o: FoeV; let f = foes[i]; if (f.s.x > 2.5) { o.p = vec4f(0.0, 0.0, 2.0, 1.0); return o; } let halved = f.s.x > 0.5 && f.s.w < -0.5; let q = select(CORNER[v], (CORNER[v] - 0.5) * 1.7 + 0.5, halved); let kind = kindOf(f.s.z); let size = sizeOf(f.p.w);
+struct FoeV { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) s: vec4f, @location(2) w: vec2f, @location(3) @interpolate(flat) k: f32, @location(4) @interpolate(flat) band: f32, @location(5) n: vec2f, @location(6) @interpolate(flat) l: vec3f }; // w: 奥行き, 絵の中の高さ / l: 足もとに届く光
+@vertex fn foeV(@builtin(vertex_index) v: u32, @builtin(instance_index) n: u32) -> FoeV {
+  var o: FoeV; let i = order[n]; let f = foes[i]; let halved = f.s.x > 0.5 && f.s.w < -0.5; let q = select(CORNER[v], (CORNER[v] - 0.5) * 1.7 + 0.5, halved); let kind = kindOf(f.s.z); let size = sizeOf(f.p.w);
   let H = 2.15 * size; var l = vec2f((q.x - 0.5) * 1.6125 * size, q.y * H); var frame = 8.0; let ally = allied(f32(i));
   if (f.s.x < 0.5) { frame = floor(fract(f.s.y * (1.0 + 0.4 * f.s.z) * (0.55 + u.crowd.z * 0.18) + f.s.z) * 8.0); }
   else { let a = f.s.y * f.v.w; let c = l - vec2f(0.0, H * 0.45); l = vec2f(c.x * cos(a) - c.y * sin(a), c.x * sin(a) + c.y * cos(a)) + vec2f(0.0, H * 0.45); }
@@ -416,25 +498,25 @@ struct FoeV { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) 
   if (f.s.x < 0.5 && !ally && !leads(f.p.w)) { let b = f.v.w * (0.85 + 0.15 * sin(u.view.z * 1.3 + f.s.z * 40.0)); l = vec2f(l.x * (1.0 + 0.12 * b) - l.y * 0.42 * b, l.y * (1.0 - 0.42 * b)); } // 主人公の方へ、深く身を折る
   if (f.s.x < 0.5 && !ally && !leads(f.p.w) && length(f.p.xz) < 4.2 * u.ex.w) { let beat = fract(f.s.y * (0.2 + 0.14 * hash(f.s.z * 3.7)) + hash(f.s.z * 8.3)); let wind = smoothstep(0.66, 0.78, beat) * (1.0 - smoothstep(0.79, 0.84, beat)); let hit = smoothstep(0.81, 0.86, beat) * (1.0 - smoothstep(0.9, 0.98, beat)); l = vec2f(l.x * (1.0 + 0.1 * hit) + l.y * (0.24 * wind - 0.5 * hit), l.y * (1.0 - 0.1 * wind - 0.14 * hit)); }
   l.x *= flip;
-  o.p = project(f.p.xyz + vec3f(l.x, l.y - 0.05, 0.0)); if (f.p.z < 1.0 - u.cam.z) { o.p = vec4f(0.0, 0.0, 2.0, 1.0); }
-  o.uv = vec2f((frame + q.x) / 9.0, (kind + 1.0 - q.y) / 6.0); o.s = vec4f(f.s.xyz, f.p.y / H); o.w = vec4f(f.p.xz, o.p.w, q.y); o.k = select(select(0.0, 1.0, ally), 2.0 + min(1.0, f.v.w * 3.3), leads(f.p.w)); if (halved) { o.k = -1.0; } o.band = floor(f.p.w / 8.0); o.n = o.p.xy / max(o.p.w, 0.001); return o;
+  o.p = project(f.p.xyz + vec3f(l.x, l.y - 0.05, 0.0));
+  o.uv = vec2f((frame + q.x) / 9.0, (kind + 1.0 - q.y) / 6.0); o.s = vec4f(f.s.xyz, f.p.y / H); o.w = vec2f(o.p.w, q.y); o.l = lights(f.p.xz); o.k = select(select(0.0, 1.0, ally), 2.0 + min(1.0, f.v.w * 3.3), leads(f.p.w)); if (halved) { o.k = -1.0; } o.band = floor(f.p.w / 8.0); o.n = o.p.xy / max(o.p.w, 0.001); return o;
 }
 @fragment fn foeF(i: FoeV) -> @location(0) vec4f {
   var uv = i.uv; var seam = 0.0; var out = false;
   if (i.k < -0.5) { // 真っ二つ。斬り口に沿って、上と下がずれていく
-    let a = 0.25 + (hash(i.s.z * 17.0) - 0.5) * 1.1; let d = vec2f(cos(a), sin(a)); let m = vec2f(-d.y, d.x); let c = vec2f((i.uv.x * 9.0 - 8.5) * 0.75, i.w.w - 0.46); let side = select(-1.0, 1.0, dot(c, m) > 0.0);
+    let a = 0.25 + (hash(i.s.z * 17.0) - 0.5) * 1.1; let d = vec2f(cos(a), sin(a)); let m = vec2f(-d.y, d.x); let c = vec2f((i.uv.x * 9.0 - 8.5) * 0.75, i.w.y - 0.46); let side = select(-1.0, 1.0, dot(c, m) > 0.0);
     let s = 0.30 * (1.0 - exp(-i.s.y * 2.6)); let src = c - side * (d * s * -0.8 + m * s * 0.32); let on = dot(src, m) * side; seam = smoothstep(0.05, 0.0, on) * exp(-i.s.y * 2.2);
-    let q = vec2f(src.x / 0.75 + 0.5, src.y + 0.46); out = on < 0.0 || q.x < 0.02 || q.x > 0.98 || q.y < 0.01 || q.y > 0.99; uv = vec2f((8.0 + q.x) / 9.0, i.uv.y + (i.w.w - q.y) / 6.0);
+    let q = vec2f(src.x / 0.75 + 0.5, src.y + 0.46); out = on < 0.0 || q.x < 0.02 || q.x > 0.98 || q.y < 0.01 || q.y > 0.99; uv = vec2f((8.0 + q.x) / 9.0, i.uv.y + (i.w.y - q.y) / 6.0);
   }
-  let t = textureSampleBias(atlas, smp, uv, i32(i.band), -0.6); if (out || t.a < 0.45 || i.w.w + i.s.w < 0.0) { discard; } // 石畳より下は、見えない
-  let l = lights(i.w.xy); let rim = t.g * t.g; let lit = 1.0 - u.tone.z * 0.75; var c = (vec3f(0.012, 0.011, 0.016) + u.fog.rgb * 0.12) * (0.035 + t.r * t.r * 2.8);
-  c = c * (0.6 + 4.5 * min(l, vec3f(2.2))) + u.moon.rgb * rim * (0.05 + 0.42 * i.w.w * i.w.w) * lit + min(l, vec3f(1.6)) * rim * 0.42 + vec3f(3.2, 1.5, 0.3) * t.b;
+  let t = textureSampleBias(atlas, smp, uv, i32(i.band), -0.6); if (out || t.a < 0.45 || i.w.y + i.s.w < 0.0) { discard; } // 石畳より下は、見えない
+  let l = i.l; let rim = t.g * t.g; let lit = 1.0 - u.tone.z * 0.75; var c = (vec3f(0.012, 0.011, 0.016) + u.fog.rgb * 0.12) * (0.035 + t.r * t.r * 2.8);
+  c = c * (0.6 + 4.5 * min(l, vec3f(2.2))) + u.moon.rgb * rim * (0.05 + 0.42 * i.w.y * i.w.y) * lit + min(l, vec3f(1.6)) * rim * 0.42 + vec3f(3.2, 1.5, 0.3) * t.b;
   if (i.k > 1.5) { c = c * 1.5 + u.gem.rgb * rim * 0.75 + vec3f(1.6, 1.3, 1.0) * (i.k - 2.0) * step(i.s.x, 0.5) * (0.12 + rim * 1.4 + t.r * 0.5); } // 群れの長は、縁が魂の色に光る
   else { c += vec3f(5.0, 0.5, 0.25) * seam + max(i.k, 0.0) * u.tint2.rgb * (rim * 0.9 + t.r * t.r * 0.35); }
   if (i.s.x < 0.5) { c = mix(c, vec3f(0.12, 0.125, 0.135) * (0.2 + t.r + rim * 1.6), u.ex.z * 0.85); }
   if (i.s.x > 0.5) { c += u.tint.rgb * exp(-i.s.y * 16.0) * (0.015 + 0.22 * t.r * t.r + 0.5 * rim); }
-  if (i.s.x > 1.5) { let k = (i.s.y - 0.45 - i.s.z * 0.3) / 0.75; let n = noise(i.uv * vec2f(9.0, 3.0) * 26.0) * 0.8 + i.w.w * 0.2; if (n < k) { discard; } c += mix(vec3f(3.4, 0.72, 0.09), u.tint.rgb * 2.0, 0.4) * smoothstep(0.08, 0.0, n - k) / (1.0 + u.crowd.x * 0.0003); }
-  let f = mix(u.fog.rgb * lit, c, exp(-i.w.z * 0.0095)); if (u.mind.x < 0.004) { return vec4f(f, 1.0); }
+  if (i.s.x > 1.5) { let k = (i.s.y - 0.45 - i.s.z * 0.3) / 0.75; let n = noise(i.uv * vec2f(9.0, 3.0) * 26.0) * 0.8 + i.w.y * 0.2; if (n < k) { discard; } c += mix(vec3f(3.4, 0.72, 0.09), u.tint.rgb * 2.0, 0.4) * smoothstep(0.08, 0.0, n - k) / (1.0 + u.crowd.x * 0.0003); }
+  let f = mix(u.fog.rgb * lit, c, exp(-i.w.x * 0.0095)); if (u.mind.x < 0.004) { return vec4f(f, 1.0); }
   return vec4f(f * (1.0 - u.mind.x * 0.72) + words(i.n) * u.mind2.w, 1.0); // 群れは影になり、映った字がうっすら透ける
 }
 struct BitV { @builtin(position) p: vec4f, @location(0) q: vec2f, @location(1) c: vec3f, @location(2) @interpolate(flat) k: f32 };
@@ -443,6 +525,7 @@ struct BitV { @builtin(position) p: vec4f, @location(0) q: vec2f, @location(1) c
   let q = CORNER[v] * 2.0 - 1.0; let a = project(b.p.xyz); if (a.w < 0.8) { o.p = vec4f(0.0, 0.0, 2.0, 1.0); return o; } let kind = b.c.w; let h = hash(f32(i) * 0.71);
   let e = project(b.p.xyz + b.v.xyz * select(0.035, 0.06, kind > 0.5 && kind < 1.5)); var d = (e.xy / e.w - a.xy / a.w) * vec2f(u.view.x, 1.0); let L = length(d); d = select(vec2f(1.0, 0.0), d / max(L, 1e-5), L > 1e-4);
   var r = max(0.030 * (0.5 + h) * u.view.y / a.w, 0.0016); var len = min(L, 0.09);
+  if (kind > 4.5 && kind < 5.5) { r = clamp(0.0075 * (0.45 + h * h * 1.3) * u.view.y / a.w, 0.0007, 0.0021); len = min(L * 0.4, 0.013); } // 細かい粒
   if (kind > 1.5 && kind < 2.5) { let t = u.view.z * (1.0 + h * 2.0) + h * 40.0; d = vec2f(cos(t), sin(t)); len = r * 3.2; r = r * (0.35 + 1.2 * abs(sin(t * 1.7))); }
   if (kind > 9.5) { // 魂。形ごとに、向きと細長さを変える
     let sh = floor(kind - 10.0) % 10.0; let big = step(0.25, fract(kind)); r = max(0.042 * u.flow4.y * (0.65 + 0.6 * h) * (1.0 + big * 0.9) * (0.7 + 0.3 * u.ex.w) * u.view.y / a.w, 0.0022); let run = min(L * 0.32, 0.026);
@@ -484,7 +567,7 @@ struct HeroV { @builtin(position) p: vec4f, @location(0) uv: vec2f };
 @vertex fn heroV(@builtin(vertex_index) v: u32) -> HeroV { let q = CORNER[v]; var o: HeroV; let s = u.ex.w; let a = u.aura2.w; let l = vec2f((q.x - 0.5) * 6.4, q.y * 6.4 - 1.6 - 1.05); let w = vec2f(l.x * cos(a) - l.y * sin(a), l.x * sin(a) + l.y * cos(a)) + vec2f(0.0, 1.05); o.p = project(vec3f(w.x * s, w.y * s + u.boss2.z, -0.35)); o.p.z = 0.0; o.uv = vec2f(q.x, 1.0 - q.y); return o; }
 @fragment fn heroF(i: HeroV) -> @location(0) vec4f {
   let t = textureSampleLevel(heroTex, smp, i.uv, 0.0); let l = u.light[1].rgb * u.light[0].w * 0.02 + u.tint.rgb * 0.12; var halo = 0.0;
-  for (var k = 0; k < 8; k++) { let a = f32(k) * 0.785; halo += textureSampleLevel(heroTex, smp, i.uv + vec2f(cos(a), sin(a)) * 0.010, 0.0).a * 0.125; }
+  if (t.a < 0.99) { for (var k = 0; k < 8; k++) { let a = f32(k) * 0.785; halo += textureSampleLevel(heroTex, smp, i.uv + vec2f(cos(a), sin(a)) * 0.010, 0.0).a * 0.125; } } // 体の内側では使わない
   let e = textureSampleLevel(heroTex, smp, i.uv + vec2f(0.0024, -0.0026), 0.0).a;
   let rim = t.a * (1.0 - e) * 0.42; let c = pow(t.rgb, vec3f(2.2)) * (1.0 - u.tone.z * 0.3) + (u.moon.rgb * 0.35 + min(l, vec3f(1.2))) * rim + glowing(t.rgb);
   // 気。体の形が上へ燃え広がる。体のきわで明るく、上ほど細くちぎれて透ける
@@ -498,15 +581,15 @@ struct HeroV { @builtin(position) p: vec4f, @location(0) uv: vec2f };
   let edge = smoothstep(0.0, 0.06, i.uv.x) * smoothstep(1.0, 0.94, i.uv.x) * smoothstep(0.0, 0.05, i.uv.y); // 絵の枠で、光がまっすぐ切れないように
   return vec4f(out, min(al, 1.0)) * edge; // まわりを少し暗くして、群れと光から浮かせる
 }
-struct BossV { @builtin(position) p: vec4f, @location(0) uv: vec2f };
+struct BossV { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) l: vec3f };
 @vertex fn bossV(@builtin(vertex_index) v: u32) -> BossV { let q = CORNER[v]; var o: BossV; let s = u.boss.z; let T = u.boss2.w; var l = vec2f((q.x - 0.5) * s * 1.15, q.y * s * 1.15 - s * 0.075); l.x += sin(T * 1.3) * 0.02 * l.y + l.y * (u.tone.x * 0.02); l.y *= 1.0 + 0.012 * sin(T * 2.1);
-  o.p = project(vec3f(u.boss.x + l.x, l.y, u.boss.y)); o.uv = vec2f(q.x, 1.0 - q.y); return o; }
+  o.p = project(vec3f(u.boss.x + l.x, l.y, u.boss.y)); o.l = lights(vec2f(u.boss.x - 1.0, u.boss.y)); o.uv = vec2f(q.x, 1.0 - q.y); return o; }
 @fragment fn bossF(i: BossV) -> @location(0) vec4f {
   // 斬られたあと。斜めの線から上が、線に沿って滑り落ちる（boss.w は、ずれの大きさ）
   var uv = i.uv; let slip = u.boss.w; let nrm = vec2f(-0.33, 0.944); var seam = 0.0;
   if (slip > 0.0) { let c = vec2f(0.5, 0.52); let up = uv - vec2f(0.944, 0.33) * slip * 0.42 + nrm * min(slip, 0.04) * 0.3; let d = dot(uv - c, nrm); let e = dot(up - c, nrm); if (e < 0.0) { uv = up; seam = smoothstep(0.02, 0.0, -e); } else if (d < 0.0) { discard; } else { seam = smoothstep(0.02, 0.0, d); } }
   let w = vec2f(sin(uv.y * 16.0 + u.boss2.w * 2.4), cos(uv.x * 13.0 + u.boss2.w * 1.9)) * 0.0022 * smoothstep(0.2, 1.0, uv.y); let t = textureSampleLevel(bossTex, smp, uv + w, 0.0); if (t.a < 0.02) { discard; }
-  let e = textureSampleLevel(bossTex, smp, uv + w + vec2f(0.006, -0.008), 0.0).a; let rim = t.a * (1.0 - e); let l = lights(vec2f(u.boss.x - 1.0, u.boss.y));
+  let e = textureSampleLevel(bossTex, smp, uv + w + vec2f(0.006, -0.008), 0.0).a; let rim = t.a * (1.0 - e); let l = i.l;
   let ink = pow(t.rgb, vec3f(2.2)); let lit = min(mix(l, vec3f(dot(l, vec3f(0.3, 0.5, 0.2))), 0.45), vec3f(1.1)); // 光は絵の濃淡に掛ける（足すと、一色に潰れる）
   var c = ink * (0.6 + 1.2 * lit + u.tint.rgb * u.boss2.x * 0.7) + u.moon.rgb * rim * 0.7 + u.tint.rgb * u.boss2.x * rim * 1.5;
   let hot = max(0.0, t.r - t.b * 1.6) * smoothstep(0.75, 1.0, t.r); c += mix(vec3f(4.2, 0.12, 0.08), vec3f(3.0, 1.1, 0.2), smoothstep(0.2, 0.45, t.g)) * hot;
@@ -516,14 +599,16 @@ struct BossV { @builtin(position) p: vec4f, @location(0) uv: vec2f };
 }
 
 /* ── 技の光 ── */
+/** 地面の光か。敵より後に描くので、いちばん奥に置いて、敵のいる所を避ける */
+fn beneath(n: u32) -> bool { return f32(n) < u.light[13].w; }
 struct FxV { @builtin(position) p: vec4f, @location(0) q: vec2f, @location(1) @interpolate(flat) i: u32, @location(2) w: f32 };
 @vertex fn fxV(@builtin(vertex_index) v: u32, @builtin(instance_index) n: u32) -> FxV {
   var o: FxV; o.w = 99.0; let f = fxs[n]; let q = CORNER[v] * 2.0 - 1.0; let kind = f.c.y; o.q = q; o.i = n; var w = f.a.xyz;
   if (kind < 9.5) { let ro = f.b.z; let k = vec2f(q.x * cos(ro) - q.y * sin(ro), q.x * sin(ro) + q.y * cos(ro)); let tilt = f.b.y; let l = vec3f(k.x, k.y * sin(tilt), k.y * cos(tilt)) * f.a.w; let y = f.b.x; w += vec3f(l.x * cos(y) - l.z * sin(y), l.y, l.x * sin(y) + l.z * cos(y)); o.p = project(w); }
   else if (kind < 19.5 || kind > 24.5) { let ro = f.b.z; let tw = kind > 24.5; let e = vec2f(q.x * f.a.w * select(1.0, abs(f.b.w), tw), q.y * f.a.w * select(f.b.w, 1.0, tw)); w += vec3f(e.x * cos(ro) - e.y * sin(ro), e.x * sin(ro) + e.y * cos(ro), 0.0); o.p = project(w); }
   else { let a = project(w); let b = project(f.b.xyz); let A = a.xy / max(a.w, 0.5); let B = b.xy / max(b.w, 0.5); var d = (B - A) * vec2f(u.view.x, 1.0); let L = max(length(d), 1e-4); d /= L;
-    let t = q.x * 0.5 + 0.5; let wide = f.a.w * u.view.y / max(mix(a.w, b.w, t), 0.5); let pt = mix(A, B, t) + (vec2f(-d.y, d.x) * q.y * wide + d * q.x * wide * 0.5) / vec2f(u.view.x, 1.0); o.p = vec4f(pt, 0.0, 1.0); o.q = vec2f(q.x, q.y); return o; }
-  o.w = o.p.w / u.cam.z; if (o.p.w < 0.6) { o.p.w = 0.6; } o.p.z = 0.0; return o;
+    let t = q.x * 0.5 + 0.5; let wide = f.a.w * u.view.y / max(mix(a.w, b.w, t), 0.5); let pt = mix(A, B, t) + (vec2f(-d.y, d.x) * q.y * wide + d * q.x * wide * 0.5) / vec2f(u.view.x, 1.0); o.p = vec4f(pt, select(0.0, 1.0, beneath(n)), 1.0); o.q = vec2f(q.x, q.y); return o; }
+  o.w = o.p.w / u.cam.z; if (o.p.w < 0.6) { o.p.w = 0.6; } o.p.z = select(0.0, o.p.w, beneath(n)); return o;
 }
 /** 芯の色。白に寄せるが、色は残す */
 fn hot(c: vec3f) -> vec3f { let m = max(c.r, max(c.g, max(c.b, 1e-3))); return pow(max(c, vec3f(0.0)) / m, vec3f(0.42)) * (0.75 + 0.45 * m) * min(1.0, m * 4.0); } // ごく暗い色は、芯も光らせない（黒い炎）
@@ -536,6 +621,8 @@ fn fissure(q: vec2f, sd: f32, reach: f32) -> f32 {
 /** 種類ごとに、これを決めて別のシェーダーにする（render.ts）。ほかの種類の処理が入らないので軽い */
 override KIND: u32 = 99u;
 const NONE = vec4f(0.0);
+/** 光の面を、細かい粒の集まりに見せる。p は流れに沿った座標（1 が粒の1つぶん）、k は面の濃さ。薄い所ほど、粒がまばらになる */
+fn dusty(p: vec2f, k: f32) -> f32 { let i = floor(p); let f = fract(p) - 0.5; let id = hash2(i); let id2 = hash2(i + 71.3); let o = (vec2f(id2, fract(id * 57.0)) - 0.5) * 0.5; let g = f - o; let near = smoothstep(0.30, 0.02, dot(g, g) * 3.2); return mix(k, near * step(id, k * 1.15) * (0.6 + 2.6 * id2 * id2), 0.8 * u.light[15].w); }
 @fragment fn fxF(i: FxV) -> @location(0) vec4f {
   let kind = KIND;
   let f = fxs[i.i]; let t = f.c.x; let pw = f.c.z; let sd = f.c.w; let col = f.d.rgb; let mute = 1.0 - 0.95 * u.mind.x; let dark = f.d.w; let q = i.q; let r = length(q); let a = atan2(q.y, q.x); let o = 1.0 - t; let T = u.view.z; let fw = fwidth(r);
@@ -547,14 +634,14 @@ const NONE = vec4f(0.0);
       let w = 0.56 * sqrt(max(0.0, 1.0 - pow(a / 2.4, 2.0))) * (0.25 + 0.75 * g); let s = clamp((r - (0.965 - w)) / max(w, 0.001), 0.0, 1.0) * step(r, 0.985); if (on < 0.5 || r > 0.985 || (s <= 0.0 && r < 0.90)) { return NONE; }
       let fil = fbm(vec2f(r * 34.0 + sd * 9.0, a * 1.1 - t * 2.2)); let body = on * pow(s, 1.25) * smoothstep(0.95 - g * 0.9, 1.15 - g * 0.5, fil * 1.15 + s * 0.4);
       let edge = on * smoothstep(0.90, 0.955, r) * smoothstep(0.985, 0.955, r) * pow(g, 0.6) * smoothstep(0.0, 0.25, 1.0 - pow(abs(a) / 2.4, 3.0)); let tip = on * exp(-pow((a - head) * 9.0, 2.0)) * s;
-      let deep = on * smoothstep(0.0, 0.5, s) * (1.0 - s) * g; c = (col * body * (0.7 + 1.3 * fil) * 1.35 + hot(col) * (edge * 2.0 + tip * 1.2 + body * s * s * s * 0.7)) * pow(o, 0.5); al = clamp(body * 0.8 + deep * 0.9 + edge * 0.4, 0.0, 0.92) * dark * pow(o, 0.6); }
+      let deep = on * smoothstep(0.0, 0.5, s) * (1.0 - s) * g; let sand = dusty(vec2f(r * 150.0, a * 46.0 - t * 30.0 + noise(vec2f(r * 60.0, a * 2.0)) * 5.0), clamp(body, 0.0, 1.0)); c = (col * sand * (0.7 + 1.3 * fil) * 1.35 + hot(col) * (edge * 2.0 + tip * 1.2 + sand * s * s * s * 0.7)) * pow(o, 0.5); al = clamp(body * 0.8 + deep * 0.9 + edge * 0.4, 0.0, 0.92) * dark * pow(o, 0.6); }
     case 1u: { // 衝撃の輪
       let R = (1.0 - pow(1.0 - t, 3.0)) * 0.93; let d = abs(r - R); if (r > R + 0.2 || (r < R * 0.35 && d > 0.26)) { return NONE; } let n = noise(vec2f(a * 9.0 + sd, r * 5.0)); let inn = smoothstep(R * 0.35, R, r) * step(r, R);
-      c = (hot(col) * smoothstep(0.02, 0.0, d) * 1.6 + col * smoothstep(0.2, 0.0, d) * (0.25 + n) * 0.9 + col * inn * inn * 0.35 * noise(vec2f(a * 22.0, sd))) * o * o; al = smoothstep(0.26, 0.05, d) * step(r, R) * dark * o; }
+      c = (hot(col) * smoothstep(0.02, 0.0, d) * 1.6 + col * dusty(vec2f(a * 50.0, (r - R) * 130.0), smoothstep(0.2, 0.0, d) * (0.25 + n) * 0.8) * 1.1 + col * inn * inn * 0.35 * noise(vec2f(a * 22.0, sd))) * o * o; al = smoothstep(0.26, 0.05, d) * step(r, R) * dark * o; }
     case 2u: { // 三日月
       let b = abs(length(q - vec2f(-0.55, 0.0)) - 1.05 + abs(q.y) * 0.22); let w = max(0.0, 1.0 - q.y * q.y) * 0.18; let g = smoothstep(0.0, 0.1, t) * smoothstep(1.0, 0.72, t); let wake = smoothstep(0.55, 0.0, 0.45 - q.x) * step(q.x, 0.48) * (1.0 - q.y * q.y);
       if (b > w * 2.6 + 0.001 && wake <= 0.0) { return NONE; }
-      let streak = fbm(vec2f(q.x * 2.0 + t * 7.0, q.y * 26.0 + sd)); c = (hot(col) * smoothstep(w * 0.4 + 0.001, 0.0, b) * 2.2 + col * smoothstep(w * 2.6 + 0.001, 0.0, b) * 0.9 + col * wake * streak * streak * 0.8) * g; al = smoothstep(w * 1.6 + 0.001, 0.0, b) * dark * g; }
+      let streak = fbm(vec2f(q.x * 2.0 + t * 7.0, q.y * 26.0 + sd)); c = (hot(col) * smoothstep(w * 0.4 + 0.001, 0.0, b) * 2.2 + col * smoothstep(w * 2.6 + 0.001, 0.0, b) * 0.9 + col * dusty(vec2f(q.x * 60.0 + t * 90.0, q.y * 130.0), clamp(wake * streak * 1.2, 0.0, 1.0)) * streak * 0.9) * g; al = smoothstep(w * 1.6 + 0.001, 0.0, b) * dark * g; }
     case 3u: { // 石畳の割れ目。灼けて、冷える
       let R = 1.0 - pow(1.0 - min(1.0, t * 5.0), 2.0); let line = fissure(q, sd + 0.13, R); let heat = pow(o, 1.8); let near = exp(-r * 2.6) * R;
       c = (hot(col) * smoothstep(0.55, 1.0, line) * heat * 1.9 + col * line * (0.12 + heat * 1.1) + col * near * heat * 0.4) * smoothstep(0.0, 0.12, o); al = max(line, near * 0.55) * 0.92 * smoothstep(0.0, 0.25, o); }
@@ -653,8 +740,6 @@ fn shout(c0: vec3f, n: vec2f) -> vec3f {
   var c = c0 * (1.0 - near * mix(0.62, 0.8, hot)) + tone * s.b * (hot * 0.2 + ask * 0.55) * k * (1.0 - z); let edge = smoothstep(0.4, 0.0, abs(k - 0.5)) * step(0.001, k) + smoothstep(0.0, 0.4, z);
   return mix(c, mix(tone, vec3f(1.0), 0.3 - 0.24 * ask) * (1.0 - 0.12 * (1.0 - hot)) * (1.0 + 0.7 * ask) + vec3f(0.5, 0.16, 0.0) * edge * hot, a);
 }
-struct Full { @builtin(position) p: vec4f, @location(0) n: vec2f };
-@vertex fn fullV(@builtin(vertex_index) i: u32) -> Full { let q = vec2f(f32((i << 1u) & 2u), f32(i & 2u)); return Full(vec4f(q * 2.0 - 1.0, 0.0, 1.0), vec2f(q.x, 1.0 - q.y)); }
 @fragment fn brightF(i: Full) -> @location(0) vec4f { let p = 1.0 / vec2f(textureDimensions(src)); var c = vec3f(0.0);
   for (var k = 0; k < 4; k++) { let s = min(textureSampleLevel(src, smp, i.n + p * (vec2f(f32(k & 1), f32(k >> 1u)) * 2.0 - 1.0), 0.0).rgb, vec3f(9.0)); let l = max(s.r, max(s.g, s.b)); c += s * smoothstep(0.55, 1.5, l) * 0.25; } return vec4f(c, 1.0); }
 @fragment fn downF(i: Full) -> @location(0) vec4f { let p = 1.0 / vec2f(textureDimensions(src)); var c = vec3f(0.0); for (var k = 0; k < 4; k++) { c += textureSampleLevel(src, smp, i.n + p * (vec2f(f32(k & 1), f32(k >> 1u)) * 2.0 - 1.0), 0.0).rgb * 0.25; } return vec4f(c, 1.0); }
