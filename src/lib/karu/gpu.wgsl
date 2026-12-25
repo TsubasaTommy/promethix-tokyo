@@ -19,8 +19,8 @@ struct U {
   body: vec4f,     // 体の x,y,z, 触れたことになる半径
   aura: vec4f, aura2: vec4f, // 体から立つ気の色, 強さ / 高さ, 荒さ, 暗さ, 宙返りの角度
   cine: vec4f,     // 画面の傾き, 前のフレームの人数, 剣の届く長さ, 群れの顔ぶれ（整数部が組、小数部が次の組の混ざる割合）
-  chief: vec4f,    // 群れの長: 呼ぶか（1フレームだけ 1）, 種類, 絵の組, 体力
-  lord: vec4f,     // 長の x, z, まわりがあける広さ（0 ならいない）, 長の大きさ
+  chief: vec4f,    // 群れの長: 呼ぶ番号（1フレームだけ。2進で、番号 0〜7 の敵が長に替わる）, はじめの種類（番号ごとに1つずつずれる）, 絵の組, 体力
+  lord: vec4f,     // 使わない, 使わない, 使わない, 長の大きさ
   awe: vec4f,      // 群れの畏れ: ひざまずく割合, 行く手をあける強さ, 凍りつく, 集まる速さ
   dusk: vec4f,     // この夜: 月の高さ（0〜1。強化した量で決まる。揺り返しで少しはみ出す）, 月の満ち欠け（光の来る角度）, 雲の多さ, 種
   shade: vec4f,    // 主人公の影: いくつ目の変化まで来ているか（grain.ts の SHADE） / 矢印の画面での場所 x, y（中央が 0、高さが 1）, 気づきの段（0 は差していない。husks.ts の POINTED）
@@ -33,11 +33,12 @@ struct U {
   sea: vec4f,      // 遠くまで埋める大群（march の tide）: 近くで1体ずつ戦う敵の数, 始まる奥行き, 終わる奥行き, 刃の届く距離の縮め方（小さいほど遠くまで届く）
   sea2: vec4f,     // 霧の濃さ（1 がふつう）, 倒れたときに粒を出す割合, いま出ている打撃の、いちばん遠い届き, 倒れた敵のうち煙になる割合
   flood: vec4f,    // 雪崩: 押し寄せる勢い（0〜1）, 弱い刃をくぐり抜ける割合
+  lords: array<vec4f, 8>, // 長ごとの x, z, まわりがあける広さ（0 ならいない）
 };
 struct Foe { p: vec4f, v: vec4f, s: vec4f }; // 位置+大きさ（8 ごとに、絵の組が1つ上がる） / 速さ+回り / 状態, 経過, 種, 体力
 struct Bit { p: vec4f, v: vec4f, c: vec4f }; // 位置+残り / 速さ+寿命 / 色+種類
 struct Fx { a: vec4f, b: vec4f, c: vec4f, d: vec4f };
-struct Count { kills: atomic<u32>, head: atomic<u32>, got: atomic<u32>, rear: atomic<u32>, born: atomic<u32>, near: atomic<u32>, felled: atomic<u32>, lx: atomic<i32>, ly: atomic<i32>, lz: atomic<i32>, lhp: atomic<u32>, blows: atomic<u32> };
+struct Count { kills: atomic<u32>, head: atomic<u32>, got: atomic<u32>, rear: atomic<u32>, born: atomic<u32>, near: atomic<u32>, felled: atomic<u32>, blows: atomic<u32>, /** 長ごとの x, y, z（100倍）と体力 */ lords: array<atomic<i32>, 32> };
 @group(0) @binding(0) var<uniform> u: U;
 
 fn hash(n: f32) -> f32 { return fract(sin(n * 127.1 + 11.7) * 43758.5453); }
@@ -46,7 +47,7 @@ fn kindOf(seed: f32) -> f32 { let who = hash(seed * 1.7 + 0.3); return step(0.30
 /** 群れの長か。大きさで見分ける */
 fn leads(w: f32) -> bool { return sizeOf(w) > 1.7; }
 /** 味方の影。倒れないので、生まれ直しても変わらない番号で決める（個体差で決めると、増え続ける） */
-fn allied(i: f32) -> bool { return i > 0.5 && hash(hash(i * 0.731) * 77.0) < u.tint2.w; }
+fn allied(i: f32) -> bool { return i > 7.5 && hash(hash(i * 0.731) * 77.0) < u.tint2.w; }
 fn sizeOf(w: f32) -> f32 { return w - 8.0 * floor(w / 8.0); }
 fn hash2(p: vec2f) -> f32 { return fract(sin(dot(p, vec2f(41.3, 289.1))) * 43758.5453); }
 fn project(w: vec3f) -> vec4f {
@@ -110,20 +111,21 @@ fn swept(i: f32) -> Foe {
   let fi = f32(id.x); if (fi >= u.crowd.x) { return; } if (fi >= u.sea.x) { tide(id.x); return; }
   var f = foes[id.x]; let dt = u.view.w; let seed = f.s.z; let ally = allied(fi); let still = max(1.0 - u.ex.z, u.ward.x); let shut = barred(); let deep = u.light[7].w; // 奥行きは、この割合に縮めて測る。刃が育つほど、奥の列まで届く
   if (fi >= u.cine.y) { f = born(fi, 0.75); if (shut > 0.05) { f.s.x = 3.0; } } // いま加わった敵は、遠くから来る
-  if (fi < 0.5 && u.chief.x > 0.5) { f = leader(); }
+  if (id.x < 8u && ((u32(u.chief.x) >> id.x) & 1u) == 1u) { f = leader(fi); }
   if (f.s.x > 2.5) { // 払われて、いなくなっている
     if (shut < 0.05 && hash(seed * 7.7 + floor(u.view.z * 9.0)) < 0.2) { f = born(fi, 0.8); } else if (!ally && u.ward.z > 0.6 && hash(seed * 9.1 + floor(u.view.z * 6.0 + seed)) < min(0.08, 15.0 / u.crowd.x)) { f = swept(fi); }
     foes[id.x] = f; return;
   }
-  let lead = leads(f.p.w); if (lead && f.s.x < 0.5) { atomicStore(&count.lx, i32(f.p.x * 100.0)); atomicStore(&count.ly, i32(f.p.y * 100.0)); atomicStore(&count.lz, i32(f.p.z * 100.0)); atomicStore(&count.lhp, u32(max(0.0, f.s.w))); }
-  f.p.x -= u.crowd.w * 0.86; f.p.z -= u.crowd.w * 0.5;
+  let lead = leads(f.p.w); if (lead && f.s.x < 0.5 && id.x < 8u) { let k = id.x * 4u; atomicStore(&count.lords[k], i32(f.p.x * 100.0)); atomicStore(&count.lords[k + 1u], i32(f.p.y * 100.0)); atomicStore(&count.lords[k + 2u], i32(f.p.z * 100.0)); atomicStore(&count.lords[k + 3u], i32(max(0.0, f.s.w))); }
+  let chase = select(0.0, 0.85, !allied(fi) && f.s.x < 0.5); // 立っている敵は、主人公の歩みに付いて来る
+  f.p.x -= u.crowd.w * 0.86 * (1.0 - chase); f.p.z -= u.crowd.w * 0.5 * (1.0 - chase);
   let kneel = select(0.0, f.v.w, !lead && !ally && f.s.x < 0.5); // ひざまずいている深さ（長だけは、同じ所に打たれた間を持つ）
   f.s.y += dt * select(1.0, still * (1.0 - max(kneel, u.awe.z * select(1.0, 0.0, lead || ally))), f.s.x < 0.5);
   if (f.s.x < 0.5) {
     let r = max(length(f.p.xz), 0.01); let to = -f.p.xz / r; let c = cell(f.p.xz);
     let push = vec2f(at(c - vec2i(1, 0)) - at(c + vec2i(1, 0)), at(c - vec2i(0, 1)) - at(c + vec2i(0, 1)));
     let here = at(c); var run = u.crowd.z * (0.75 + 0.5 * seed); let kind = kindOf(seed); let t = f.s.y; let few = u.crowd.x < 30.0; var air = 0.0;
-    // 大勢のうちは、半分あまりが足を止めずに押し寄せる。剣の届く列へ寄りながら左へ駆け抜け、残りが間合いを取って囲む。通り過ぎた敵は、追わずに流れ去る
+    // みな、主人公をめがけて来る。大勢のうちは、半分あまりが駆けて飛び込み、残りが間合いを取って囲む。後ろへ回った敵も、向き直って来る
     let rs = length(vec2f(f.p.x, f.p.z * deep)); let past = !lead && !ally && f.p.x < -0.6 * u.ex.w; let rush = !lead && !ally && (past || rusher(seed));
     // 種類ごとの足どり。四つ足は駆けて跳び、大男は重く、灯持ちは離れて囲み、長物は溜めてから踏み込み、鳥は跳ねて滑空する
     if (kind > 0.5 && kind < 1.5) { let q = fract(t * 0.55 + seed); run *= 1.75; if (r > 2.4 * u.ex.w && r < 11.0 * u.ex.w && q > 0.45) { let a = (q - 0.45) / 0.55; air = a * (1.0 - a) * 4.2 * u.ex.w; run *= 1.35; } }
@@ -145,10 +147,11 @@ fn swept(i: f32) -> Foe {
     if (!ally && !lead && u.flood.x > 0.2 && r < 3.4 * u.ex.w && hash(seed * 53.0 + u.view.z * 7.0) < dt * 1.2) { atomicAdd(&count.blows, 1u); } // 雪崩の先頭は、着いたそばから打ち込む
     var want = to * run * select(smoothstep(1.25, 2.0, r), clamp((rs - hold) / (0.35 * u.ex.w), -0.9, 1.0) * (1.0 + 1.6 * lunge), !lead) * (1.0 - 1.75 * afraid) + push * 0.55 + vec2f(-to.y, to.x) * sin(seed * 40.0 + u.view.z * 0.7) * 0.35;
     want += (vec2f(hash(seed * 7.0), hash(seed * 13.0)) - 0.5) * max(0.0, here - 1.0) * 1.4;
-    if (rush && !(u.flood.x > 0.2 && r < 3.6 * u.ex.w && !past)) { let lane = laneOf(seed) * (1.0 - 0.75 * u.flood.x); let on = smoothstep(u.crowd.y, u.crowd.y * 0.3, r); // 届く列へ、近づくほど寄っていく
-      want = vec2f(-run * (1.0 - 0.7 * afraid), select(clamp((lane - f.p.z) * 1.1, -run * 0.8, run * 0.8) * on, 0.0, past)) + push * 0.45; }
+    if (rush) { // 主人公の体へ、まっすぐ駆け込む。着く所は、ひとりずつ少しずらす（前に厚く、後ろに薄く）
+      let turn = (hash(seed * 11.3) - 0.3) * 2.0; let stand = (1.35 + 1.5 * hash(seed * 17.9)) * u.ex.w; let goal = vec2f(cos(turn), max(sin(turn), -0.35)) * stand - f.p.xz; let gl = max(length(goal), 0.01);
+      want = goal / gl * min(run, gl * 5.0) * (1.0 - 1.75 * afraid) + push * 0.5 + to * lunge * run * 0.5; }
     if (ally) { let lane = (1.3 + 3.5 * hash(seed * 9.0)) * u.ex.w; want = vec2f(max(run, u.crowd.z * 0.8) * (1.1 + 0.5 * hash(seed * 3.0)), (lane - f.p.z) * 0.6) + push * 0.2; } // 味方の影は、後ろに溜まらず、奥の側を前へ駆け抜けて群れに突っ込む
-    if (u.lord.z > 0.0 && !lead && !ally) { let o = f.p.xz - u.lord.xy; let g = length(o); if (g < u.lord.z) { want += o / max(g, 0.1) * (u.lord.z - g) * 5.0; } } // 長のまわりは、道をあける
+    if (!ally) { for (var j = 0u; j < 8u; j++) { let o = f.p.xz - u.lords[j].xy; let room = u.lords[j].z * select(1.0, 1.25, lead); if (room <= 0.0 || (lead && j == id.x)) { continue; } let g = length(o); if (g < room) { want += o / max(g, 0.1) * (room - g) * select(5.0, 2.2, lead); } } } // 長のまわりは、道をあける。長どうしも、重ならない
     if (lead) { want -= push * 0.55; }
     var low = 0.0; let pr = u.shade.w; var pg = 9.0; var pe = vec2f(0.0);
     if (pr > 0.5 && !lead && !ally) { let q = project(f.p.xyz + vec3f(0.0, 1.0, 0.0)); if (q.w > 0.6) { pe = vec2f(q.x / q.w * u.view.x, q.y / q.w) * 0.5 - u.shade.yz; pg = length(pe * vec2f(1.0, 0.8)); } }
@@ -238,18 +241,21 @@ fn spread(i: u32, entry: bool) -> Foe {
   let x = select(mix(edge(z, -1.0), edge(z, 1.0), roll(i, k + 4u)), edge(z, 1.0) + 6.0 * roll(i, k + 4u), entry);
   return Foe(vec4f(x, select(-2.6 * sizeOf(size) - 3.0 * roll(i, k + 5u), 0.0, entry), z, size), vec4f(-u.crowd.z, 0.0, 0.0, 0.0), vec4f(0.0, 0.0, own, floor(u.misc.z + roll(i, k + 6u))));
 }
-/** 遠くまで埋める大群の1体。押し合いや間合いは計算せず、地面と一緒に流れながら左へ押し寄せる。刃が届くと、近い者から順に吹き飛ぶ */
+/** 遠くまで埋める大群の1体。押し合いや間合いは計算せず、主人公をめがけて押し寄せる。刃が届くと、近い者から順に吹き飛ぶ */
 fn tide(i: u32) {
   let dt = u.view.w; let shut = barred(); var f = foes[i];
   if (f32(i) >= u.cine.y) { f = spread(i, false); if (shut > 0.05) { f.s.x = 3.0; } }
   if (f.s.x > 2.5) { if (shut < 0.05 && roll(i, u32(u.view.z * 60.0) + 77u) < dt * 2.6) { f = spread(i, false); foes[i] = f; } else if (f32(i) >= u.cine.y) { foes[i] = f; } return; } // 倒れた所は、地面から湧いて埋まる
-  f.p.x -= u.crowd.w * 0.86; f.p.z -= u.crowd.w * 0.5; let seed = f.s.z; let kind = kindOf(seed); let size = sizeOf(f.p.w); f.s.y += dt * select(1.0, 1.0 - max(max(u.ex.z, u.awe.z), f.v.w), f.s.x < 0.5);
+  let slide = select(1.0, 0.12, f.s.x < 0.5); f.p.x -= u.crowd.w * 0.86 * slide; f.p.z -= u.crowd.w * 0.5 * slide; let seed = f.s.z; let kind = kindOf(seed); let size = sizeOf(f.p.w); f.s.y += dt * select(1.0, 1.0 - max(max(u.ex.z, u.awe.z), f.v.w), f.s.x < 0.5);
   if (f.s.x < 0.5) {
     if (shut > 0.05 + 0.6 * roll(i, 9u)) { f.p.y -= dt * 5.0; if (f.p.y < -2.6 * size) { f.s.x = 3.0; } foes[i] = f; return; } // 払いの間は、地面へ沈む
     if (f.s.w < 0.0) { f.s.w += dt; if (f.s.w >= 0.0) { f.s.x = 1.0; f.s.y = 0.0; f.s.w = 0.0; if (roll(i, u32(u.view.z * 60.0) + 31u) < u.sea2.y) { burst(f.p.xyz + vec3f(0.0, 0.9, 0.0), f.v.xyz, 3u, seed); drop(f.p.xyz + vec3f(0.0, 0.9, 0.0), f.v.xyz, 2u, seed, 0.0); } } foes[i] = f; return; } // 刃の波が来るのを待っている
     let low = select(0.0, 1.0, roll(i, 11u) < u.awe.x); f.v.w = mix(f.v.w, low, min(1.0, dt * (2.0 + 4.0 * seed)));
-    let run = u.crowd.z * (1.0 + 3.4 * u.flood.x) * (0.8 + 0.6 * seed) * select(select(1.0, 1.7, kind > 0.5 && kind < 1.5), 0.75, kind > 1.5 && kind < 2.5) * (1.0 - f.v.w) * (1.0 - max(u.awe.z, u.ex.z)); f.v.x = mix(f.v.x, -run, min(1.0, dt * 3.0)); f.v.z = sin(seed * 40.0 + u.view.z * 0.6) * 0.8;
-    f.p.x += f.v.x * dt; f.p.z += f.v.z * dt; let shore = u.sea.y * (0.7 + 1.3 * roll(i, 13u)) * (1.0 - 0.8 * u.flood.x); if (f.p.z > shore) { f.p.z -= min(f.p.z - shore, run * 0.3 * u.flood.x * dt); } if (f.p.z < shore) { f.p.z += min(shore - f.p.z, dt * (2.0 + u.crowd.z * 0.6)); } 
+    let run = u.crowd.z * (1.0 + 3.4 * u.flood.x) * (0.8 + 0.6 * seed) * select(select(1.0, 1.7, kind > 0.5 && kind < 1.5), 0.75, kind > 1.5 && kind < 2.5) * (1.0 - f.v.w) * (1.0 - max(u.awe.z, u.ex.z)); 
+    // 通りの端からも奥からも、主人公の前へ集まってくる。着く所は、ひとりずつ奥行きをずらして、幾重もの列にする。着いた者は、手前の戦いに呑まれて、奥の新しい敵と入れ替わる
+    let rank = roll(i, 13u); let goal = vec2f((roll(i, 14u) - 0.32) * (5.0 + 9.0 * rank) * u.ex.w, u.sea.y * (0.35 + 0.5 * rank)) - f.p.xz; let gl = max(length(goal), 0.01);
+    let to = goal / gl * min(run, gl * 1.5); f.v.x = mix(f.v.x, to.x + sin(seed * 40.0 + u.view.z * 0.6) * 0.6, min(1.0, dt * 3.0)); f.v.z = mix(f.v.z, to.y, min(1.0, dt * 3.0));
+    f.p.x += f.v.x * dt; f.p.z += f.v.z * dt; if (gl < 1.5 * u.ex.w && roll(i, u32(u.view.z * 60.0) + 55u) < dt * 0.5) { foes[i] = spread(i, false); return; }
     let hop = select(0.0, abs(sin(f.s.y * 5.0 + seed * 20.0)) * 0.55 * size, kind > 4.5 || (kind > 0.5 && kind < 1.5));
     f.p.y = select(min(hop, f.p.y + dt * 9.0), hop, f.p.y >= 0.0);
     if (f.p.x < edge(f.p.z, -1.0)) { foes[i] = spread(i, true); return; } if (f.p.z > u.sea.z * 1.05) { foes[i] = spread(i, false); return; }
@@ -271,10 +277,10 @@ fn tide(i: u32) {
 fn edge(z: f32, side: f32) -> f32 { let c = 1.0 / sqrt(1.0 + u.cam.w * u.cam.w); return u.cam.x + side * 1.12 * (max(z + u.cam.z, 1.0) * c + u.cam.y * u.cam.w * c) * u.view.x / u.view.y; }
 fn rusher(seed: f32) -> bool { return hash(seed * 41.7) < mix(0.62, 0.96, u.flood.x) * smoothstep(10.0, 40.0, u.crowd.x); }
 fn laneOf(seed: f32) -> f32 { return (hash(seed * 11.3) * 1.1 - 0.06) * u.cine.z / u.light[7].w; }
-/** 長を、正面の少し奥から出す */
-fn leader() -> Foe {
-  var own = 0.0; for (var j = 0; j < 80; j++) { own = hash(u.misc.y + f32(j) * 1.37); if (kindOf(own) == u.chief.y) { break; } }
-  let r = 6.0 + u.ex.w * 6.0; let a = 0.42;
+/** 長を、正面の少し奥から、横に広がって出す */
+fn leader(n: f32) -> Foe {
+  var own = 0.0; for (var j = 0; j < 80; j++) { own = hash(u.misc.y + f32(j) * 1.37); if (kindOf(own) == (u.chief.y + n) % 6.0) { break; } }
+  let r = (6.0 + u.ex.w * 6.0) * (1.0 + 0.16 * (n % 3.0)); let a = 0.42 + 0.22 * select(-1.0, 1.0, n % 2.0 > 0.5) * ceil(n / 2.0) * 0.6;
   return Foe(vec4f(cos(a) * r, 0.0, sin(a) * r, u.lord.w + 8.0 * u.chief.z), vec4f(0.0), vec4f(0.0, 0.0, own, u.chief.w));
 }
 fn born(i: f32, near: f32) -> Foe {
@@ -537,7 +543,7 @@ struct FoeV { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) 
   let H = 2.15 * size; var l = vec2f((q.x - 0.5) * 1.6125 * size, q.y * H); var frame = 8.0; let ally = allied(f32(i));
   if (f.s.x < 0.5) { frame = floor(fract(f.s.y * (1.0 + 0.4 * f.s.z) * (0.55 + u.crowd.z * 0.18) + f.s.z) * 8.0); }
   else { let a = f.s.y * f.v.w; let c = l - vec2f(0.0, H * 0.45); l = vec2f(c.x * cos(a) - c.y * sin(a), c.x * sin(a) + c.y * cos(a)) + vec2f(0.0, H * 0.45); }
-  let turned = f.s.x < 0.5 && (ally || f.v.x > 0.35 || (f.v.w > 0.3 && !leads(f.p.w) && f.p.x < 0.0)); let flip = select(1.0, -1.0, turned);
+  let turned = f.s.x < 0.5 && (ally || f.v.x > 0.35 || (f.p.x < -0.4 * u.ex.w && f.v.x > -0.6) || (f.v.w > 0.3 && !leads(f.p.w) && f.p.x < 0.0)); let flip = select(1.0, -1.0, turned);
   if (f.s.x < 0.5 && !ally && !leads(f.p.w)) { let b = f.v.w * (0.85 + 0.15 * sin(u.view.z * 1.3 + f.s.z * 40.0)); l = vec2f(l.x * (1.0 + 0.12 * b) - l.y * 0.42 * b, l.y * (1.0 - 0.42 * b)); } // 主人公の方へ、深く身を折る
   if (f.s.x < 0.5 && !ally && !leads(f.p.w) && length(f.p.xz) < 4.2 * u.ex.w) { let beat = fract(f.s.y * (0.2 + 0.14 * hash(f.s.z * 3.7)) + hash(f.s.z * 8.3)); let wind = smoothstep(0.66, 0.78, beat) * (1.0 - smoothstep(0.79, 0.84, beat)); let hit = smoothstep(0.81, 0.86, beat) * (1.0 - smoothstep(0.9, 0.98, beat)); l = vec2f(l.x * (1.0 + 0.1 * hit) + l.y * (0.24 * wind - 0.5 * hit), l.y * (1.0 - 0.1 * wind - 0.14 * hit)); }
   l.x *= flip;

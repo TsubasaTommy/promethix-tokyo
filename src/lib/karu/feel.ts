@@ -35,7 +35,7 @@ export function sparks(x: number, y: number, n: number, hue = '255, 160, 70', fo
 /** 何体斬ったか。数, 呼び名 */
 const RANKS: [number, string][] = [[100, '百鬼斬り'], [500, '五百鬼斬り'], [1e3, '千鬼斬り'], [5e3, '五千鬼斬り'], [1e4, '一万鬼斬り'], [5e4, '五万鬼斬り'], [1e5, '十万鬼斬り'], [5e5, '五十万鬼斬り'], [1e6, '百万鬼斬り'], [1e7, '千万鬼斬り'], [1e8, '一億鬼斬り']];
 export function createFeel(calm: boolean, onRank: (n: number) => void) {
-  const $ = (q: string) => document.querySelector<HTMLElement>(q)!, box = $('[data-chain]'), num = $('[data-chain-n]'), rank = $('[data-chain-rank]'), calls = $('[data-calls]'), band = $('[data-band]'), fell = $('[data-fell]'), cut = $('[data-cutin]'), prize = $('[data-spoils]'); let cutOff = 0;
+  const $ = (q: string) => document.querySelector<HTMLElement>(q)!, box = $('[data-chain]'), num = $('[data-chain-n]'), rank = $('[data-chain-rank]'), calls = $('[data-calls]'), band = $('[data-band]'), fell = $('[data-fell]'), cut = $('[data-cutin]'), prize = $('[data-spoils]'), surge = $('[data-surge]'), horn = $('[data-horn]'), soar = $('[data-soar]'); let cutOff = 0, leaps: number[] = [];
   let total = 0, seen = 0, idle = 9, hit = 0, waits = 0, step = 0, ranked = 0, bandIn = 6, text = '', fellOff = 0, rebirthOff = 0, stillOff = 0, cuts: number[] = [], slash: number[] = [];
   /** 倒した相手の名を、すぐに片づける */
   const hush = () => { slash.forEach(cancel); cancel(fellOff); fell.hidden = true; };
@@ -96,6 +96,31 @@ export function createFeel(calm: boolean, onRank: (n: number) => void) {
       prize.className = `spoils${big ? '' : ' is-small'}`; prize.innerHTML = `<b>魂 ＋${amount}</b><span>${n.toLocaleString('ja-JP')}体をまとめて喰らった</span>`; prize.getAnimations().forEach((a) => a.cancel());
       prize.animate(calm ? [{ opacity: 0 }, { opacity: 1, offset: 0.1 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }] : [{ opacity: 0, transform: 'scale(1.9)' }, { opacity: 1, transform: 'scale(.96)', offset: 0.09, easing: OUT }, { opacity: 1, transform: 'none', offset: 0.8 }, { opacity: 0, transform: 'translateY(-26px)' }], { duration: big ? 2600 : 1700, easing: SLAM });
       if (big && !calm) sparks(innerWidth / 2, innerHeight * 0.44, 44, '255, 90, 60', 2.4);
+    },
+    /** 魂の倍率。勢いが上がるたびに、大きく打ち直す。押し切られると、砕けて ×1 に戻る */
+    surge(times: number, rose: boolean) {
+      surge.hidden = false; surge.dataset.at = String([1, 2, 3, 5, 10, 20, 50, 100].indexOf(times)); surge.innerHTML = `<small>魂</small><b>×${times}</b>`; const b = surge.lastElementChild as HTMLElement; if (calm) return;
+      b.animate(rose ? [{ transform: 'scale(2.3) skewX(-12deg)', color: '#fff' }, { transform: 'scale(.94)', offset: 0.45 }, { transform: 'none' }] : [{ transform: 'translateX(-14px) scale(1.4)', color: '#ff4632' }, { transform: 'translateX(12px)', offset: 0.2 }, { transform: 'translateX(-8px)', offset: 0.4 }, { transform: 'none' }], { duration: rose ? 420 : 700, easing: SLAM });
+      if (rose && times >= 10) { const r = b.getBoundingClientRect(); sparks(r.left + r.width / 2, r.top + r.height / 2, times >= 100 ? 46 : 18, '255, 150, 60', times >= 100 ? 2.6 : 1.5); }
+    },
+    /** 中ボスの波が来る */
+    rush(n: number) {
+      horn.innerHTML = `<b>中ボス</b><em>${n}体</em>`; horn.getAnimations().forEach((a) => a.cancel());
+      horn.animate(calm ? [{ opacity: 0 }, { opacity: 1, offset: 0.1 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }] : [{ opacity: 0, transform: 'translate(-50%, 0) scale(3)' }, { opacity: 1, transform: 'translate(-50%, 0) scale(.95)', offset: 0.1 }, { opacity: 1, transform: 'translate(-50%, 0)', offset: 0.8 }, { opacity: 0, transform: 'translate(-50%, 0) scaleX(1.3)' }], { duration: 1900, easing: SLAM });
+    },
+    /** 中ボスを倒して、魂がまとまって入った */
+    bounty(amount: string, left: number) {
+      prize.className = 'spoils is-small'; prize.innerHTML = `<b>魂 ＋${amount}</b><span>${left ? `中ボス あと${left}体` : '中ボスを全部倒した'}</span>`; prize.getAnimations().forEach((a) => a.cancel());
+      prize.animate(calm ? [{ opacity: 1 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }] : [{ opacity: 0, transform: 'scale(1.7)' }, { opacity: 1, transform: 'none', offset: 0.14 }, { opacity: 1, transform: 'none', offset: 0.8 }, { opacity: 0, transform: 'translateY(-20px)' }], { duration: 1500, easing: SLAM });
+    },
+    /** 大きな相手を倒して、強化がまとめて跳ね上がった。段の数が駆け上がり、最後に倍率を打ち込む。each は、段が上がるたびに呼ばれる */
+    leap(rows: [name: string, by: number][], times: string, each: (i: number) => void) {
+      const T = 900; soar.hidden = false; soar.innerHTML = `<p>${rows.map(([n]) => `<span>${n}<b>＋0</b></span>`).join('')}</p><strong>得る魂が ${times}倍</strong>`; soar.getAnimations({ subtree: true }).forEach((a) => a.cancel()); leaps.forEach(cancel);
+      const nums = [...soar.querySelectorAll('b')], N = Math.max(...rows.map((r) => r[1])), strong = soar.querySelector('strong')!;
+      leaps = Array.from({ length: N }, (_, i) => after((T * (i + 1)) / N, () => { rows.forEach(([, by], j) => { if (i < by) nums[j].textContent = `＋${i + 1}`; }); each(i); if (!calm) soar.firstElementChild!.animate([{ transform: 'translateY(-7px)' }, { transform: 'none' }], 90); }));
+      strong.animate([{ opacity: 0, transform: 'scale(3)' }, { opacity: 1, transform: 'scale(.94)', offset: 0.6 }, { opacity: 1, transform: 'none' }], { duration: calm ? 1 : 300, delay: T, fill: 'backwards', easing: SLAM });
+      leaps.push(after(T + 150, () => { if (!calm) sparks(innerWidth / 2, innerHeight * 0.5, 60, '255, 190, 90', 3); }));
+      soar.animate([{ opacity: 0 }, { opacity: 1, offset: 0.05 }, { opacity: 1, offset: 0.86 }, { opacity: 0 }], { duration: 3400, fill: 'forwards' }).onfinish = () => { soar.hidden = true; };
     },
     /** 奪った通り名を叫ぶ。字が、群れを斬って走る */
     shout(text: string, k: number, hue: string) {

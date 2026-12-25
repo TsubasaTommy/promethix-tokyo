@@ -9,7 +9,7 @@ import { HORDE } from './sim';
 import code from './gpu.wgsl?raw';
 
 /** uniform の並び（vec4 の番号）。gpu.wgsl の struct U と同じ順 */
-export const O = { cam: 0, view: 1, hero: 2, crowd: 3, tint: 4, tint2: 5, misc: 6, top: 7, low: 8, fog: 9, moon: 10, sky: 11, ex: 12, cut: 13, tone: 14, boss: 15, boss2: 16, warp: 17, light: 21, spout: 37, strike: 101, gem: 165, body: 166, aura: 167, aura2: 168, cine: 169, chief: 170, lord: 171, awe: 172, dusk: 173, shade: 174, mind: 175, mind2: 176, flow: 177, flow2: 178, flow3: 179, flow4: 180, moons: 181, ward: 182, sea: 183, sea2: 184, flood: 185, size: 186 } as const;
+export const O = { cam: 0, view: 1, hero: 2, crowd: 3, tint: 4, tint2: 5, misc: 6, top: 7, low: 8, fog: 9, moon: 10, sky: 11, ex: 12, cut: 13, tone: 14, boss: 15, boss2: 16, warp: 17, light: 21, spout: 37, strike: 101, gem: 165, body: 166, aura: 167, aura2: 168, cine: 169, chief: 170, lord: 171, awe: 172, dusk: 173, shade: 174, mind: 175, mind2: 176, flow: 177, flow2: 178, flow3: 179, flow4: 180, moons: 181, ward: 182, sea: 183, sea2: 184, flood: 185, lords: 186, size: 194 } as const;
 export const MAX_FOES = HORDE, MAX_FX = 420, MAX_STRIKES = 32, MAX_SPOUTS = 16;
 /** 遠景の絵の大きさ */
 export const FAR = [1536, 512] as const;
@@ -32,7 +32,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, art: Art, lost: 
   const [head, compute, shared, screen, scene, post] = code.split(/\/\/#\w+\n/), mod = (s: string) => dev.createShaderModule({ code: head + s });
   const mc = mod(compute), ms = mod(shared + scene), mp = mod(screen + post), B = GPUBufferUsage, T = GPUTextureUsage, V = GPUShaderStage;
   const buf = (size: number, usage: number) => dev.createBuffer({ size, usage });
-  const uni = buf(16 * O.size, B.UNIFORM | B.COPY_DST), foes = buf(MAX_FOES * 48, B.STORAGE), bits = buf(BITS * 48, B.STORAGE), grid = buf(GRID * 4, B.STORAGE | B.COPY_DST), count = buf(48, B.STORAGE | B.COPY_SRC | B.COPY_DST), fxBuf = buf((MAX_FX + MAX_FLOWS) * 64, B.STORAGE | B.COPY_DST), /** 生きている粒の番号と、その数（gpu.wgsl の drift が書く） */ live = buf(BITS * 4, B.STORAGE), shown = buf(48, B.STORAGE | B.INDIRECT | B.COPY_DST), /** 描く敵の番号。前半は画面に見える敵、後半は倒れて煙になる敵（gpu.wgsl の sift が書く） */ order = buf(MAX_FOES * 8, B.STORAGE); dev.queue.writeBuffer(shown, 0, new Uint32Array([6, 0, 0, 0, 6, 0, 0, 0, 6, 0, 0, 0]));
+  const uni = buf(16 * O.size, B.UNIFORM | B.COPY_DST), foes = buf(MAX_FOES * 48, B.STORAGE), bits = buf(BITS * 48, B.STORAGE), grid = buf(GRID * 4, B.STORAGE | B.COPY_DST), count = buf(160, B.STORAGE | B.COPY_SRC | B.COPY_DST), fxBuf = buf((MAX_FX + MAX_FLOWS) * 64, B.STORAGE | B.COPY_DST), /** 生きている粒の番号と、その数（gpu.wgsl の drift が書く） */ live = buf(BITS * 4, B.STORAGE), shown = buf(48, B.STORAGE | B.INDIRECT | B.COPY_DST), /** 描く敵の番号。前半は画面に見える敵、後半は倒れて煙になる敵（gpu.wgsl の sift が書く） */ order = buf(MAX_FOES * 8, B.STORAGE); dev.queue.writeBuffer(shown, 0, new Uint32Array([6, 0, 0, 0, 6, 0, 0, 0, 6, 0, 0, 0]));
   const TEX = T.TEXTURE_BINDING | T.COPY_DST | T.RENDER_ATTACHMENT;
   const paint = (source: HTMLCanvasElement | ImageBitmap, texture: GPUTexture, mipLevel = 0, premultipliedAlpha = false) => dev.queue.copyExternalImageToTexture({ source }, { texture, mipLevel, premultipliedAlpha }, [source.width, source.height]);
   const make = (w: number, h: number, mipLevelCount = 1, layers = 1) => dev.createTexture({ size: [w, h, layers], mipLevelCount, format: 'rgba8unorm', usage: TEX });
@@ -73,7 +73,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, art: Art, lost: 
   /* GPU の時間 */
   const qs = timed ? dev.createQuerySet({ type: 'timestamp', count: 6 }) : null, qb = timed ? buf(48, B.QUERY_RESOLVE | B.COPY_SRC) : null, pool = timed ? Array.from({ length: 3 }, () => ({ b: buf(48, B.COPY_DST | B.MAP_READ), busy: false })) : [];
   /* 倒した数・体に触れた魂・背後にいる数・生まれた魂を、GPU から読み戻す */
-  const tally = Array.from({ length: 3 }, () => ({ b: buf(48, B.COPY_DST | B.MAP_READ), busy: false })), sum = { kills: 0, got: 0, born: 0, rear: 0, near: 0, felled: 0, blows: 0, lord: [0, 0, 0, 0] as [x: number, y: number, z: number, hp: number] }; let seen = new Uint32Array(12);
+  const tally = Array.from({ length: 3 }, () => ({ b: buf(160, B.COPY_DST | B.MAP_READ), busy: false })), sum = { kills: 0, got: 0, born: 0, rear: 0, near: 0, felled: 0, blows: 0, /** 長ごとの x, y, z, 体力 */ lords: Array.from({ length: 8 }, () => [0, 0, 0, 0]) }; let seen = new Uint32Array(40);
   /** 技の光を、並びの順のまま描く。同じ種類が続く所は、まとめて1回で */
   const shine = (r: GPURenderPassEncoder, from: number, to: number) => { for (let i = from; i < to; ) { const k = fxs[i * 16 + 9]; let j = i + 1; while (j < to && fxs[j * 16 + 9] === k) j++; const p = fx[k]; if (p && !(off.size && off.has(`k${k}`))) { r.setPipeline(p); r.draw(6, j - i, 0, i); } i = j; } };
   const gpu = [0, 0, 0]; let first = true; /** 確認用。ここに入れた部品は描かない（重さの切り分け） */ const off = new Set<string>();
@@ -100,7 +100,7 @@ export async function createRenderer(canvas: HTMLCanvasElement, art: Art, lost: 
     draw(s: Shot) {
       if (gone) return;
       if (!off.has('copy')) paint(heroArt, heroTex, 0, true); dev.queue.writeBuffer(uni, 0, data); if (s.fx + s.flows) dev.queue.writeBuffer(fxBuf, 0, fxs, 0, (s.fx + s.flows) * 16);
-      const enc = dev.createCommandEncoder(); enc.clearBuffer(grid); for (const at of [4, 20, 36]) enc.clearBuffer(shown, at, 4); enc.clearBuffer(count, 12, 4); enc.clearBuffer(count, 20, 4); enc.clearBuffer(count, 40, 4);
+      const enc = dev.createCommandEncoder(); enc.clearBuffer(grid); for (const at of [4, 20, 36]) enc.clearBuffer(shown, at, 4); enc.clearBuffer(count, 12, 4); enc.clearBuffer(count, 20, 4); enc.clearBuffer(count, 32, 128);
       const c = enc.beginComputePass(qs ? { timestampWrites: { querySet: qs, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 } } : {}), run = (p: GPUComputePipeline, n: number) => { if (n > 0) { c.setPipeline(p); c.dispatchWorkgroups(Math.ceil(n / 64)); } };
       c.setBindGroup(0, cg); if (first) { run(init, MAX_FOES); first = false; }
       if (!off.has('fill')) run(fill, s.foes); if (!off.has('march')) run(step, s.foes); run(sift, s.foes); run(emit, s.spout); if (data[(O.light + 15) * 4 + 3] > 0 && !off.has('grain')) { run(shed, s.fx * 64); run(crumble, s.foes); run(exhale, 1536); } if (!off.has('drift')) run(drift, BITS); c.end(); const wet = data[O.flow4 * 4 + 2] > 0 && !off.has('fluid'); if (wet) fluid.step(enc, s.fx + s.flows, s.foes > 0);
@@ -115,9 +115,9 @@ export async function createRenderer(canvas: HTMLCanvasElement, art: Art, lost: 
       const pass = (view: GPUTextureView, p: GPURenderPipeline, g: GPUBindGroup, at = -1) => { const q = enc.beginRenderPass({ colorAttachments: [{ view, loadOp: 'clear', storeOp: 'store' }], ...(qs && at >= 0 ? { timestampWrites: { querySet: qs, [at ? 'endOfPassWriteIndex' : 'beginningOfPassWriteIndex']: 4 + at } } : {}) }); q.setPipeline(p); q.setBindGroup(0, g); q.draw(3); q.end(); };
       if (!off.has('bloom')) { pass(tex.a, bright, pg.hdr, 0); pass(tex.b, bx, pg.a); pass(tex.a, by, pg.b); pass(tex.c, down, pg.a); pass(tex.d, bx, pg.c); pass(tex.c, by, pg.d); } pass(ctx.getCurrentTexture().createView(), grade, pg.grade, 1);
       const slot = pool.find((p) => !p.busy); if (slot && qs && qb) { enc.resolveQuerySet(qs, 0, 6, qb, 0); enc.copyBufferToBuffer(qb, 0, slot.b, 0, 48); }
-      const mark = tally.find((p) => !p.busy); if (mark) enc.copyBufferToBuffer(count, 0, mark.b, 0, 48);
+      const mark = tally.find((p) => !p.busy); if (mark) enc.copyBufferToBuffer(count, 0, mark.b, 0, 160);
       dev.queue.submit([enc.finish()]);
-      if (mark) { mark.busy = true; mark.b.mapAsync(GPUMapMode.READ).then(() => { const v = new Uint32Array(mark.b.getMappedRange().slice(0)), up = (i: number) => Math.max(0, v[i] - seen[i]); sum.kills += up(0); sum.got += up(2); sum.born += up(4); sum.rear = v[3]; sum.near = v[5]; sum.felled += up(6); sum.blows += up(11); sum.lord = [(v[7] | 0) / 100, (v[8] | 0) / 100, (v[9] | 0) / 100, v[10]]; seen = v; mark.b.unmap(); mark.busy = false; }).catch(() => {}); }
+      if (mark) { mark.busy = true; mark.b.mapAsync(GPUMapMode.READ).then(() => { const v = new Uint32Array(mark.b.getMappedRange().slice(0)), up = (i: number) => Math.max(0, v[i] - seen[i]); sum.kills += up(0); sum.got += up(2); sum.born += up(4); sum.rear = v[3]; sum.near = v[5]; sum.felled += up(6); sum.blows += up(7); sum.lords = sum.lords.map((_, i) => [0, 1, 2, 3].map((j) => (v[8 + i * 4 + j] | 0) / (j < 3 ? 100 : 1))); seen = v; mark.b.unmap(); mark.busy = false; }).catch(() => {}); }
       if (slot) { slot.busy = true; slot.b.mapAsync(GPUMapMode.READ).then(() => { const q = new BigInt64Array(slot.b.getMappedRange()); [q[1] - q[0], q[3] - q[2], q[5] - q[4]].forEach((v, i) => (gpu[i] = gpu[i] * 0.95 + Math.max(0, Number(v) / 1e6) * 0.05)); slot.b.unmap(); slot.busy = false; }).catch(() => {}); }
     },
   };

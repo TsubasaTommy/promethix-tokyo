@@ -15,8 +15,3 @@ export const CHIEFS: { name: Word; text: string }[] = ([
   ['首のない輪', 'くびのないわ', '輪だけがこちらを向く'], ['長い首', 'ながいくび', '首の先が先に着いている'], ['骨積み', 'ほねつみ', '背負った骨はどれも違う悪魔のもの'],
   ['火の冠', 'ひのかんむり', '冠のほうが先に歩く'], ['爪の長い影', 'つめのながいかげ', '影のほうが先に立つ'], ['空を忘れた鳥', 'そらをわすれたとり', '翼は歩くときの杖になった'],
 ] as [string, string, string][]).map(([a, b, text]) => ({ name: [a, b], text }));
-/** 次に来る長。まだ倒していない者を優先する。sets は、いま出られる絵の組 */
-export const nextChief = (sets: number[], beaten: number[], last: number, r: number, q: number): number => {
-  const all = sets.flatMap((s) => [0, 1, 2, 3, 4, 5].map((k) => s * 6 + k)).filter((i) => i !== last), fresh = all.filter((i) => !beaten[i]), l = fresh.length && r < 0.75 ? fresh : all;
-  return l[Math.floor(q * l.length)];
-};

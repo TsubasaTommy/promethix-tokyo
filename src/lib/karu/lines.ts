@@ -1,6 +1,6 @@
 /**
  * 戦いの中で言うこと。言葉のすべてと、いつ言うか。描画は知らないので、check:karu が、結末までに全部を1度ずつ言えるかを調べる。
- * 決まり: どれも必ず1度は出し、2度は出さない（保存の said）。きっかけは強化で進んだ量で、時間だけでは進まない。
+ * 決まり: 戦いの中で言うもの（SPOKEN）は、必ず1度は出し、2度は出さない（保存の said）。きっかけは強化で進んだ量で、時間だけでは進まない。
  * 目覚める前（AWAKE より前の姿）は、まだただの人なので、ほとんどを頭の横のつぶやきで出す。目覚めてからは、大きく映してよい。
  * 熱い言葉は技に乗せて短く。雑談は小さく、間を空けて。改行は行（縦書きなら列）の変わり目。
  */
@@ -61,27 +61,34 @@ const ORDER: Say[][] = CHATS.map((chats, f) => {
   cards.forEach(([[ask, reply], i], n) => put(cards.length, n, 0.5, { kind: ASK, text: ask, reply, id: `q${i}` })); DREADS[f].forEach((text, i) => put(DREADS[f].length, i, 0.62, { kind: DREAD, text, id: `d${f}.${i}` })); chats.forEach((text, i) => put(chats.length, i, 0.3, { kind: CHAT, text, id: `c${f}.${i}` }));
   return l.sort((a, b) => a[0] - b[0]).map((v) => v[1]);
 });
+/** 戦いの中で言うもの。通しで約20分なので、物語に要るものだけに絞る。残りは、姿見で読める（kept） */
+const SPOKEN = new Set('q1 q3 q4 q6 q7 q8 q12 q14 q15 q16 q17 q18 q19 q20 c0.1 c1.0 c1.1 c2.0 c3.0 c3.3 c4.0 c4.3 c5.0 c5.3 c6.3 c6.4 c7.0 c7.1 c8.2 c8.3 c9.2 c9.3 c10.0 c10.1 c10.2 p0 p1 p2 p5 p6 p7 p11 p17 n0.4 n1.4 n2.3 n3.2 n4.4 n5.3 n6.2 n7.4 n8.3 n9.2 n10.4 d4.1 d6.1 d7.1 d8.1 d10.1'.split(' '));
 /** つぶやきにするものは、雑談として出す */
 export const lowly = (text: string) => text.startsWith(LOW), plain = (text: string) => (lowly(text) ? text.slice(LOW.length) : text);
 const nature = (k: number, j: number): Say => ({ kind: lowly(NATURES[k][j]) ? CHAT : NATURE, text: plain(NATURES[k][j]), id: `n${k}.${j}`, form: k }), street = (i: number): Say => ({ kind: CHAT, text: STREET[i], id: `p${i}`, form: 0 });
 /** 言葉の全部の印 */
-export const allLines = (): string[] => [...ORDER.flat().map((v) => v.id), ...NATURES.flatMap((l, k) => l.map((_, j) => `n${k}.${j}`)), ...STREET.map((_, i) => `p${i}`), ...WISHES.map((_, i) => `w${i}`)];
+const everyLine = (): string[] => [...ORDER.flat().map((v) => v.id), ...NATURES.flatMap((l, k) => l.map((_, j) => `n${k}.${j}`)), ...STREET.map((_, i) => `p${i}`), ...WISHES.map((_, i) => `w${i}`)];
+
+/** 戦いの中で出す言葉の印 */
+export const allLines = (): string[] => everyLine().filter((id) => SPOKEN.has(id) || id.startsWith('w'));
+/** 口に出さなかった言葉。いまの姿・着いた所までのぶん（姿見に並べる） */
+export const kept = (form: number, at: number): string[] => [...ORDER.slice(0, form + 1).flat().filter((v) => !SPOKEN.has(v.id) && v.kind !== DREAD).map((v) => (v.reply ? plain(v.reply) : v.text)), ...NATURES.slice(0, form + 1).flatMap((l, k) => l.map((_, j) => nature(k, j))).filter((v) => !SPOKEN.has(v.id)).map((v) => v.text), ...STREET.slice(0, at + 1).filter((_, i) => !SPOKEN.has(`p${i}`))].map((t) => t.replace(/\n/g, ' '));
 
 /** 次に何を言うか。返したものは、言ったことにする */
 export function createTalk(sim: Sim) {
-  const s = sim.save, fresh = (v: Say) => !s.said.includes(v.id); let last = s.time;
+  const s = sim.save, fresh = (v: Say) => SPOKEN.has(v.id) && !s.said.includes(v.id); let last = s.time;
   const say = (v: Say): Say => { sim.once(v.id); last = s.time; return v; };
   return {
     /** 技を放った。まだ言っていない本性があれば */
-    cast(k: number, j: number): Say | null { if (j > 4 || k > sim.form || s.time - last < 35) return null; const v = nature(k, j); return fresh(v) ? say(v) : null; },
+    cast(k: number, j: number): Say | null { if (j > 4 || k > sim.form || s.time - last < 9) return null; const v = nature(k, j); return fresh(v) ? say(v) : null; },
     /** ほかのこと。着いた所の雑談 → 前の姿で言い残したこと → いまの姿の順。いまの姿のものは、月の進みに合わせて散らす */
     next(): Say | null {
-      const wait = s.time - last, f = sim.form, at = sim.place(); if (wait < 28) return null;
+      const wait = s.time - last, f = sim.form, at = sim.place(); if (wait < 11) return null;
       const left = [...ORDER.slice(0, f).flat(), ...NATURES.slice(0, f).flatMap((l, k) => l.map((_, j) => nature(k, j))), ...STREET.slice(0, at).map((_, i) => street(i))].filter(fresh), rush = left.length > 2; // 早く進む人には、言い残しが増えるほど間を詰める
-      if (!rush && wait < 45) return null; if (fresh(street(at))) return say(street(at)); if (!rush && wait < 60) return null; if (left.length) return say(left[0]);
-      const l = ORDER[f].filter(fresh), done = ORDER[f].length - l.length; return l.length && (f === ORDER.length - 1 ? wait > 100 : sim.reach() >= (done + 0.4) / ORDER[f].length) ? say(l[0]) : null;
+      if (!rush && wait < 14) return null; if (fresh(street(at))) return say(street(at)); if (!rush && wait < 16) return null; if (left.length) return say(left[0]);
+      const l = ORDER[f].filter(fresh), done = ORDER[f].length - l.length; return l.length && (f === ORDER.length - 1 ? wait > 18 : sim.reach() >= (done + 0.4) / ORDER[f].length) ? say(l[0]) : null;
     },
     /** ほかの所で言葉が出た。続けて言わない */
-    hush() { last = Math.max(last, s.time - 20); },
+    hush() { last = Math.max(last, s.time - 6); },
   };
 }

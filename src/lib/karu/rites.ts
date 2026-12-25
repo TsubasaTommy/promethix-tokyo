@@ -20,14 +20,14 @@ export const RITES: Rite[] = [
   { seal: '則', name: ['規則の書', 'きそくのしょ'], what: '夜の決まりを書き換える', event: ['書き換え', 'かきかえ'], tell: '全部の器が一度に満ちる', period: 97, ups: [['余白', 'よはく', '書き込める所が増える'], ['大きな字', 'おおきなじ', '決まりが強くなる'], ['消えない墨', 'きえないすみ', '長く効く'], ['走り書き', 'はしりがき', '早く書く']] },
 ];
 /** 段ごとの転生を重ねるたびに、ひとりでに強くなるもの（効き目は sim.ts の timesOf を使う所） */
-export const BOONS = ['次の夜の始めに、強化が前より多く戻る', '大きな相手を倒した時の魂が増える', '転生の器が満ちるのが早くなる', '影の転生の回数が増える', '月が高いほど、得る魂が増える', '自動の強化が、一度に多く買う', '月が、もう一度満ちるのが早くなる', '一度に越えられる夜が1つ増える', '一度に越えられる夜が2つ増える', '最後の器に、点がたくさん入る'];
+export const BOONS = ['次の夜の始めに、強化が前より多く戻る', '大きな相手を倒した時の魂が増える', '転生の器が満ちるのが早くなる', '影の転生の回数が増える', '月が高いほど、得る魂が増える', '自動の強化が、一度に多く買う', '月が昇るのが早くなる', '大きな相手を倒したとき、強化が前より多く跳ね上がる', '大きな相手を倒したとき、強化がさらに多く跳ね上がる', '最後の器に、点がたくさん入る'];
 export const UPS = 4;
-/** 次の1段に要る点 / その段の転生で c 回目にもらう点 */
+/** 次の1段に要る点 / その段の転生1回でもらう点 */
 export const riteCost = (l: number) => 1 + Math.floor(l / 3);
-export const riteGift = (k: number, c: number) => (k === 9 ? 12 : k === 8 ? 8 + c * 2 : 3 + Math.floor(c / 2));
+export const riteGift = (k: number) => (k === 9 ? 12 : k === 8 ? 20 : k ? 10 : 8);
 /** n 回目の転生までに、段 k の転生でもらった点の合計 */
-const SUM = RITES.map((_, k) => { let c = 0, t = 0; return [0, ...PLAN.map(([, l]) => (l === k ? (t += riteGift(k, c++)) : t))]; });
-export const earned = (k: number, n: number) => { const l = SUM[k], over = Math.max(0, n - PLAN.length); return l[Math.min(n, l.length - 1)] + (k === 9 ? over * riteGift(9, 0) : 0); };
+const SUM = RITES.map((_, k) => { let t = 0; return [0, ...PLAN.map(([, l]) => (l === k ? (t += riteGift(k)) : t))]; });
+export const earned = (k: number, n: number) => { const l = SUM[k], over = Math.max(0, n - PLAN.length); return l[Math.min(n, l.length - 1)] + (k === 9 ? over * riteGift(9) : 0); };
 const spent = (l: number) => { let t = 0; for (let i = 0; i < l; i++) t += riteCost(i); return t; };
 /** 札の上限。もらえる点を全部使うと、4つとも埋まる。最後の器だけは上限がない */
 export const CAPS = RITES.map((_, k) => { if (k === 9) return Infinity; let l = 1; while (spent(l + 1) * UPS <= SUM[k].at(-1)!) l++; return l; });

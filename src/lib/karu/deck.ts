@@ -31,8 +31,8 @@ function cards(sim: Sim): Card[] {
   }
   const w = sim.waiting();
   if (w.length) { const i = w[0], d = FATES[i]; l.push({ key: `fate:${i}`, group: 'fate', name: [d.name, ''], tag: w.length > 1 ? `あと${w.length}枚` : '', next: `得る魂がずっと${FATE_TIMES}倍になる<span></span>転生しても消えない`, cost: '宿す', ok: true, bar: 1, what: d.what, seal: d.seal }); }
-  const r = REBIRTHS[sim.layer], ok = sim.full(), way = WAYS[sim.way()], moons = sim.moons();
-  if (s.night) /* 最初の夜は、自分では終えられない */ l.push({ key: 'rebirth', group: 'gate', name: way?.name ?? r.name, tag: moons > 1 ? `月${moons}つ` : ok ? '' : '月', next: ok ? `${s.night > 1 ? '' : '強化は最初に戻り、'}魂が ${big(sim.boost())} 倍になる<span></span>${BOONS[sim.layer]}<span></span>${moons > 1 ? `${moons}つの夜をまとめて越える` : sim.more() ? '残って強化すると、月がもう一つ満ちる' : ''}` : '月が真上に来ると、転生できる', cost: ok ? '転生する' : `${Math.floor(sim.climb() * 100)}%`, ok, bar: sim.waxing(), what: way ? way.why : ok ? '' : r.plain });
+  const r = REBIRTHS[sim.layer], ok = sim.full(), way = WAYS[sim.way()], rest = sim.rest;
+  if (s.night) /* 最初の夜は、自分では終えられない */ l.push({ key: 'rebirth', group: 'gate', name: way?.name ?? r.name, tag: !ok ? '月' : rest >= 0 ? `${Math.ceil(rest)}秒` : '', next: ok ? `${s.night > 1 ? '' : '強化は最初に戻り、'}魂が ${big(sim.boost())} 倍になる<span></span>${BOONS[sim.layer]}${rest >= 0 ? '<span></span>押さなくても、ひとりでに転生する' : ''}` : sim.climb() >= 0.95 ? '大きな相手を倒すと、転生できる' : '月が真上に来ると、転生できる', cost: ok ? '転生する' : `${Math.floor(sim.climb() * 100)}%`, ok, bar: sim.climb(), what: way ? way.why : ok ? '' : r.plain });
   return l;
 }
 export function createDeck(sim: Sim, calm: boolean, act: (key: string) => void) {

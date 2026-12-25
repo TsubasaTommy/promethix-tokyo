@@ -6,22 +6,25 @@
  * 攻めの強さ（strength）と、敵の体力（foeHp）・大きな相手の体力（BOSS_HP）を比べて、戦いの手応えが決まる。
  *   稼ぎ = 転生などの倍率 + 強さの6割 + 魂呼び。敵の体力に届かないぶんだけ、さらに鈍る（incomeOf）。
  * 最初の夜は、大きな相手に必ず敗れて終わる（doom）。その場面の終わりに awaken() で起き上がり、相手を倒して、次の夜へ移る。最初の必殺技は、ここで手に入る。
- * そのあとに会う大きな相手も、会った夜には倒せない（傷がふさがる）。転生して強くなってから、もう一度挑む。
+ * そのあとに会う大きな相手も、会った夜に倒す。最後の相手にだけ一度敗れ、転生してから、もう一度挑む。
  *
- * 夜は、時間では進まない。今夜の強化に使った魂（sp）だけが月を動かし、goalOf(night) まで使うと月が真上に来る。
- * 月が真上に来たら、すぐに転生しても、残って稼いでもよい。余分に使うほど月がもう一度満ち（moons）、次の転生で、その数だけの夜をまとめて越える。
+ * 夜は、今夜の強化に使った魂（sp）が月を動かして進む。goalOf(night) まで使い、今夜の大きな相手（BOSS_AT）を全部倒すと、転生できる。
+ * 自動の強化を使っていれば、転生も札も、しばらく押さないとひとりでに済む。眺めているだけで、最後まで行ける。
  *
- * 遊ぶ長さは、どこにも決めていない。夜の終わりは「強化しても、なかなか魂が増えなくなった所」（SLACK）で、強さの式から求める。
+ * 通しで約20分。夜の長さは NIGHT で決める。爆発的に増える仕組みは3つ:
+ *   勢い（tide）が、そのまま魂の倍率になる（SURGE。×1〜×100）。体力が尽きると ×1 に戻る。
+ *   中ボスが群れで来る（RUSH）。1体ごとに、いまの稼ぎの何秒ぶんかの魂が入り、勢いも一段上がる（slay）。
+ *   大きな相手を倒すと、強化がまとめて跳ね上がる（LEVELS。値段は上がらない）。
  */
 import { BACK, DUEL, EARLY, ELDER, END, GONE, INN } from './wayside';
 import { BODY, BOSSES, FATE_AT, FATES, FORMS, GAINS, LAMP_OUT, ODD, PARTS, PLACES, PLAN, fatesBy, partOf, type Word } from './data';
 import { CAPS, RITES, UPS, earned, riteCost, riteForce, riteSpent } from './rites';
 
 export interface Save {
-  v: 1; /** 並びの版。1 は転生の間隔を詰める前 */ r: number; at: number; time: number; night: number; nt: number;
+  v: 1; /** 並びの版。7 までは、転生が92回あったころ */ r: number; at: number; time: number; night: number; nt: number;
   /** 手持ちの魂・今夜集めた魂・倒した数（常用対数） */
   e: number; tot: number; kills: number; /** 今夜、強化に使った魂（常用対数）。月を動かすもの */ sp: number;
-  body: number[]; skill: number[][];
+  body: number[]; /** 大きな相手を倒して、ただでもらった段（body のうち） */ free: number[]; skill: number[][];
   /** 覚えた必殺技（姿の番号） */
   ults: number[];
   /** これまでの最高の段。技の形は、転生しても忘れない */
@@ -48,7 +51,7 @@ export interface Save {
 export type Event =
   | { type: 'buy'; key: string; level: number; mark: number; auto: boolean; /** 自動の強化が打った */ self: boolean; /** 手で打ったか、自動の強化がはじめての段に届いた。技の形の変化を見せる */ felt: boolean } | { type: 'learn'; kind: number; /** 0〜4 は技、5〜7 は異能、8 は必殺技 */ part: number } | { /** 技が節目を越えた */ type: 'hone'; kind: number; part: number; mark: number } | { type: 'ult'; k: number; first: boolean } | { /** 連鎖で、まとめて魂を得た */ type: 'spoils'; n: number; amount: number; big: boolean } | { type: 'fate'; i: number }
   | { type: 'rebirth'; layer: number; form: number; first: boolean; /** 越えた夜の数 */ over: number; /** もらった通貨（段ごと） */ gifts: number[]; /** 魂が増えた桁 */ power: number; /** 寄り道の番号。ふつうの転生は -1 */ way: number; /** 最初の夜の終わりの、起き上がり */ awake?: boolean } | { /** 最初の大きな相手に敗れた。awaken() を呼ぶまで、何も進まない */ type: 'doom' } | { type: 'way'; i: number } | { type: 'rite'; k: number; sec: number; first: boolean } | { type: 'pour'; k: number; j: number; level: number } | { type: 'full'; layer: number } | { type: 'boss'; i: number; how: 'come' | 'fall' | 'repel'; again: number; /** 押し返されたとき、残っていた体力（0〜1） */ left?: number; /** 会った夜で、傷がふさがってしまう */ sealed?: boolean; /** 何度目の挑戦か */ tries?: number }
-  | { type: 'gain'; i: number } | { type: 'place'; i: number } | { type: 'odd'; i: number } | { type: 'end' } | { type: 'tide'; level: number } | { /** 体力が尽きて、勢いが最初に戻った */ type: 'broken' } | { /** 開いたままだった札が、ひとりでに宿った */ type: 'settle' };
+  | { type: 'gain'; i: number } | { type: 'place'; i: number } | { type: 'odd'; i: number } | { type: 'end' } | { type: 'tide'; level: number } | { /** 体力が尽きて、勢いが最初に戻った */ type: 'broken' } | { /** 中ボスが n 体、いっぺんに来る */ type: 'rush'; n: number; wave: number } | { /** 中ボスを1体倒した */ type: 'slain'; amount: number; /** この波で、あと何体 */ left: number } | { /** 大きな相手を倒して、強化が跳ね上がった */ type: 'leap'; by: number[]; /** 得る魂が何桁増えたか */ times: number } | { /** 開いたままだった札が、ひとりでに宿った */ type: 'settle' };
 
 const L = Math.log10, NONE = -99, clamp = (v: number) => Math.min(1, Math.max(0, v));
 export const add = (a: number, b: number) => { const m = Math.max(a, b); return m + L(1 + 10 ** (Math.min(a, b) - m)); };
@@ -80,7 +83,17 @@ export const bodyLevels = (body: number[]) => body[0] + body[1] + body[CALL];
 export const levelsOf = (s: Save, form: number) => bodyLevels(s.body) + (form ? s.skill[form][5] : 0);
 /** 札は無く、ほかと一緒に育つもの。押しは力と、目は魂呼びと */
 export const PUSH = 2, CALL = 3, SIGHT = 4;
-/** 勢いが上がる所（今夜の伸びの割合） */
+/** 勢い（0〜7）ごとの、魂の倍率 */
+export const SURGE = [1, 2, 3, 5, 10, 20, 50, 100];
+/** 押し切られずに戦い続けて、勢いが一段上がるまでの秒 */
+const HEAT = 4.6;
+/** 中ボスの波。[夜が始まってからの秒, 数]。はじめの夜は少なめ */
+export const RUSH: [number, number][] = [[6, 3], [15, 5], [25, 8]], FIRST_RUSH: [number, number][] = [[7, 2], [17, 3], [28, 5]];
+/** 中ボス1体で得る魂（いまの稼ぎの何秒ぶんか） */
+const BOUNTY = 6;
+/** 大きな相手を倒したとき、ただで上がる力・手数・魂呼びの段 */
+const LEVELS = [15, 15, 9];
+/** 最初の夜の、勢いが上がる所（今夜の伸びの割合） */
 const TIDE = [0.05, 0.14, 0.25, 0.38, 0.52, 0.68, 0.85];
 
 /* ── 値段と効き目 ── */
@@ -105,7 +118,7 @@ const ALPHA = 0.6;
 /** 稼ぎ（桁/秒）。all: 転生・札・器などの倍率 / power: 力・手数・異能の強さ / call: 魂呼び / hp: 敵の体力 / b: 倒した大きな相手の数 */
 const incomeOf = (all: number, power: number, call: number, hp: number, b: number) => all + ALPHA * power + call + 0.05 * b - 0.3 - (1 - ALPHA) * L(1 + 10 ** (hp - all - power));
 
-export const fresh = (): Save => ({ v: 1, r: 7, at: 0, time: 0, night: 0, nt: 0, e: NONE, tot: NONE, sp: NONE, kills: NONE, body: BODY.map(() => 0), skill: FORMS.map(() => Array(PARTS).fill(0)), ults: [], best: FORMS.map(() => Array(PARTS).fill(0)), peak: BODY.map(() => 0), fates: [], rites: RITES.map(() => Array(UPS).fill(0)), bosses: 0, bossOf: 0, tide: 0, gains: 0, ended: false, turns: [], chiefs: Array(24).fill(0), felled: [], husks: [], pointed: 0, ways: Array(6).fill(0), inns: [], lost: 0, card: -1, said: [], auto: true, mused: -9999 });
+export const fresh = (): Save => ({ v: 1, r: 8, at: 0, time: 0, night: 0, nt: 0, e: NONE, tot: NONE, sp: NONE, kills: NONE, body: BODY.map(() => 0), free: BODY.map(() => 0), skill: FORMS.map(() => Array(PARTS).fill(0)), ults: [], best: FORMS.map(() => Array(PARTS).fill(0)), peak: BODY.map(() => 0), fates: [], rites: RITES.map(() => Array(UPS).fill(0)), bosses: 0, bossOf: 0, tide: 0, gains: 0, ended: false, turns: [], chiefs: Array(24).fill(0), felled: [], husks: [], pointed: 0, ways: Array(6).fill(0), inns: [], lost: 0, card: -1, said: [], auto: true, mused: -9999 });
 
 /** その夜までに開いた、いちばん新しい種類（＝姿） */
 const FORM_AT = [0]; PLAN.forEach(([, k], i) => FORM_AT.push(Math.max(FORM_AT[i], k + 1)));
@@ -132,10 +145,12 @@ export const FATE = 0.12;
 /** 札1枚で、得る魂が何倍になるか（説明に出す） */
 export const FATE_TIMES = (10 ** FATE).toFixed(1);
 export const fatePower = (i: number) => (i === LAMP_OUT ? 0 : FATE);
-/** 大きな相手が、はじめて来る夜。来た夜には倒せず、次の転生のあとで越える。最後の相手だけは、最後の転生のあと */
-export const BOSS_AT = BOSSES.map((_, i) => (i === BOSSES.length - 1 ? PLAN.length : Math.round((i / (BOSSES.length - 1)) ** 1.06 * (PLAN.length - 2))));
-/** 会ってから、倒せない夜の数。最初の相手は、最初の夜の終わりに倒れる（awaken）。最後の相手には、何度も敗れて転生を重ねる */
-export const LOSSES = BOSSES.map((_, i) => (i === BOSSES.length - 1 ? 3 : i ? 1 : 0));
+/** 大きな相手が来る夜。最初の夜に1体、最後の相手は最後の転生のあと。残りは、あいだの夜に1〜2体ずつ */
+export const BOSS_AT = BOSSES.map((_, i) => (i === BOSSES.length - 1 ? PLAN.length : i && 1 + Math.floor(((i - 1) * (PLAN.length - 1)) / (BOSSES.length - 2))));
+/** その相手が来る、月の高さ。1体だけの夜は後半に、2体の夜は半ばと終わりに */
+const COMES = BOSS_AT.map((n, i) => { const l = BOSS_AT.flatMap((v, j) => (v === n ? [j] : [])); return l.length < 2 ? 0.7 : 0.38 + (0.42 * l.indexOf(i)) / (l.length - 1); });
+/** 会ってから、倒せない夜の数。最初の相手は、最初の夜の終わりに倒れる（awaken）。最後の相手には、一度敗れる */
+export const LOSSES = BOSSES.map((_, i) => (i === BOSSES.length - 1 ? 1 : 0));
 /** 進み方を見積もる、最後の夜 */
 const LAST = PLAN.length + 1 + LOSSES[BOSSES.length - 1];
 /** 月が昇るほど、少しだけ魂が濃くなる（桁） */
@@ -143,13 +158,13 @@ const DEEPEN = 0.25;
 /** 器の、いつも効くぶんと、起こりをならしたぶん（桁）。もらった点を、4つの札に同じだけ割り振ったとき */
 const riteMean = (n: number) => { let r = 0; for (let k = 0; k < RITES.length; k++) { const p = earned(k, n); if (!p) continue; let l = 0; while (l < CAPS[k] && l < 40 && riteSpent([l + 1, l + 1, l + 1, l + 1]) <= p) l++; const f = riteForce(k, [l, l, l, l]); r += L(f.base) + L(1 + ((f.burst - 1) * f.sec) / (f.sec + f.wait)); } return r; };
 /** 必殺技の間隔（秒）と、連鎖でまとめて得る魂（いまの稼ぎの何秒ぶんか） */
-const ULT_EVERY = 46, spoilsOf = (n: number, big: boolean) => (big ? 11 : 2.2) * (1 + 0.55 * L(1 + n)), CHAIN_EVERY = 13;
+const ULT_EVERY = 21, spoilsOf = (n: number, big: boolean) => (big ? 11 : 2.2) * (1 + 0.55 * L(1 + n)), CHAIN_EVERY = 9;
 /** 強化しても、使った魂の1割を稼ぐのに、この桁の秒の10分の1がかかるようになったら、夜は終わり（月が真上に来る）。大きいほど夜は長い */
 const SLACK = 2.6;
-/** 一夜の長さの上限（秒の目安）。転生するほど短くなる。実際には、器の起こりと必殺技のぶん、これより早い */
-const NIGHT = 560;
+/** 一夜の長さの上限（秒の目安）。最初の夜・2つめの夜・そのあと。通しの時間は、ここで決まる */
+const NIGHT = [150, 62, 52], nightOf = (n: number) => NIGHT[Math.min(2, n)];
 /** 最後の相手の体力を、強さの見積もりよりどれだけ下げるか（桁）。敗れる回数は LOSSES で決まり、そのあとの夜で必ず越えられる */
-const KINGLY = 1.2;
+const KINGLY = 0.6;
 export const GOAL: number[] = [], /** 夜ごとの、使った魂（桁）→ 夜の進み具合（0〜1）の表 */ PACE: { from: number; at: number[]; sec: number }[] = [];
 /** 夜ごとの、月が真上に来たときの強さ（桁）と、半ばの強さ */
 export const TOP: number[] = [], MID: number[] = [];
@@ -166,10 +181,10 @@ export const BOSS_HP: number[] = [], FOE_HP = [0.2];
     const beaten = BOSS_AT.filter((v, i) => v + LOSSES[i] <= n).length, rate = (g: number) => incomeOf(all, power(g), 0.15 * levelAt(PRICE[CALL], g) - 0.1, FOE_HP[Math.min(met, FOE_HP.length - 1)], met);
     // 札をどれも c 桁の値段まで買い進めたときに、使っている魂の合計
     const cards = [PRICE[0], PRICE[1], PRICE[CALL], ...GIFT.slice(1, k + 1)], spent = (c: number) => { let v = 1e-9; for (const p of cards) { const l = levelAt(p, c); if (l > 0) v += 1 / (1 - 10 ** -(p[1] + 2 * p[2] * l)); } return c + L(v); };
-    const from = Math.max(rate(0) + 0.5, 0.3); let c = Math.max(0.3, from - 1.5, (GOAL[n - 1] ?? 0) - 2.5 /* 前の夜の終わりまでは、ほとんど一瞬で戻る */), g = spent(c), sec = 0; const at = [0], top = [c], use = [g]; for (;;) { const to = spent((c += 0.02)), wait = 10 ** (to - rate(c)); sec += wait * (1 - 10 ** (g - to)); g = to; at.push(sec); top.push(c); use.push(g); if ((L(wait) > (n ? SLACK : SLACK - 0.15) && at.length > 60) || (n > 1 && sec > NIGHT * 0.98 ** n) || at.length > 4000) break; }
+    const from = Math.max(rate(0) + 0.5, 0.3); let c = Math.max(0.3, from - 1.5, (GOAL[n - 1] ?? 0) - 2.5 /* 前の夜の終わりまでは、ほとんど一瞬で戻る */), g = spent(c), sec = 0; const at = [0], top = [c], use = [g]; for (;;) { const to = spent((c += 0.02)), wait = 10 ** (to - rate(c) - (n ? L(SURGE[Math.min(7, Math.floor(sec / HEAT))]) : 0)); sec += wait * (1 - 10 ** (g - to)); g = to; at.push(sec); top.push(c); use.push(g); if ((L(wait) > (n ? SLACK : SLACK - 0.15) && at.length > 60) || sec > nightOf(n) || at.length > 4000) break; }
     GOAL.push(g); PACE.push({ from: use[0], sec, at: Array.from({ length: LOOK + 1 }, (_, i) => { const v = use[0] + (g - use[0]) * (i / LOOK); return at[Math.max(0, use.findIndex((x) => x >= v - 1e-9))] / sec; }) }); const half = top[at.findIndex((v) => v > sec * 0.45)], g1 = c;
     TOP.push(all + power(g1)); MID.push(all + power(half));
-    for (; met < beaten; met++) { BOSS_HP[met] = Math.max(MID[n], (TOP[n - 1] ?? NONE) + 0.05) - (met < BOSSES.length - 1 ? 0 : KINGLY); FOE_HP[met + 1] = BOSS_HP[met] - 1.15; }
+    for (; met < beaten; met++) { BOSS_HP[met] = Math.max(met < BOSSES.length - 1 ? all + power(top[Math.max(0, at.findIndex((v) => v > sec * COMES[met] * 0.9))]) : MID[n], (BOSS_HP[met - 1] ?? NONE) + 0.05) - (met < BOSSES.length - 1 ? 0 : KINGLY); FOE_HP[met + 1] = BOSS_HP[met] - 1.15; }
   }
 }
 export const goalOf = (n: number) => GOAL[n] ?? GOAL[LAST] + (n - LAST) * 0.75;
@@ -182,39 +197,35 @@ export const NEED: [by: 0 | 1, at: number][][] = FORMS.map((_, k) => {
 });
 /** 夜 n の始まりにいる場所 / そのときまでに出会っているはずの、大きな相手の数 */
 const placeOn = (n: number) => { let p = 0; while (p + 1 < PLACES.length && hourOf(n) >= PLACES[p + 1].at) p++; return p; };
-const metBy = (n: number) => BOSS_AT.filter((v) => v <= n).length;
 /** 月が昇りきるまでに、少なくともかかる秒。どれだけ強くても、一夜の景色は見える */
-const RISE = 36;
-/** 満月のあと、この桁だけ余分に使うごとに、月がもう一度満ちる */
-const OVER = 0.42;
+const RISE = 38;
 /** 大きな相手と戦う秒。削りきれないと押し返される / どれだけ強くても、これだけはかかる秒 / 会った夜に、残る体力 */
-const BOUT = 21, QUICK = 9, SEALED = 0.07;
+const BOUT = 18, QUICK = 6.5, SEALED = 0.07;
 /** 最初の相手が来る、月の高さと、どうしても削れずに残る体力 */
 const DOOM = 0.52, SPARED = 0.3, /** 最初の夜の勢いは、それまでに全部上がる */ FIRST = TIDE.map((v) => v * DOOM * 1.1);
 
 /** 打たれなくなってから、体力が戻りはじめるまでの秒 */
 const MEND = 1.5;
-/** 戦っているのに、札や器を開いたままにしていると、ひとりでに宿るまでの秒。見落としても、行き止まりにはならない */
-const NEGLECT = 90;
-/** 自動の強化。n 回転生したあと、何秒ごとに・何段ずつ打つか。keep は、打つ札の値段の、手持ちに対する上限（桁）。はじめは手で打つより遅く、転生するほど追いつく */
-export const autoPace = (n: number) => ({ sec: Math.max(0.15, 1.3 * 0.95 ** n), count: 1 + Math.floor(n / 12), keep: Math.max(0, 0.4 - 0.01 * n) });
+/** 戦っているのに、札や器を開いたままにしていると、ひとりでに宿るまでの秒。自動の強化を切っているとき / 使っているとき */
+const NEGLECT = 90, SOON = 7;
+/** 転生できるようになってから、ひとりでに転生するまでの秒（自動の強化を使っているときだけ） */
+export const REST = 10;
+/** 自動の強化。最初の夜から使える。n 回転生したあと、何秒ごとに・何段ずつ打つか。keep は、打つ札の値段の、手持ちに対する上限（桁）。はじめは手で打つより遅く、転生するほど追いつく */
+export const autoPace = (n: number) => ({ sec: Math.max(0.15, 0.6 * 0.9 ** n), count: 1 + Math.floor(n / 4), keep: Math.max(0, 0.2 - 0.02 * n) });
 export type Sim = ReturnType<typeof createSim>;
 /** 進めるのは step だけ。画面を見ている間しか呼ばれないので、離れている間は何も起きない */
 export function createSim(s: Save) {
   const events: Event[] = [], out = (e: Event) => void (events.length < 200 && events.push(e));
-  let rate: number, dirty: boolean, tideAt: number, /** 主人公の体力（0〜1） */ vigor: number, /** 最後に打たれてからの秒 */ safe: number, /** 体力が尽きたあと、勢いを一段ずつ上げ直している */ crawl: boolean, boss: { i: number; /** 残りの体力（0〜1） */ hp: number; /** 押し返されるまでの秒 */ left: number; again: number; sealed: boolean } | null, /** 終わりの場面が済むまで、相手を来させない残り秒 */ peace: number, wasFull: boolean, place: number, autoIn: number, ripeFor: number, /** 月が真上に来たあとに打った強化の数 */ after: number, duelOf: number, wayWas: number, recallIn: number, /** 自動の強化が、次に打つまでの秒 */ selfIn: number, /** いまの相手に、今夜挑んだ回数・押し返されたときの強さ・それからの秒 */ tries: number, metWith: number, since: number, /** 次の必殺技・小さな連鎖までの秒 */ ultIn: number, chainIn: number, /** 必殺技の結果を待っている残り秒（0 なら待っていない） */ reapIn: number, /** 次に放つ必殺技の番 */ turnOf: number, /** 起こりを平均でならして数える（早送り） */ level: boolean, /** 群れの中にある魂 */ air: number, /** 札や器を開いたままにしている秒 */ left: number, tendIn: number, /** 敗れて、起き上がるのを待っている */ doomed: boolean;
+  let rate: number, dirty: boolean, tideAt: number, /** 主人公の体力（0〜1） */ vigor: number, /** 最後に打たれてからの秒 */ safe: number, /** 体力が尽きたあと、勢いを一段ずつ上げ直している */ crawl: boolean, boss: { i: number; /** 残りの体力（0〜1） */ hp: number; /** 押し返されるまでの秒 */ left: number; again: number; sealed: boolean } | null, /** 終わりの場面が済むまで、相手を来させない残り秒 */ peace: number, wasFull: boolean, place: number, autoIn: number, ripeFor: number, /** 月が真上に来たあとに打った強化の数 */ after: number, duelOf: number, wayWas: number, recallIn: number, /** 自動の強化が、次に打つまでの秒 */ selfIn: number, /** いまの相手に、今夜挑んだ回数・押し返されたときの強さ・それからの秒 */ tries: number, metWith: number, since: number, /** 次の必殺技・小さな連鎖までの秒 */ ultIn: number, chainIn: number, /** 必殺技の結果を待っている残り秒（0 なら待っていない） */ reapIn: number, /** 次に放つ必殺技の番 */ turnOf: number, /** 起こりを平均でならして数える（早送り） */ level: boolean, /** 群れの中にある魂 */ air: number, /** 札や器を開いたままにしている秒 */ left: number, tendIn: number, /** 今夜来た中ボスの波の数・まだ倒していない数・次に倒すまでの秒（早送り） */ waves: number, pack: number, packIn: number, /** 敗れて、起き上がるのを待っている */ doomed: boolean;
+  let held = false, /** 場面を見せていて、戦いが止まっている */ stage = false, /** 中ボスの波を待つ秒。戦っている間だけ進む */ foughtFor = 0, /** 必殺技の結果を、まだ受け取っていない */ owing = false;
   const gauge = RITES.map(() => 0), hot = RITES.map(() => 0), told = RITES.map(() => false);
   /** 保存しない値を、まっさらに戻す */
-  const full = () => s.night > 0 && s.sp >= goalOf(s.night) && s.nt >= RISE; // 最初の夜は、敗れることでしか終わらない
-  const clear = () => { rate = autoIn = ripeFor = after = recallIn = selfIn = tries = since = reapIn = turnOf = peace = left = tendIn = 0; doomed = false; metWith = NONE; ultIn = 6; chainIn = CHAIN_EVERY; dirty = true; tideAt = -9; vigor = 1; safe = 9; crawl = false; boss = null; wasFull = full(); level = false; place = duelOf = wayWas = -1; air = NONE; gauge.fill(0); hot.fill(0); told.fill(false); }; clear();
+  /** 今夜の大きな相手を、まだ倒していないか。最後の相手には、敗れてもよい */ const barred = () => BOSS_AT.some((v, i) => i >= s.bosses && v + LOSSES[i] <= s.night);
+  const full = () => s.night > 0 && s.sp >= goalOf(s.night) && s.nt >= RISE && !barred(); // 最初の夜は、敗れることでしか終わらない
+  const clear = () => { rate = autoIn = ripeFor = after = recallIn = selfIn = tries = since = reapIn = turnOf = peace = left = tendIn = waves = pack = packIn = foughtFor = 0; doomed = false; metWith = NONE; ultIn = 6; chainIn = CHAIN_EVERY; dirty = true; tideAt = -9; vigor = 1; safe = 9; crawl = false; boss = null; wasFull = full(); level = false; place = duelOf = wayWas = -1; air = NONE; gauge.fill(0); hot.fill(0); told.fill(false); }; clear();
   const form = () => formAt(s.night), hour = () => hourOf(s.night) + (climb() * lengthOf(s.night)) / 3600;
-  /** 次の転生でまとめて越えられる夜の数の上限。空を落とすたびに増える */
-  const most = () => 3 + timesOf(7, s.night) + timesOf(8, s.night) * 2;
-  /** いまの夜から、一度に越えてよい夜の数。姿の変わる夜・まだ見ていない町や大きな相手・結末の前の夜では止まる */
-  const limit = () => { const n = s.night, m = most(); let i = 1; while (i < m && n + i < PLAN.length && formAt(n + i) === form() && placeOn(n + i + 1) <= Math.max(place, placeOn(n)) + 1 /* 町を飛ばさない */ && metBy(n + i) <= s.bosses + 2) i++; return i; };
-  const swift = () => 1 + 0.1 * timesOf(6, s.night);
-  /** いま転生すると越える夜の数（＝空に並ぶ月の数。まだなら 0） */
-  const moons = () => (full() ? Math.min(limit(), 1 + Math.floor(((s.sp - goalOf(s.night)) * swift()) / OVER)) : 0);
+  /** 転生できるなら 1 */
+  const moons = () => (full() ? 1 : 0);
   /** いま転生したら、始まりの魂が何桁増えるか */
   const boost = () => deepOf(s.night + Math.max(1, moons())) - deepOf(s.night);
   /* ── 転生の器 ── */
@@ -248,16 +259,16 @@ export function createSim(s: Save) {
   const strength = () => all() + power;
   const foeHp = () => FOE_HP[Math.min(s.bosses, FOE_HP.length - 1)];
   const shades = () => (form() < 4 ? 0 : Math.floor(climb() * (12 + 12 * timesOf(3, s.night))));
-  const now = () => incomeOf(all(), power, summon(s.body[CALL]), foeHp(), s.bosses);
+  const now = () => incomeOf(all(), power, summon(s.body[CALL]), foeHp(), s.bosses) + (s.night ? L(SURGE[s.tide]) : 0);
   /** 月の高さ（0〜1）。使った魂の桁から、夜の表（PACE）で読む。続けて強化する人には、だいたい一定の速さで昇って見える */
-  const climb = () => { const p = paceOf(s.night), u = (s.sp - p.from) / (goalOf(s.night) - p.from); if (u <= 0) return 0; if (u >= 1) return Math.min(1, s.nt / RISE); const x = u * (p.at.length - 1), i = Math.floor(x); return Math.min(s.nt / RISE, p.at[i] + (p.at[i + 1] - p.at[i]) * (x - i)); };
+  const climb = () => { const p = paceOf(s.night), u = ((s.sp - p.from) / (goalOf(s.night) - p.from)) * (1 + 0.02 * timesOf(6, s.night)); if (u <= 0) return 0; if (u >= 1) return Math.min(barred() ? 0.96 : 1, s.nt / RISE); const x = u * (p.at.length - 1), i = Math.floor(x); return Math.min(s.nt / RISE, p.at[i] + (p.at[i + 1] - p.at[i]) * (x - i)); };
   const pay = (c: number) => { s.e = sub(s.e, c); s.sp = add(s.sp, c); };
   /** 眺めているあいだ（live）、魂はいったん群れの中（air）に置かれ、倒した粒が体に触れてから手に入る。合計は、時間で入るときと同じ */
   let live = false;
   const earn = (v: number) => { s.e = add(s.e, v); s.tot = add(s.tot, v); }, gain = (v: number) => { if (live) air = add(air, v); else earn(v); };
 
   /* ── 札 ── */
-  const cost = (key: string): number => { const [t, a, b] = key.split(':'); return t === 'b' ? bodyCost(+a, s.body[+a]) : giftCost(+a, s.skill[+a][+b]); };
+  const cost = (key: string): number => { const [t, a, b] = key.split(':'); return t === 'b' ? bodyCost(+a, s.body[+a] - s.free[+a]) : giftCost(+a, s.skill[+a][+b]); };
   /** 力と手数の段から、技と必殺技を覚え、育てる。異能の節目で、残りの異能も目覚める */
   const learn = () => {
     for (let k = 0; k <= form(); k++) {
@@ -324,8 +335,8 @@ export function createSim(s: Save) {
   const rebirth = (awake = false) => {
     if (!awake && !full()) return false;
     const by = awake ? -1 : way(); if (by >= 0) { s.ways[by]++; if (by === INN && !s.inns.includes(Math.max(0, place))) s.inns.push(Math.max(0, place)); } s.lost = 0; ripeFor = after = 0; wayWas = -1;
-    const was = form(), from = s.night, layer = layerOf(from), over = awake ? 1 : moons(), power = boost();
-    s.night += over; s.nt = 0; air = NONE; s.e = s.tot = s.sp = NONE; s.body.fill(0); s.skill.forEach((r) => r.fill(0)); s.bossOf = 0; s.tide = 0; tideAt = -9; vigor = 1; crawl = false; boss = null; tries = since = reapIn = 0; owing = false; metWith = NONE; ultIn = 9; wasFull = false; dirty = true;
+    const was = form(), from = s.night, layer = layerOf(from), over = 1, power = boost();
+    s.night += over; s.nt = 0; air = NONE; s.e = s.tot = s.sp = NONE; s.body.fill(0); s.free.fill(0); s.skill.forEach((r) => r.fill(0)); s.bossOf = 0; s.tide = 0; tideAt = -9; vigor = 1; crawl = false; boss = null; tries = since = reapIn = waves = pack = foughtFor = 0; owing = false; metWith = NONE; ultIn = 9; wasFull = false; dirty = true;
     out({ type: 'rebirth', layer, form: form(), first: form() > was, over, gifts: RITES.map((_, k) => earned(k, s.night) - earned(k, from)), power, way: by, awake });
     if (odd() >= 0) out({ type: 'odd', i: odd() });
     return true;
@@ -333,33 +344,45 @@ export function createSim(s: Save) {
   const odd = () => (s.night > 3 && (s.night * 7919) % 5 === 0 ? (s.night * 31) % ODD.length : -1);
 
   /* ── 進める ── */
-  /** 大きな相手の来る所（今夜の伸びの割合） */
-  const TIMES = [0.36, 0.63, 0.9];
-  /** 勢い。強化が決まった所を越えると上がる。一度にいくつも越えたときは、まとめて1回。続けて上がるときは、7秒あける */
-  const swell = () => { const TIDES = s.night ? TIDE : FIRST; if (s.tide >= TIDES.length || (climb() < TIDES[s.tide] && levelsOf(s, form()) < (EAGER[s.tide] ?? Infinity)) || (s.night && s.nt - tideAt < 7 && s.nt >= tideAt)) return; tideAt = s.nt; do s.tide++; while (!crawl && s.tide < TIDES.length && climb() >= TIDES[s.tide]); if (s.tide >= TIDES.length || climb() < TIDES[s.tide]) crawl = false; out({ type: 'tide', level: s.tide }); };
+  /** 勢い。最初の夜は、強化が決まった所を越えると上がる。そのあとは、押し切られずに戦い続けるほど上がる */
+  const swell = () => {
+    if (stage) { if (s.night) tideAt = s.nt; return; }
+    if (s.tide >= FIRST.length) { crawl = false; return; }
+    if (s.night) { if (s.nt - Math.max(0, tideAt) < HEAT) return; s.tide++; } else { if (climb() < FIRST[s.tide] && levelsOf(s, form()) < (EAGER[s.tide] ?? Infinity)) return; do s.tide++; while (s.tide < FIRST.length && climb() >= FIRST[s.tide]); }
+    tideAt = s.nt; out({ type: 'tide', level: s.tide });
+  };
+  /** 中ボスの波。数だけを決め、姿と動きは画面に任せる。見ていないときは、少しずつ倒れたことにする */
+  const rush = (dt: number) => {
+    if (!s.night || peace > 0 || stage) return; foughtFor += dt; const l = s.night > 1 ? RUSH : FIRST_RUSH;
+    if (waves < l.length && foughtFor >= l[waves][0]) { pack = l[waves][1]; packIn = 2.5; waves++; out({ type: 'rush', n: pack, wave: waves }); }
+    if (!live && pack && (packIn -= dt) <= 0) { packIn = 1; slay(); }
+  };
+  /** 中ボスを1体倒した。魂がまとまって入り、勢いが一段上がる */
+  const slay = () => { if (pack <= 0) return false; pack--; const v = now() + L(BOUNTY); earn(v); if (s.tide < FIRST.length) { s.tide++; tideAt = s.nt; out({ type: 'tide', level: s.tide }); } out({ type: 'slain', amount: v, left: pack }); return true; };
   const tend = (dt: number) => {
     if ((tendIn += dt) < 1) return; const l = waiting().filter((i) => i !== LAMP_OUT), any = l.length > 0 || RITES.some((_, k) => ready(k));
-    left = any ? left + tendIn : 0; tendIn = 0; if (left < NEGLECT) return; left = 0;
+    left = any ? left + tendIn : 0; tendIn = 0; if (left < (s.auto ? SOON : NEGLECT)) return; left = 0;
     for (const i of l) { s.fates.push(i); out({ type: 'fate', i }); } for (let k = 0; k < RITES.length; k++) pourAll(k); dirty = true; out({ type: 'settle' });
   };
   /** 敵に打たれた。v は減る体力（0〜1）。尽きると勢いが最初に戻り、また一段ずつ上がっていく。魂も強化も減らない。立て直している間は減りにくい。場面を見せている間は、画面の側が打たせない。最初の夜は、敗れる場面が決まっているので減らない */
   const hurt = (v: number) => { if (!s.night || v <= 0) return; safe = 0; if ((vigor -= crawl ? v * 0.4 : v) > 0) return; vigor = 1; s.tide = 0; tideAt = s.nt; crawl = true; out({ type: 'broken' }); };
   const step = (dt: number) => {
-    if ((safe += dt) > MEND) vigor = Math.min(1, vigor + dt * 0.08);
+    if ((safe += dt) > MEND) vigor = Math.min(1, vigor + dt * 0.1);
     if (doomed) { if (live) return; awaken(); } // 見ている間は、画面の合図を待つ
     s.time += dt; s.nt += dt; if (level !== dt > 1) { level = !level; dirty = true; } if (!level) turn(dt);
     if (form() >= 4) dirty = true;
-    gain(now() + L(dt)); s.kills = add(s.kills, now() * 0.4 - 0.15 + L(dt)); tend(dt); strikes(dt);
+    gain(now() + L(dt)); s.kills = add(s.kills, now() * 0.4 - 0.15 + L(dt)); tend(dt); strikes(dt); rush(dt);
     // 大きな相手。まだ倒していない相手が来ていれば、月が少し昇るか、勝てる強さになったときに。倒した相手は、決まった高さで
-    since += dt; if (peace > 0) peace -= dt;
+    since += dt; if (peace > 0) peace -= dt; else if (stage && !boss) { /* 場面が終わるまで待つ */ }
     else if (boss) bout(dt);
     else {
-      const i = s.bosses, due = i < BOSSES.length && s.night >= BOSS_AT[i], strong = due && strength() > BOSS_HP[i] - 0.02;
-      if (due && (tries ? strength() > metWith + 0.24 && since > 40 : s.night === BOSS_AT[i] ? climb() >= (i ? 0.36 : DOOM) : (strong && since > 16 && s.nt > 24) || climb() >= 0.5)) meet(i);
-      else if (!due && s.bossOf < TIMES.length && s.bosses && climb() >= TIMES[s.bossOf]) { s.bossOf++; meet((s.night * 5 + s.bossOf * 11) % s.bosses); }
+      const i = s.bosses, due = i < BOSSES.length && s.night >= BOSS_AT[i];
+      if (due && (tries ? strength() > metWith + 0.05 && since > 4 || since > 9 : i === BOSSES.length - 1 ? s.nt > 14 : climb() >= (i ? COMES[i] : DOOM) || (i > 0 && s.sp >= goalOf(s.night)))) meet(i);
+      else if (due ? tries === 0 && s.night > 1 && !s.bossOf && COMES[i] === 0.7 && climb() >= 0.3 : false) { s.bossOf++; meet((s.night * 5 + 11) % s.bosses); /* 1体だけの夜は、前に倒した相手が先に来る */ }
     }
-    // 月が真上に来たあと、前に倒した相手がもう一度道をふさぐ夜がある。早送りの間は来ない
-    if (full() && dt <= 1) { ripeFor += dt; if (!boss && peace <= 0 && ripeFor > 16 && duelOf !== s.night && s.night > 1 && s.bosses && (s.night * 11) % 4 === 2) { duelOf = s.night; meet((s.night * 7) % s.bosses); } const v = way(); if (v !== wayWas) { wayWas = v; if (v >= 0) out({ type: 'way', i: v }); } }
+    // 転生できるようになったら、少し待って、ひとりでに転生する。玉座も同じ
+    if (full() && dt <= 1) { const v = way(); if (v !== wayWas) { wayWas = v; if (v >= 0) out({ type: 'way', i: v }); } }
+    const throne = offered(LAMP_OUT); if (s.auto && !stage && !boss && peace <= 0 && (full() || throne)) { if ((ripeFor += dt) >= REST) { ripeFor = 0; if (throne) press(`fate:${LAMP_OUT}`); else if (!s.ended) rebirth(); return; } } else if (!full() && !throne) ripeFor = 0;
     swell(); if (full() !== wasFull) { wasFull = full(); if (wasFull) out({ type: 'full', layer: layerOf(s.night) }); }
     const h = hour();
     if (s.gains < GAINS.length && h >= GAINS[s.gains][0]) { out({ type: 'gain', i: s.gains }); s.gains++; dirty = true; }
@@ -368,13 +391,13 @@ export function createSim(s: Save) {
     // 前の夜までに打った段の6割までは、体が覚えていて、ひとりでに戻る
     if (s.night && (recallIn -= dt) <= 0) { recallIn = 0.2; const l = bodyKeys.filter((k) => s.body[+k.slice(2)] < s.peak[+k.slice(2)] * recall()); for (let k = 0; k <= form(); k++) if (k && s.skill[k][5] < s.best[k][5] * recall()) l.push(`s:${k}:5`); if (l.length) sweep(l, 80, true, 0.25); }
     if (form() >= 4 && (autoIn -= dt) <= 0) { autoIn = 0.5; const l: string[] = []; for (let k = 0; k <= form(); k++) if (byShade(k)) l.push(...keysOf(k)); if (form() >= 6) l.push(...bodyKeys); sweep(l, 40, true, Math.max(0.1, 0.8 - 0.06 * timesOf(5, s.night))); }
-    // 自動の強化。はじめての転生で手に入る。安い札から、1つずつ打つ。転生・札・器は選ばない
-    if (s.night && s.auto && (selfIn -= dt) <= 0) { const p = autoPace(s.night), n = 1 + Math.floor(-selfIn / p.sec); selfIn += n * p.sec; sweep(every(), n * p.count, 'self', p.keep); }
+    // 自動の強化。安い札から、1つずつ打つ。転生・札・器は選ばない
+    if (s.auto && (selfIn -= dt) <= 0) { const p = autoPace(s.night), n = 1 + Math.floor(-selfIn / p.sec); selfIn += n * p.sec; sweep(every(), n * p.count, 'self', p.keep); }
   };
-  const meet = (i: number) => { boss = { i, hp: 1, left: BOUT, again: i < s.bosses ? 1 : 0, sealed: i >= s.bosses && (!s.night || s.night < BOSS_AT[i] + LOSSES[i]) }; if (!boss.again) tries++; ultIn = Math.min(ultIn, 7); out({ type: 'boss', i, how: 'come', again: boss.again, tries }); };
+  const meet = (i: number) => { boss = { i, hp: 1, left: BOUT, again: i < s.bosses ? 1 : 0, sealed: i >= s.bosses && s.night < BOSS_AT[i] + LOSSES[i] || !s.night }; if (!boss.again) tries++; ultIn = Math.min(ultIn, 7); out({ type: 'boss', i, how: 'come', again: boss.again, tries }); };
   /** 一合。強さが体力に届いていれば、時間のうちに倒しきる。足りなければ、押し返される */
   const bout = (dt: number) => {
-    const b = boss!, low = s.night ? SEALED : SPARED, v = Math.min(1 / QUICK, 10 ** Math.min(3, strength() - BOSS_HP[b.i]) / (BOUT - 1)); b.left -= dt;
+    const b = boss!, low = s.night ? SEALED : SPARED, v = Math.min(1 / QUICK, 10 ** Math.min(3, strength() - BOSS_HP[b.i] + 0.25 + 0.3 * Math.max(0, tries - 1) /* 挑み直すたびに、相手の傷が深くなる */) / (BOUT - 1)); b.left -= dt;
     b.hp = b.sealed ? Math.max(b.hp - v * dt * Math.min(1, (b.hp - low) * 6), low) : b.hp - v * dt; if (b.hp <= 0) return fall(); if (b.left > 0) return;
     if (!s.night) { doomed = true; return out({ type: 'doom' }); }
     boss = null; metWith = strength(); since = 0; out({ type: 'boss', i: b.i, how: 'repel', again: b.again, left: b.hp, sealed: b.sealed, tries });
@@ -387,9 +410,9 @@ export function createSim(s: Save) {
   };
   /** 連鎖で薙いだ数 n を、魂に換える。big は必殺技。小さな連鎖は、間を空けてしか効かない */
   const reap = (n: number, big: boolean) => { if (big ? !owing : chainIn > 0) return false; if (big) { owing = false; reapIn = 0; } else chainIn = CHAIN_EVERY; const v = now() + L(spoilsOf(n, big)); if (live) earn(v); else gain(v); if (live) out({ type: 'spoils', n, amount: v, big }); return true; };
-  let held = false, /** 必殺技の結果を、まだ受け取っていない */ owing = false;
   const fall = () => { if (!boss) return; const { i, again } = boss; boss = null; since = 0; for (let k = 0; k < RITES.length; k++) if (open(k) && hot[k] <= 0) gauge[k] = Math.min(0.99, gauge[k] + 0.3); // 大きな相手を倒すと、どの器もぐっと満ちる
-    gain(now() + L(again ? 20 : 45) + 0.05 * timesOf(1, s.night)); if (i === s.bosses) { s.bosses++; tries = 0; metWith = NONE; dirty = true; } out({ type: 'boss', i, how: 'fall', again }); };
+    gain(now() + L(again ? 12 : 30) + 0.05 * timesOf(1, s.night)); if (i === s.bosses) { s.bosses++; tries = 0; metWith = NONE; dirty = true; } out({ type: 'boss', i, how: 'fall', again });
+    if (s.night && !s.ended) { const was = now(), more = 3 * timesOf(7, s.night) + 5 * timesOf(8, s.night), by = LEVELS.map((v) => Math.ceil((v + more) * (again ? 0.4 : 1))); [0, 1, CALL].forEach((k, j) => { s.body[k] += by[j]; s.free[k] += by[j]; s.peak[k] = Math.max(s.peak[k], s.body[k]); }); s.body[PUSH] = s.body[0]; s.body[SIGHT] = s.body[CALL]; dirty = true; learn(); out({ type: 'leap', by, times: now() - was }); } };
   /** いまの姿でいる、最初の夜と最後の夜 */
   const stretch = () => { const f = form(); let a = s.night, b = s.night; while (a > 0 && formAt(a - 1) === f) a--; while (b < PLAN.length && formAt(b + 1) === f) b++; return [a, b]; };
 
@@ -410,9 +433,9 @@ export function createSim(s: Save) {
     ripe: () => { const [a, b] = stretch(); return b > a ? (s.night - a) / (b - a) : 1; },
     /** 群れの中にある魂を取り出す / 体に触れた魂を受け取る */
     take() { const v = air; air = NONE; return v; }, earn, set live(v: boolean) { live = v; if (!v) { earn(air); air = NONE; } }, /** 最初の夜の終わり。場面を見せ終えたら呼ぶ */ awaken, get doomed() { return doomed; }, /** 確認用: 最初の夜を、いま敗れて終わらせる */ defeat() { if (!s.night) { boss = null; doomed = true; out({ type: 'doom' }); } },
-    /** 画面で薙いだ数を、連鎖の魂に換える */ reap, /** 場面を見せている間は、必殺技を待たせる */ set held(v: boolean) { held = v; }, /** 次の必殺技まで（0〜1） */ get charge() { return s.ults.length ? clamp(1 - ultIn / (ULT_EVERY / (1 + 0.04 * s.ults.length))) : 0; },
+    /** 画面で薙いだ数を、連鎖の魂に換える */ reap, /** 場面を見せている間は、必殺技を待たせる */ set held(v: boolean) { held = v; }, /** 転生などの場面の間は、勢いも中ボスも大きな相手も待たせる */ set stage(v: boolean) { stage = v; }, /** 次の必殺技まで（0〜1） */ get charge() { return s.ults.length ? clamp(1 - ultIn / (ULT_EVERY / (1 + 0.04 * s.ults.length))) : 0; },
     /** 攻めの強さと、敵の体力（桁）。画面で、敵が何度で倒れるかを決める */ strength, foeHp, /** まだ倒せていない相手に、今夜挑んだ回数 */ get tries() { return tries; }, /** その必殺技・技を覚える段 */ need: (k: number, j: number) => NEED[k][j],
-    get form() { return form(); }, get rate(): number { return now(); },  moons, most, /** 次の月がどこまで満ちたか（0〜1）。もう増えないなら 1 */ waxing: () => { const m = moons(); return !m ? climb() : limit() <= m ? 1 : Math.min(1, ((s.sp - goalOf(s.night)) * swift()) / OVER - m + 1); }, more: () => limit() > moons(), boost, get boss() { return boss; }, get layer() { return layerOf(s.night); },
+    get form() { return form(); }, get rate(): number { return now(); },  moons, boost, /** 中ボスを1体倒した */ slay, /** まだ倒していない中ボスの数 */ get pack() { return pack; }, /** いまの魂の倍率 */ surge: () => (s.night ? SURGE[s.tide] : 1), /** ひとりでに転生するまでの秒。待っていなければ -1 */ get rest() { return s.auto && ripeFor > 0 ? Math.max(0, REST - ripeFor) : -1; }, get boss() { return boss; }, get layer() { return layerOf(s.night); },
     horde, hurt, get vigor() { return vigor; }, titles: () => BOSSES.slice(0, s.bosses).map((b) => b.title),
     name: (key: string): Word => { const [t, a, b] = key.split(':'); return t === 'b' ? BODY[+a].name : partOf(+a, +b).name; },
   };

@@ -14,7 +14,7 @@ import { DECAL, decals } from './decal';
 import { FACES, FATES, FORMS, BOSSES, GEMS, ODD, PLACES, from30, type Mark, type Place } from './data';
 import { BASE, createHero, HERO, SPAN } from './hero';
 import { grainOf, shadeOf, turnsOf, type Grain } from './grain';
-import { CHIEFS, nextChief } from './chiefs';
+import { CHIEFS } from './chiefs';
 import { AGES, POINTED, SHELLS, shell } from './husks';
 import { STAY } from './figures';
 import { nextOmen, omenAt, type Omen, type World } from './omens';
@@ -175,7 +175,7 @@ export async function createScene(canvas: HTMLCanvasElement, sim: Sim, calm: boo
   const suffer = (dt: number) => {
     /* 雪崩。強くなるほど、すごい勢いで押し寄せる。まわりが空くと、すぐに次の波が来る */
     const want = sim.save.night && !calm && !staged() && aweKind < 0 && hand.t <= 0 && lull <= 0 ? (0.55 + 0.45 * clamp01(sim.save.night / 8)) * Math.max(0.5 + 0.5 * S(time * 0.45), clamp01(1 - near / (10 + shown * 4))) : 0; flood += (want * (boss ? 0.6 : 1) - flood) * Math.min(1, dt * (want < flood ? 1.2 : 2.5));
-    const open0 = !calm && !staged() && !strikeNow && aweKind < 0 && !act?.manner; if (struck && open0) sim.hurt(Math.min(struck * 0.025, dt * 0.13 + 0.003)); struck = 0; if (chiefNow >= 0 && lord[3] > 0 && open0 && Math.hypot(lord[0], lord[2]) < 3.2 * W[4] + size) sim.hurt(dt * 0.05);
+    const open0 = !calm && !staged() && !strikeNow && aweKind < 0 && !act?.manner; if (struck && open0) sim.hurt(Math.min(struck * 0.012, dt * 0.046 + 0.002)); struck = 0; const close0 = open0 ? lords.filter((l) => l[3] > 0 && Math.hypot(l[0], l[2]) < 3.2 * W[4] + size).length : 0; if (close0) sim.hurt(dt * 0.01 * Math.min(4, close0));
     const v = sim.vigor, [X, Y] = spot(0, -0.12 * W[4], 0); bar.classList.toggle('is-on', v < 0.995 && open0); bar.classList.toggle('is-low', v < 0.35); bar.style.setProperty('--p', v.toFixed(3)); bar.style.transform = `translate(-50%, 0) translate(${(X * innerWidth).toFixed(1)}px, ${(Y * innerHeight).toFixed(1)}px)`;
   };
   /** 押し切られた。膝をつきかけて後ろへ滑り、まわりの敵が勝ち誇って迫る。戦いは止めない */
@@ -476,6 +476,7 @@ export async function createScene(canvas: HTMLCanvasElement, sim: Sim, calm: boo
     if (e.type === 'ult' && !scripted) later.push({ t: 0, f: () => ult(e.k) });
     if (e.type === 'learn' && e.part >= 5) kitOf(shown, 1, false).fx(FX.rays, { y: W[4] * 1.2, z: 0.8, r: W[4] * 3, tilt: 1.57, life: 1 });
     if (e.type === 'buy' && e.mark && e.felt && e.key[0] === 's') { const K = kitOf(+e.key.split(':')[1], 1, true); K.fx(FX.ring, { y: 0.1, r: K.R, life: 0.7 }); }
+    if (e.type === 'rush') later.push({ t: 0, f: () => summon(e.n) });
     if (e.type === 'broken') broken();
     if (e.type === 'tide') { swell(e.level); cry('tide', String(e.level)); }
     if (e.type === 'gain') { owed.push(e.i); if (owed.length > 2) owed.shift(); }
@@ -504,7 +505,7 @@ export async function createScene(canvas: HTMLCanvasElement, sim: Sim, calm: boo
         if (aweKind === 0) { surge.k = 1.25; surge.t = 5; } heavy = 0; rest = 0; for (let i = 0; i < Math.min(6, shown); i++) later.push({ t: 0.05 + i * 0.13, f: chorus }); const K = kitOf(shown, 1, false); K.rush(0.6); K.shake(0.7); } later.push(...held.splice(0).slice(-3));
       if (aweKind === MEET && aweT > 1.5 && huskAt) sim.save.husks[huskAt[0]] = huskAt[1]; // 大きな相手に割り込まれたら、また今度会う
       aweKind = -1; aweIn = rnd(80, 150); }
-    else if (aweKind < 0 && !quiet && shown > 0 && chiefNow < 0 && (aweIn -= dt) <= 0 && (riteT <= 0 || aweIn < -20) && !act) { const can = [...AWES.keys()].filter((k) => shown >= AWES[k].from && k !== aweLast); if (can.length) revere(can[Math.floor(Math.random() * can.length)]); else aweIn = 60; }
+    else if (aweKind < 0 && !quiet && shown > 0 && !chiefly() && (aweIn -= dt) <= 0 && (riteT <= 0 || aweIn < -20) && !act) { const can = [...AWES.keys()].filter((k) => shown >= AWES[k].from && k !== aweLast); if (can.length) revere(can[Math.floor(Math.random() * can.length)]); else aweIn = 60; }
     const kind = bow.t > 0 ? bow.k : aweKind;
     const always = title || calm || had < 60 ? 0 : 0.22 * clamp01((shown - 3) / 6), goal = AWES[kind]?.goal ?? [null, 0, 0, 0];
     for (let i = 0; i < 4; i++) awe[i] += ((goal[i] ?? always) - awe[i]) * Math.min(1, dt * [2.4, 3, 14, 4][i]);
@@ -548,26 +549,32 @@ export async function createScene(canvas: HTMLCanvasElement, sim: Sim, calm: boo
   let waiting = false; // 題や知らせを読ませている間。必殺技を待たせる
   let talking = false; // 心の声や雑談が出ているか。抜け殻の言葉と重ねない
   const wayside = (dt: number) => {
-    if (talking || busy() || chiefNow >= 0 || (huskIn -= dt, act) || had > 60 && riteT > 0 && huskIn > -20) return;
+    if (talking || busy() || chiefly() > 0 || (huskIn -= dt, act) || had > 60 && riteT > 0 && huskIn > -20) return;
     husks();
   };
 
-  /* ── 群れの長。ときどき1体だけ混ざり、名と体力の札が頭の上について回る ── */
-  const tag = document.querySelector<HTMLElement>('[data-chief]')!; let chiefIn = 45, chiefNow = -1, chiefLast = -1, chiefT = 0, chiefHp = 1, calling = 0, lord = [0, 0, 0, 0], onChief: (i: number, how: 'come' | 'fall') => void = () => {};
-  /** 前の長のあとに薙いだ数。いまの群れの PREY 倍を倒すと、長が様子を見に出てくる。chiefWait は、続けて出るまでに空ける秒 */
-  let prey = 0, chiefWait = 0; const PREY = 1.5;
+  /* ── 群れの長（中ボス）。sim.ts の波で、いっぺんに最大8体まで来る。名と体力の札が、それぞれの頭の上について回る ── */
+  const CROWD = 8, tags = (() => { const first = document.querySelector<HTMLElement>('[data-chief]')!; return Array.from({ length: CROWD }, (_, i) => { if (!i) return first; const n = first.cloneNode() as HTMLElement; first.after(n); return n; }); })();
+  /** 番号ごとの、いる長（CHIEFS の番号。いなければ -1）・出てからの秒・最後に見えた所と体力 */
+  const chiefs = tags.map(() => ({ i: -1, t: 0, at: [0, 0, 0, 0] })); let calling = 0, callKind = 0, callSet = 0, chiefHp = 1, lords: number[][] = [], fellNow = 0, onChief: (i: number, how: 'come' | 'fall') => void = () => {};
+  const chiefly = () => chiefs.reduce((n, c) => n + +(c.i >= 0), 0);
   /** 長の大きさ（ふつうの敵が 1）。主人公が大きくなるほど、長も大きい。TOP は、絵の中の頭の高さ */
-  const lordSize = () => Math.min(5.5, Math.max(1.9, 1.35 * W[4]) * (chiefNow % 6 === 1 ? 1.15 : 1)), TOP = [0.88, 0.68, 1, 0.94, 0.98, 0.84]; let size = 2;
-  const summon = (i: number) => { chiefNow = chiefLast = i; chiefT = 0; calling = 1; chiefHp = 9 + Math.min(12, shown + 2 * Math.min(1, sim.save.chiefs[i])); lord = [0, 0, 0, 0]; size = lordSize(); tag.innerHTML = `<b>${CHIEFS[i].name[0]}</b><i></i>`; onChief(i, 'come'); };
-  const command = (dt: number) => {
-    if (chiefNow < 0) { if (busy() || had < 6) return; chiefWait -= dt; if (((chiefIn -= dt) <= 0 || prey > PREY * Math.max(200, had)) && chiefWait <= 0) { prey = 0; const v = FACES[PLACES.indexOf(to)] ?? 0; summon(nextChief([...new Set([Math.floor(v), Math.ceil(v)])].filter((s) => !s || !!more[s - 1]), sim.save.chiefs, chiefLast, Math.random(), Math.random())); } return; }
-    chiefT += dt; const [x, y, z, hp] = lord;
-    if (hp > 0) { const [X, Y] = spot(x, y + 2.15 * size * TOP[chiefNow % 6] + 0.15, z), on = Y < 0.9 && X > 0.27 && X < 0.9 && aweKind < 0; /* 左上の数字と主人公には重ねない */ tag.style.transform = `translate(-50%, -100%) translate(${(X * innerWidth).toFixed(1)}px, ${(Math.max(0.09, Y) * innerHeight).toFixed(1)}px)`; tag.style.setProperty('--p', String(hp / chiefHp)); tag.classList.toggle('is-on', on && !scripted); }
-    else if (chiefT > 1.5) { chiefNow = -1; chiefIn = rnd(60, 110); tag.classList.remove('is-on'); } // 倒さないうちに消えた（転生など）
+  const TOP = [0.88, 0.68, 1, 0.94, 0.98, 0.84]; let size = 2;
+  /** n 体を呼ぶ。種類は、場所の顔ぶれから1つずつずらす */
+  const summon = (n: number) => {
+    const free = chiefs.flatMap((c, k) => (c.i < 0 ? [k] : [])).slice(0, n); if (!free.length) return; const v = FACES[PLACES.indexOf(to)] ?? 0, sets = [...new Set([Math.floor(v), Math.ceil(v)])].filter((q) => !q || !!more[q - 1]);
+    callSet = sets[Math.floor(Math.random() * sets.length)] ?? 0; callKind = Math.floor(Math.random() * 6); calling = 0; chiefHp = 5 + Math.min(4, shown >> 1); size = Math.min(5.5, Math.max(1.9, 1.35 * W[4]));
+    for (const k of free) { const i = callSet * 6 + ((callKind + k) % 6); calling |= 1 << k; Object.assign(chiefs[k], { i, t: 0, at: [0, 0, 0, 0] }); tags[k].innerHTML = `<b>${CHIEFS[i].name[0]}</b><i></i>`; } onChief(chiefs[free[0]].i, 'come');
+    const K = kitOf(shown, 1, false); K.shake(0.5 + n * 0.08); K.rush(0.5); K.fx(FX.ring, { x: W[2], y: 0.1, z: 2, r: W[2] * 1.5, life: 0.8 });
   };
-  const felled = () => {
-    if (chiefNow < 0) return; const i = chiefNow, [x, y, z] = lord; chiefNow = -1; chiefIn = rnd(60, 100); chiefWait = 9; prey = 0; tag.classList.remove('is-on'); onChief(i, 'fall'); fleeT = 2.6;
-    later.push({ t: 0, f: () => { const K = kitOf(shown, 1, false), h = K.H; K.stop(0.16); K.shake(1); K.rush(0.6); K.warp(x, h, z, 0.9, 1.1, 0.5); K.fx(FX.crack, { x, z, r: h * 2.6, life: 2.4, under: true, seed: rnd(0, 3) }); K.fx(FX.ring, { x, y: 0.08, z, r: h * 5, life: 0.8, power: 1.2 }); K.fx(FX.rays, { x, y: y + h * 1.4, z, r: h * 2.6, tilt: Math.PI / 2, life: 0.8, dark: 0, col: gem }); K.spray(3, 90, { x, y: h, z, area: h, up: 5, life: 2.2, col: gem }); K.light(x, z, W[2] * 1.4, 2.6, 0.7, gem); } });
+  const command = (dt: number) => chiefs.forEach((c, k) => {
+    const tag = tags[k]; if (c.i < 0) return; c.t += dt; const now = lords[k] ?? [0, 0, 0, 0];
+    if (now[3] > 0 && c.t > 0.1) { c.at = now; const [X, Y] = spot(now[0], now[1] + 2.15 * size * TOP[c.i % 6] + 0.15, now[2]), on = Y < 0.9 && X > 0.2 && X < 0.94 && aweKind < 0; /* 左上の数字と主人公には重ねない */ tag.style.transform = `translate(-50%, -100%) translate(${(X * innerWidth).toFixed(1)}px, ${(Math.max(0.09, Y) * innerHeight).toFixed(1)}px)`; tag.style.setProperty('--p', String(now[3] / chiefHp)); tag.classList.toggle('is-on', on && !scripted); }
+    else if (c.at[3] > 0 && fellNow > 0) { fellNow--; felled(k); } else if (c.t > 1.5 && now[3] <= 0) { c.i = -1; tag.classList.remove('is-on'); } // 倒さないうちに消えた（転生など）
+  });
+  const felled = (k: number) => {
+    const c = chiefs[k], i = c.i, [x, y, z] = c.at; c.i = -1; tags[k].classList.remove('is-on'); onChief(i, 'fall');
+    later.push({ t: 0, f: () => { const K = kitOf(shown, 1, false), h = K.H; K.stop(0.05); K.shake(0.7); K.rush(0.3); K.warp(x, h, z, 0.7, 0.8, 0.4); K.fx(FX.crack, { x, z, r: h * 2.2, life: 1.6, under: true, seed: rnd(0, 3) }); K.fx(FX.ring, { x, y: 0.08, z, r: h * 4.4, life: 0.7, power: 1.2 }); K.fx(FX.rays, { x, y: y + h * 1.4, z, r: h * 2.4, tilt: Math.PI / 2, life: 0.7, dark: 0, col: gem }); K.spray(3, 60, { x, y: h, z, area: h, up: 5, life: 2.2, col: gem }); K.light(x, z, W[2] * 1.4, 2.2, 0.5, gem); K.hit(x, z, h * 2.6, { lift: 9, push: 10 }); } });
   };
 
   /* ── 癖。ひとりでに身についたもの（habits.ts）が、戦いの合間に出る。増えたばかりのものは、すぐに1度見せる ── */
@@ -612,7 +619,7 @@ export async function createScene(canvas: HTMLCanvasElement, sim: Sim, calm: boo
     if (throe) { throe.t += dt; const q = (throe.t - throe.lead) / throe.G; spill += ((q < 0 || q > 1.25 ? 0 : throe.d.swell * Math.min(1, 0.25 + q)) - spill) * Math.min(1, raw * 6); if (q > 2.2) throe = null; } else if (spill) spill = spill < 0.01 ? 0 : spill * Math.exp(-raw * 3);
     striking(dt); linger(dt); warding(dt); portent(dt); command(dt); suffer(dt); reverence(dt); wayside(dt); manners(dt); for (const l of live) if (l.walk && l.kind === FX.figure && strikes.length < 8) strikes.push([l.a[0], l.a[2], W[4] * 1.9, 0, 7, 0, 7, 0]); // 抜け殻のまわりには、寄りつかない
    
-    sim.held = staged() || !!strikeNow || aweKind >= 0 || hand.t > 0 || lull > 0 || !!act?.manner || waiting;
+    sim.stage = staged() || lull > 0; sim.held = staged() || !!strikeNow || aweKind >= 0 || hand.t > 0 || lull > 0 || !!act?.manner || waiting;
     /* 広さと場所 */
     if (title) scripted = Math.max(scripted, 0.1); const e = Math.min(1, raw * 1.3); gush -= raw; { const q = Math.min(1, raw * (gush > 0 ? 4.5 : 1.3)); goal().forEach((v, i) => (W[i] += (v - W[i]) * q)); } if (!calm) { zoomV += (-zoom * 60 - zoomV * 9) * Math.min(0.03, raw); zoom += zoomV * Math.min(0.03, raw); }
     for (const k of ['top', 'low', 'fog', 'moon'] as const) P[k] = P[k].map((v, i) => v + (to[k][i] - v) * e) as RGB; for (const k of ['mr', 'mx', 'my', 'warm'] as const) P[k] += (to[k] - P[k]) * e;
@@ -658,13 +665,13 @@ export async function createScene(canvas: HTMLCanvasElement, sim: Sim, calm: boo
     const D = W[3] * cam.d * (1 + zoom), asp = canvas.width / Math.max(1, canvas.height), sp = split.t < 1 ? split.k * Math.pow(1 - split.t, 0.5) * (split.t < 0.06 ? split.t / 0.06 : 1) : 0, red = odd === 'red', n = Math.floor(Math.min(HORDE, folks(dt) * thin * (odd === 'many' ? 1.4 : 1) * (shown ? WAYS[rest0.i]?.rest?.many ?? 1 : 1) * (had < 30 ? 1 : surge.now))), few = clamp01((n - 8) / 90), tint = COLORS[shown][0];
     /* 敵の体力。攻めの強さが追いつくほど、少ない手数で倒れる（1 なら一撃） */ const tough = Math.max(1, Math.min(6, 1 + (1.5 - (sim.strength() - sim.foeHp())) * 1.2));
     const afraid = clamp01((sim.hour() - from30(11.8)) / (from30(15.2) - from30(11.8))) * 0.9, scared = Math.max(afraid, had < 30 ? 0 : 0.75 * clamp01(fleeT));
-    put(O.cam, sideX(D), D * cam.eye, D, cam.tilt); put(O.cine, calm ? 0 : cam.roll + kick * 0.03 * S(time * 9), had, W[2] * reach() * 0.92, faceOf()); put(O.chief, calling, Math.max(0, chiefNow) % 6, Math.max(0, Math.floor(chiefNow / 6)), chiefHp); calling = 0; put(O.lord, lord[0], lord[2], chiefNow >= 0 && lord[3] > 0 ? 1.7 * size : 0, size); had = n; put(O.awe, awe[0], awe[1], awe[2], awe[3]); put(O.view, asp, focus(), time, dt); put(O.hero, lx, ly, -0.3, far); 
+    put(O.cam, sideX(D), D * cam.eye, D, cam.tilt); put(O.cine, calm ? 0 : cam.roll + kick * 0.03 * S(time * 9), had, W[2] * reach() * 0.92, faceOf()); put(O.chief, calling, callKind, callSet, chiefHp); calling = 0; put(O.lord, 0, 0, 0, size); chiefs.forEach((c, k) => { const l = lords[k]; put(O.lords + k, l?.[0] ?? 0, l?.[2] ?? 0, c.i >= 0 && l?.[3] > 0 ? 1.1 * size : 0, 0); }); had = n; put(O.awe, awe[0], awe[1], awe[2], awe[3]); put(O.view, asp, focus(), time, dt); put(O.hero, lx, ly, -0.3, far); 
     { /* 近くで1体ずつ戦う敵のほかは、画面の奥まで埋める大群（gpu.wgsl の tide）。数が増えるほど遠くまで広がり、霧が晴れ、刃も遠くまで届く */
       const close = Math.floor(Math.min(n, 9000, 1.15 * W[1] ** 2)), rest1 = n - close, big1 = clamp01(Math.log10(Math.max(1, n) / 1500) / 2.3), z0 = W[1] * 0.3, slope = (1.12 * asp) / focus(), end = Math.max(z0 + 5, Math.sqrt(rest1 / ((0.7 + 0.9 * big1) * slope) + (z0 + D) ** 2) - D); vast += (big1 - vast) * Math.min(1, raw * 0.8);
       put(O.sea, close, z0, end, Math.max(0.2, Math.min(1, (W[2] * reach()) / (0.15 * end)))); put(O.sea2, Math.min(1, 160 / end), Math.min(1, 900 / Math.max(1, rest1)), strikes.reduce((v, q) => (q[7] > 0 ? Math.max(v, Math.hypot(q[0], q[1]) + q[2] + 1) : v), 0), Math.min(1, 1500 / Math.max(1, rest1))); put(O.flood, flood, strikeNow ? 0 /* 必殺技は、ひとりも残さない */ : Math.min(0.88, 1.35 * flood), 0, 0); }
     put(O.crowd, n, W[1] * (0.36 + 0.64 * few), W[5] * (red ? 1.5 : 1) * (scripted && !lone ? 0.3 : 1), go);
     put(O.tint, ...tint, calm ? 0 : Math.min(1.8, shake)); put(O.tint2, ...COLORS[shown][1], Math.min(0.12, marks.flag * 0.006) + Math.min(0.08, s.rites[0][0] * 0.005) + (raised > 0 ? 0.12 : 0)); put(O.misc, strikes.length, time * 13.7, tough, feel.flash ? Math.min(1, white) : Math.min(0.06, white));
-    put(O.top, ...P.top, G.sky); put(O.low, ...P.low, G.town); put(O.fog, ...P.fog, G.ground); put(O.moon, ...(red ? [1.1, 0.22, 0.14] : P.moon), P.mr); { const n = s.night, r = Math.abs(Math.sin(n * 12.9898) * 43758.5453) % 1; put(O.dusk, moonAt(raw), n ? Math.sin(n * 0.83) * 1.75 : 0, n ? (r - 0.5) * 0.26 : 0, (n % 97) + 1); } put(O.moons, extra += ((sim.moons() ? sim.moons() - 1 + (sim.more() ? sim.waxing() : 0) : 0) - extra) * Math.min(1, raw * 3), swept[4], 0, blaze); put(O.ward, ...swept.slice(0, 4)); put(O.mind, ...shine.slice(0, 4)); put(O.mind2, ...shine.slice(4, 8)); put(O.shade, lampOut ? 0 : shadeOf(grain()), ...pointed(raw)); put(O.sky, P.mx, P.my, G.fall, lampOut ? 0 : P.warm);
+    put(O.top, ...P.top, G.sky); put(O.low, ...P.low, G.town); put(O.fog, ...P.fog, G.ground); put(O.moon, ...(red ? [1.1, 0.22, 0.14] : P.moon), P.mr); { const n = s.night, r = Math.abs(Math.sin(n * 12.9898) * 43758.5453) % 1; put(O.dusk, moonAt(raw), n ? Math.sin(n * 0.83) * 1.75 : 0, n ? (r - 0.5) * 0.26 : 0, (n % 97) + 1); } put(O.moons, extra += (0 - extra) * Math.min(1, raw * 3), swept[4], 0, blaze); put(O.ward, ...swept.slice(0, 4)); put(O.mind, ...shine.slice(0, 4)); put(O.mind2, ...shine.slice(4, 8)); put(O.shade, lampOut ? 0 : shadeOf(grain()), ...pointed(raw)); put(O.sky, P.mx, P.my, G.fall, lampOut ? 0 : P.warm);
     put(O.ex, scared, light.now, still.now, W[4]); put(O.cut, ink, rush, sp, split.a); put(O.tone, rush, grey.now, dim.now, lift());
     put(O.boss, boss?.x ?? 0, boss?.z ?? W[2] * 0.62, boss?.s ?? 1, boss?.slip ?? 0); put(O.boss2, boss?.flash ?? 0, boss?.gone ?? 0, hop, time);
     put(O.gem, ...gem, g0[2] * 10 + g0[1]); put(O.body, 0, W[4] * 1.02 + hop, -0.35, W[4] * 0.42); put(O.aura, ...(COLORS[shown][0].map((v, i) => v + gem[i] * fed * 0.4) as RGB), Math.min(1.7, power + fed * 0.2)); put(O.aura2, au[0] * (0.7 + 0.5 * power), au[1], au[2], roll);
@@ -682,7 +689,7 @@ export async function createScene(canvas: HTMLCanvasElement, sim: Sim, calm: boo
     shot = { foes: n, under: Math.min(low.length, MAX_FX), fx: all, flows: stir(all, raw), spout: sum, fall: fall0 && !calm ? 900 : 0, boss: !!boss }; if (!held0) R.draw(shot);
   };
   return {
-    frame, react, wave, glint: hero.glint, turns: () => turnsOf(grain()).filter((id) => sim.save.night || !id.startsWith('4.')) /* 目の変化は、目覚めてから */, tally() { const t = R.tally(); rear = t.rear; near = t.near; lord = t.lord; receive(t.blows); struck += t.blows; prey += t.kills; if (t.felled) felled(); if (strikeNow) strikeNow.kills += t.kills; else if (chain.t > 0) chain.n += t.kills; if (t.got) fed = Math.min(1, fed + 0.12 + t.got * 0.012); return t; },
+    frame, react, wave, glint: hero.glint, turns: () => turnsOf(grain()).filter((id) => sim.save.night || !id.startsWith('4.')) /* 目の変化は、目覚めてから */, tally() { const t = R.tally(); rear = t.rear; near = t.near; lords = t.lords; fellNow = chiefly() ? fellNow + t.felled : 0; /* 倒れた数は、体力が 0 と読めるより1枚早く届く */ receive(t.blows); struck += t.blows; if (strikeNow) strikeNow.kills += t.kills; else if (chain.t > 0) chain.n += t.kills; if (t.got) fed = Math.min(1, fed + 0.12 + t.got * 0.012); return t; },
     /** 心の声（mind.ts）の、文字の絵と、映し方の値 */ words: (c: HTMLCanvasElement) => R.words(c), set shine(v: number[]) { shine = v; }, /** 強化を打った。月がひと揺れ昇る */ lift(k: number) { luna.v = Math.min(0.5, luna.v + k); },
     /** はじめから遊び直す。前の札・姿・場所を消す */ anew() { seat(); W = goal(); },
     /** 場面を見せている間 */ get still() { return staged(); }, get fighting() { return !!boss && !boss.gone; },
@@ -716,7 +723,7 @@ export async function createScene(canvas: HTMLCanvasElement, sim: Sim, calm: boo
       return { x: lampX, y: lampY, sec };
     },
     /** 確認用 */
-    debug: { off: R.off, get gpu() { return [...R.gpu]; }, get scale() { return R.scale; }, get thin() { return thin; }, get press() { return `${near}n ${flood.toFixed(1)}`; },
+    debug: { off: R.off, get gpu() { return [...R.gpu]; }, get scale() { return R.scale; }, get thin() { return thin; }, get chiefs() { return chiefs.map((c, k) => (c.i < 0 ? '' : `${k}:${c.t.toFixed(0)}s(${(lords[k] ?? []).map((v) => Math.round(v)).join()})`)).filter(Boolean).join(' '); }, get press() { return `${near}n ${flood.toFixed(1)}`; },
       /** いまの1フレームぶんの値を取り出す */ snap: () => ({ data: [...data], fxs: [...fxs.subarray(0, (shot?.fx ?? 0) * 16)], shot }),
       /** 同じ1フレームを n 回描いて、1回あたりのミリ秒を返す。進みは止める */
       async replay(q: { data: number[]; fxs: number[]; shot: NonNullable<typeof shot> }, n: number, dt = 0) { held0 = true; const put = () => { data.set(q.data); data[O.view * 4 + 2] += (tock += dt); data[O.view * 4 + 3] = dt; data[O.crowd * 4 + 3] = 0; q.shot.flows ??= 0; fxs.set(q.fxs); }; put(); R.draw(q.shot); await R.settled(); const t = performance.now(); for (let i = 0; i < n; i++) { put(); R.draw(q.shot); if (i % 4 === 3) await R.settled(); } await R.settled(); return (performance.now() - t) / n; }, resume() { held0 = false; }, /** 画質を決め打ちする */ quality(v: number) { trial = 1e9; calmFor = 0; R.scale = v; R.fluid.level = v < 0.85 ? 0 : 1; },

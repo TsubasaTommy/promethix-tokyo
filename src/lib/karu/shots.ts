@@ -21,7 +21,7 @@ const A: Cut[][] = [
 export const cutsOf = (layer: number, night: number, first: boolean): Cut[] => { const l = A[(first ? layer : night) % A.length]; return first ? [...l, [0.6, s(0.98, 0.07, -0.05, 0.06, 0, -0.56), true], [0.72, s(1.16, 0.1, -0.03, 0.08, 0, -0.5), false]] : [l[night % l.length].slice() as Cut, [0.55, [s(0.78, 0.1, -0.03, 0.18, -0.05, -0.5), s(0.6, 0.3, 0.12, 0.1, 0.1, -0.6), s(1.25, 0.8, 0.5, 0.08, -0.06, -0.3), s(0.9, 0.05, -0.06, 0.24, 0.07, -0.5)][night % 4], true]].map((c, i) => (i ? c : [0, c[1], true])) as Cut[]; };
 /** 姿がはじめて変わる転生の前置き（秒）。膝をつく → いままでの姿を最初から順にたどって立ち上がる → 並んだ答えを見渡す。n は、たどる姿の数 */
 export interface Lead { /** たどり始める */ from: number; /** 1つの姿にかける */ step: number; /** 見渡す */ hold: number; /** 前置きの全部 */ all: number }
-export const leadOf = (n: number): Lead => { const from = 3.8, step = n === 1 ? 1.6 : Math.max(0.5, 1.25 - n * 0.085), hold = 0.7; return { from, step, hold, all: from + n * step + hold }; };
+export const leadOf = (n: number): Lead => { const from = 2.4, step = n === 1 ? 1.1 : Math.max(0.26, 0.8 - n * 0.06), hold = 0.6; return { from, step, hold, all: from + n * step + hold }; };
 /** ふつうの転生の前置き（秒）。何もかも止まり、手を止めて月を見上げる */
 export const PAUSE = 1;
 /** 前置きの構えを頭に付けて、もとの割合を後ろへずらす */
