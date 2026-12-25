@@ -3,6 +3,8 @@
 // 会社サイトの背面のステージとは別の描画を持つので、Base.astro は使わない。検索には載せない
 import { company } from '../data/site';
 import '../styles/yoru-fonts.css';
+/** 題とタブに出す版。本番に出すたびに上げる（どの版が載っているかを、画面で確かめるため） */
+const VERSION = '0.3';
 ---
 
 <!doctype html>
@@ -14,7 +16,7 @@ import '../styles/yoru-fonts.css';
     <meta name="theme-color" content="#04060b" />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <title>名を刈る夜 — version 0.2</title>
+    <title>{`名を刈る夜 — version ${VERSION}`}</title>
     <script is:inline>
       // 404 の穴から落ちてきたら（src/lib/plunge.ts）、題を出さずに暗がりから始める。10秒より前の合図は使わない
       try { const t = +sessionStorage.getItem('karu-fall'); sessionStorage.removeItem('karu-fall'); if (Date.now() - t < 10000) document.documentElement.dataset.fall = ''; } catch (e) {}
@@ -26,7 +28,7 @@ import '../styles/yoru-fonts.css';
 
       <section class="title">
         <h1><ruby>名<rt>な</rt></ruby>を<ruby>刈<rt>か</rt></ruby>る<ruby>夜<rt>よる</rt></ruby></h1>
-        <p class="title__ver">version 0.2</p>
+        <p class="title__ver">version {VERSION}</p>
         <p class="title__how">All you can do is grow stronger.</p>
         <p class="title__load" data-load role="status">Preparing</p>
         <button type="button" class="title__go" data-resume hidden>CONTINUE</button>
