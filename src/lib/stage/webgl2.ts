@@ -61,7 +61,7 @@ void main() { color = ${call}; }`;
 
 interface Target { tex: WebGLTexture; fbo: WebGLFramebuffer; w: number; h: number }
 
-export async function createWebGL2(canvas: HTMLCanvasElement, small: boolean, nightmare: boolean, onLost: () => void): Promise<StageRenderer | null> {
+export async function createWebGL2(canvas: HTMLCanvasElement, small: boolean, onLost: () => void): Promise<StageRenderer | null> {
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, powerPreference: 'high-performance' });
   if (!gl) return null;
   // 半精度の描画先が使えない環境では 8bit で代用する（明るいところの階調が粗くなるだけ）
@@ -102,7 +102,7 @@ export async function createWebGL2(canvas: HTMLCanvasElement, small: boolean, ni
   };
   const FULL_VS = VERSION + GLSL_FULL_VS;
   const all: Record<LayerName, Layer> = layers(small);
-  const { first: early, later } = plan(all, nightmare);
+  const { first: early, later } = plan(all);
   const pipes: Partial<Record<LayerName, { prog: WebGLProgram; first: WebGLUniformLocation | null }>> = {};
   const layerProgram = async (name: LayerName) => {
     const l = all[name];
@@ -216,7 +216,7 @@ void main() { color = noiseTexel(vec3(floor(gl_FragCoord.xy), uSlice) / ${NOISE_
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
 
-  const ready = Promise.allSettled([makeNoise(), ...(nightmare ? [] : [makeFirst('clouds', cloudCore(small)), makeFirst('dawnSky', DAWN_CORE)]), ...later.map(layerProgram)]).then((results) => {
+  const ready = Promise.allSettled([makeNoise(), makeFirst('clouds', cloudCore(small)), makeFirst('dawnSky', DAWN_CORE), ...later.map(layerProgram)]).then((results) => {
     for (const r of results) if (alive && r.status === 'rejected') console.warn('[stage] 一部の層を作れません', r.reason);
   });
 

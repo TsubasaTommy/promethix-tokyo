@@ -1,5 +1,5 @@
 /**
- * 背面に重ねる層のシェーダー（空・星・Hero と 404 の海・花火・船など）と、その並び。
+ * 背面に重ねる層のシェーダー（空・星・Hero の海・花火・船など）と、その並び。
  * 月・地球・雲海は journey.ts、最後の海と街と夜明けの空は dawn.ts にある。
  *
  * どの層も状態を持たない: 粒の番号と時刻、frame.ts の値だけから、その瞬間の位置と色を求める。
@@ -9,7 +9,6 @@
 
 import { DAWN, ocean } from './dawn';
 import { DROPS, linear, S, SHELLS, TRAIL } from './frame';
-import { ABYSS_CORE } from './abyss';
 import { GLOBE_CORE } from './journey';
 import { ATLAS } from './sprites';
 
@@ -30,7 +29,6 @@ export const PER = { meteor: METEOR_DOTS, shell: SHELL_STARS * SHELL_TRAIL, stro
 export const COUNT = {
   dust: [41000, 16000],
   band: [22000, 8000],
-  aura: [150, 90],
 } as const;
 /** 海の1マスあたりの粒の数 */
 export const seaPer = (small: boolean) => seaOf(small).per;
@@ -384,7 +382,7 @@ fn trail(i: u32) -> vec4f {
 }
 `;
 
-/* ── 最初の海（Hero と 404）。版画のような点描で、うねる波の筋と月の道を描く。最後の海（dawn.ts）とは見え方を変えてある ── */
+/* ── 最初の海（Hero）。版画のような点描で、うねる波の筋と月の道を描く。最後の海（dawn.ts）とは見え方を変えてある ── */
 const sea = (small: boolean) => {
   const g = seaOf(small);
   return /* wgsl */ `
@@ -459,7 +457,7 @@ fn sea(i: u32) -> vec4f {
   // 道の縁は波で崩れ、行ごとに広がったり細ったりする。外れた所にも、きらめきが散る
   let sway: f32 = 0.022 * v * sin(v * 31.0 - t * 0.7);
   let ragged: f32 = 1.0 + 0.3 * sin(v * 43.0 + t * 0.9) + 0.22 * sin(v * 97.0 - t * 1.3);
-  let mc: f32 = (u - S_moon.x + sway) * aspect / ((0.022 + v * 0.17 + 0.1 * min(S_top.w, 1.0)) * ragged);
+  let mc: f32 = (u - S_moon.x + sway) * aspect / ((0.022 + v * 0.17) * ragged);
   let moonCol: f32 = (exp(-mc * mc) * (0.5 + 0.7 * high) + exp(-abs(mc) * 1.15) * sparkle * 0.55) * S_moon.z;
   let lc: f32 = (u - S_boat.x) * aspect / (0.008 + v * 0.05);
   // 帆は、船の真下に淡く映る
@@ -490,12 +488,6 @@ fn sea(i: u32) -> vec4f {
   let ring: f32 = clamp(abs(rip) * 5.0, 0.0, 0.8);
   col = mix(col, vec3f(1.0, 0.7, 0.4), ring * 0.35);
   a += ring * 0.35;
-  if (S_top.w > 0.5) {
-    // 404 の海は色がなく、赤い月が昇ると血の色になる
-    let gray: f32 = dot(col, vec3f(0.3, 0.5, 0.2));
-    col = gray * mix(vec3f(0.62, 0.74, 0.78), vec3f(1.7, 0.13, 0.08), S_top.w - 1.0) + vec3f(1.0, 0.4, 0.1) * lampCol * 0.6;
-    a *= 0.8;
-  }
   let size: f32 = 0.75 + v * 1.7 + path * sparkle * 1.8;
   // 粒は横に伸ばし、水面のきらめきの筋にする
   let dot0: vec2f = vec2f(size * (2.1 + crest * 2.6 + v * 1.4), size);
@@ -600,7 +592,6 @@ fn prints(id: u32, corner: vec2f) -> vec4f {
   if (under > 0.5) { q.y = c.x - (q.y - c.x) * 0.72; }
   // 夜は月明かりで少し明るく、朝は金色の光が当たる
   gCol = vec4f(mix(vec3f(0.24, 0.25, 0.27) + vec3f(0.22, 0.23, 0.25) * S_moon.z, vec3f(1.0, 0.86, 0.72) * c.w, S_sea.y) * mix(vec3f(1.0), vec3f(0.42, 0.4, 0.55), S_dawn.x), a.w * (1.0 - 0.45 * under));
-  if (S_top.w > 0.5) { gCol = vec4f(mix(vec3f(0.2, 0.23, 0.25), vec3f(0.3, 0.075, 0.06), S_top.w - 1.0), gCol.w); }
   // 画面の1画素に入る絵の画素の数から、読む段を決める
   gFx = vec4f(max(log2(${ATLAS.scale}.0 * S_view.y / max(a.z * J_misc.w, 1.0)), 0.0) + under * 1.2, c.x, c.z + under * 10.0, c.y);
   return vec4f(q, rect.xy + corner * rect.zw);
@@ -612,7 +603,6 @@ fn inked(uv: vec2f, lod: f32) -> vec4f {
 }
 // ピントが手前の海にあるときは、まわりの点をならしてぼかす（部品の外の余白を越えない幅で）
 fn lensed(uv: vec2f, lod: f32) -> vec4f {
-  if (S_top.w > 0.5) { return inked(uv, lod); } // 404 の小舟は、手前にいるときも輪郭を保つ
   let r: f32 = smoothstep(0.42, 0.9, S_boat.w) * 7.0 / ${ATLAS.size}.0;
   if (r < 0.0004) { return inked(uv, lod); }
   var sum: vec4f = vec4f(0.0);
@@ -701,41 +691,6 @@ fn mascots(id: u32) -> vec4f {
 }
 `;
 
-/** 404 の小舟に立つ影から、ほんのわずかに立ちのぼる気配。火の粉と、もやの玉。0・1 番は腰の灯の光、2 番からは体のうしろ（描く順は scene.ts） */
-const AURA = /* wgsl */ `
-fn aura(i: u32) -> vec4f {
-  // 腰の灯のまわりの光。舟が遠くにいるときは小さく
-  if (i < 2u) {
-    let r: f32 = S_rider.z * S_view.y * mix(0.34, 1.05, f32(i));
-    gCol = vec4f(vec3f(1.0, 0.46, 0.15), min(S_rider.w * 2.0, 1.0) * mix(0.34, 0.1, f32(i)) * (0.88 + 0.08 * sin(S_view.z * 5.3) + 0.04 * sin(S_view.z * 12.7)));
-    return vec4f(S_rider.x + 0.045 * S_rider.z / S_view.w, S_rider.y + 0.46 * S_rider.z, r, r);
-  }
-  // 影の輪郭が夜に沈まないように、うしろへ薄いもやを敷く
-  if (i == 2u) {
-    let r: f32 = S_rider.z * S_view.y * 1.5;
-    gCol = vec4f(vec3f(0.4, 0.33, 0.34), 0.17 * S_rider.w);
-    return vec4f(S_rider.x - 0.12 * S_rider.z / S_view.w, S_rider.y + 0.6 * S_rider.z, r, r);
-  }
-  let n: u32 = i * 7u;
-  let time: f32 = S_view.z * (0.07 + 0.09 * hash(n)) + hash(n + 1u);
-  let u: f32 = fract(time);
-  let k: u32 = n + 1013u * (u32(floor(time)) % 64u);
-  // 体の輪郭のあたりから生まれ、風下（左）へ巻きながら昇る
-  let side: f32 = hash(k + 2u) - 0.5;
-  let high: f32 = 0.06 + 0.86 * hash(k + 3u);
-  let curl: f32 = sin(u * 5.0 + hash(k + 4u) * TAU) * 0.05 * u;
-  let q: vec2f = vec2f(side * (0.46 - 0.2 * high) - (0.05 + 0.3 * hash(k + 5u)) * u * u + curl, high + (0.2 + 0.42 * hash(k + 6u)) * u);
-  let big: f32 = clamp(S_rider.z * 5.0, 0.3, 1.2);
-  let haze: f32 = step(hash(n + 6u), 0.26);
-  let on: f32 = smoothstep(0.0, 0.22, u) * (1.0 - smoothstep(0.4, 1.0, u)) * S_rider.w;
-  let tw: f32 = 0.6 + 0.4 * sin(S_view.z * (2.0 + 3.0 * hash(n + 4u)) + hash(n + 5u) * TAU);
-  let col: vec3f = mix(vec3f(1.0, 0.4, 0.12), vec3f(0.42, 0.5, 0.56), max(haze * 0.7, smoothstep(0.35, 0.95, u) * 0.8));
-  gCol = vec4f(col, on * mix(0.95 * tw, 0.05, haze));
-  let size: f32 = mix(1.3 + 1.9 * hash(n + 3u) * (1.0 - 0.5 * u), 16.0 + 26.0 * u, haze) * big;
-  return vec4f(S_rider.x + (q.x * S_rider.z) / S_view.w, S_rider.y + q.y * S_rider.z, size, size);
-}
-`;
-
 /* ── 層の一覧 ── */
 export interface Layer {
   core: string;
@@ -753,7 +708,6 @@ export interface Layer {
 export const layers = (small: boolean) =>
   ({
     sky: { core: SKY, full: true, textures: true },
-    abyss: { core: ABYSS_CORE, full: true, textures: true },
     dawn: { core: DAWN, full: true, textures: true },
     dust: { core: DUST },
     band: { core: BAND },
@@ -766,15 +720,12 @@ export const layers = (small: boolean) =>
     sea: { core: sea(small) },
     ocean: { core: SHELL_LIGHT + ocean(small), full: true, textures: true },
     prints: { core: PRINTS, print: true },
-    aura: { core: AURA },
     sprites: { core: SPRITES, ink: true },
     mascots: { core: MASCOT, ink: true, data: 'points' },
   }) satisfies Record<string, Layer>;
 export type LayerName = keyof ReturnType<typeof layers>;
 /** 最初の1枚に要る層。残りは描き始めてから用意する */
 const FIRST: LayerName[] = ['sky', 'dust', 'band', 'stars', 'sea', 'prints', 'globes'];
-/** 404 の悪夢（abyss.ts）で使う層。ほかのページでは作らない */
-const NIGHTMARE: LayerName[] = ['abyss', 'sea', 'prints', 'aura'];
 /** 使う層を、先に作るものと、あとから作るものに分ける */
-export const plan = (all: Record<LayerName, Layer>, nightmare: boolean): { first: LayerName[]; later: LayerName[] } =>
-  nightmare ? { first: NIGHTMARE, later: [] } : { first: FIRST, later: (Object.keys(all) as LayerName[]).filter((name) => name !== 'abyss' && name !== 'aura' && !FIRST.includes(name)) };
+export const plan = (all: Record<LayerName, Layer>): { first: LayerName[]; later: LayerName[] } =>
+  ({ first: FIRST, later: (Object.keys(all) as LayerName[]).filter((name) => !FIRST.includes(name)) });

@@ -11,6 +11,7 @@ interface Props {
   ogImage?: string;
   jsonLd?: Record<string, unknown> | Record<string, unknown>[];
   noindex?: boolean; // 将来の下書き・限定公開ページ用
+  stage?: boolean; // 背面のステージ（夜の航海）を敷くか。自分の場面を持つページ（404）では false
 }
 
 const {
@@ -19,6 +20,7 @@ const {
   ogImage = '/og.jpg',
   jsonLd,
   noindex = false,
+  stage = true,
 } = Astro.props;
 
 const SITE_NAME = company.brandName;
@@ -77,6 +79,7 @@ const ogImageUrl = Astro.site ? new URL(ogImage, Astro.site).href : ogImage;
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>{pageTitle}</title>
+    <slot name="head" />
 
     <!-- 構造化データ（schema.org JSON-LD）。会社情報の二重管理を避けるため各ページから Props で受け取る -->
     {jsonLd && (
@@ -89,7 +92,7 @@ const ogImageUrl = Astro.site ? new URL(ogImage, Astro.site).href : ogImage;
 
     <!-- ページ全体の背面に敷く WebGPU / WebGL2 のステージ（夜の航海）。装飾なので支援技術からは隠す。
          制御は src/lib/stage/。どの景色になるかは各 section の data-journey とスクロール位置で決まる -->
-    <canvas class="ember-stage" data-ember-canvas aria-hidden="true"></canvas>
+    {stage && <canvas class="ember-stage" data-ember-canvas aria-hidden="true"></canvas>}
 
     <a href="#main" class="skip-link">本文へスキップ</a>
     <Header />

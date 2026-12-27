@@ -228,27 +228,6 @@ const PICTURES: Record<string, PrintDef> = {
   },
 };
 
-/**
- * 404 の海の小舟。黒い影がひとり、穴のほうを向いて立っている（右へ進む）。
- * 影は public/stage/rider.webp（/karu の主人公の立ち姿を、黒い影と細い縁の光に焼いたもの）。届くまでは、舟だけを描く
- */
-const RIDER = { src: '/stage/rider.webp', x: 28, y: 5, w: 202, h: 196 };
-const skiff = (rider: ImageBitmap | null): PrintDef => ({
-  w: 270, h: 232, ox: 135, oy: 212,
-  layers: [
-    // 向こう側の舷
-    { color: '#0b0a0c', draw: (c) => { c.beginPath(); c.moveTo(18, 160); c.quadraticCurveTo(74, 186, 138, 186); c.quadraticCurveTo(206, 186, 254, 150); c.quadraticCurveTo(214, 200, 138, 202); c.quadraticCurveTo(64, 202, 18, 160); c.fill(); } },
-    { color: '#fff', draw: (c) => { if (rider) c.drawImage(rider, RIDER.x, RIDER.y, RIDER.w, RIDER.h); } },
-    // 手前の舷。板の継ぎ目と、縁に当たるわずかな光
-    { color: '#0d0c0e', draw: (c) => { c.beginPath(); c.moveTo(12, 152); c.quadraticCurveTo(70, 194, 138, 194); c.quadraticCurveTo(208, 194, 262, 138); c.quadraticCurveTo(250, 196, 214, 226); c.lineTo(58, 226); c.quadraticCurveTo(26, 200, 12, 152); c.fill(); } },
-    { color: 'rgba(120, 128, 136, 0.35)', draw: (c) => line(c, 0.7, () => { c.moveTo(22, 172); c.quadraticCurveTo(76, 206, 138, 206); c.quadraticCurveTo(206, 206, 252, 166); }) },
-    { color: 'rgba(214, 224, 234, 0.85)', draw: (c) => line(c, 1.1, () => { c.moveTo(150, 194); c.quadraticCurveTo(212, 191, 262, 138); }) },
-    { color: 'rgba(170, 180, 190, 0.4)', draw: (c) => line(c, 0.8, () => { c.moveTo(12, 152); c.quadraticCurveTo(70, 194, 150, 194); }) },
-    // 腰の灯。まわりの光は layers.ts の aura が足す
-    { color: '#ffb060', cls: 1, draw: (c) => { if (rider) ellipse(c, RIDER.x + 107, RIDER.y + 87, 3.4, 4.2); } },
-  ],
-});
-
 /* ── 出来事 ── */
 interface Env {
   w: number;
@@ -258,7 +237,7 @@ interface Env {
   wide: boolean;
   /** 右の余白（CSS px。フッターの本文の列の右端から画面の右端まで） */
   gutter: number;
-  /** 旅の終わりの海（dawn.ts）にいるか。false なら Hero か 404 の海 */
+  /** 旅の終わりの海（dawn.ts）にいるか。false なら Hero の海 */
   ending: boolean;
 }
 interface SlotState {
@@ -294,8 +273,8 @@ export interface SeaState {
   ending: boolean;
   /** 海の見える度合い 0〜1 */
   sea: number;
-  /** 帆船の x と大きさ（0 なら出さない）。404 の小舟は、水面の高さと濃さも決めて渡す */
-  boat: [number, number, number?, number?];
+  /** 帆船の x と大きさ（0 なら出さない） */
+  boat: [number, number];
   /** 灯台の x と明るさ（0 なら出さない） */
   beacon: [number, number];
 }
@@ -304,15 +283,10 @@ export const BEACON_LAMP = 37;
 /** 豪華客船が見えている秒数 */
 const SHIP_TIME = 46;
 
-/** useImage = 絵をまとめた画像を描画側へ渡す。splash = 海に波紋を立てる（x, y は画面の割合）。nightmare = 404 の海（小舟だけがいる） */
-export function createSeaside(useImage: (image: OffscreenCanvas) => void, splash: (x: number, y: number, strength: number) => void, nightmare: boolean) {
-  const { image, prints } = createAtlas(nightmare ? { skiff: skiff(null) } : PICTURES);
+/** useImage = 絵をまとめた画像を描画側へ渡す。splash = 海に波紋を立てる（x, y は画面の割合） */
+export function createSeaside(useImage: (image: OffscreenCanvas) => void, splash: (x: number, y: number, strength: number) => void) {
+  const { image, prints } = createAtlas(PICTURES);
   useImage(image);
-  if (nightmare) {
-    fetch(RIDER.src).then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`${r.status}`)))).then((b) => createImageBitmap(b))
-      .then((rider) => useImage(createAtlas({ skiff: skiff(rider) }).image)).catch((e) => console.warn('[stage] 小舟の影を読み込めない', e));
-  }
-
   const blank = (): SlotState => ({ picture: null, kind: -1, x: 0, y: 0, scale: 1, alpha: 0, rot: 0, flip: 1, t: 0, water: -1, seed: 0 });
   const slots: SlotState[] = Array.from({ length: SLOTS }, blank);
   const used = new Array<boolean>(SLOTS).fill(false);
@@ -629,7 +603,7 @@ export function createSeaside(useImage: (image: OffscreenCanvas) => void, splash
   let clock = 0;
 
   const spawn = (env: Env) => {
-    if (forced === 'none' || nightmare) return;
+    if (forced === 'none') return;
     const names = forced && MAKERS[forced] ? [forced] : Object.keys(MAKERS).filter((n) => MAKERS[n].ok(env));
     if (!names.length) return;
     const total = names.reduce((s, n) => s + MAKERS[n].weight, 0);
@@ -671,7 +645,7 @@ export function createSeaside(useImage: (image: OffscreenCanvas) => void, splash
       if (print) {
         put(frame, at + 3, ...print.box);
         put(frame, at + 4, ...print.rect);
-        if (s.picture === 'skiff' || (reflect && (s.picture === 'voyager' || s.picture === 'ship'))) draws.push({ layer: 'prints', count: 1, first: k + 256 });
+        if (reflect && (s.picture === 'voyager' || s.picture === 'ship')) draws.push({ layer: 'prints', count: 1, first: k + 256 });
         draws.push({ layer: 'prints', count: 1, first: k });
       } else if (KIND_COUNT[s.kind]) draws.push({ layer: 'sprites', count: KIND_COUNT[s.kind], first: slotFirst(k) });
     }
@@ -688,10 +662,10 @@ export function createSeaside(useImage: (image: OffscreenCanvas) => void, splash
         if (boat < 0) boat = take();
         const s = slots[boat];
         const sway = o.still ? 0 : o.time;
-        const y = o.boat[2] ?? seaY(env, 0.1);
+        const y = seaY(env, 0.1);
         Object.assign(s, {
-          picture: nightmare ? 'skiff' : 'voyager', kind: KIND.print, x: o.boat[0], scale: o.boat[1], alpha: o.sea * Math.min(1, o.horizon / 0.1) * (o.boat[3] ?? 1),
-          y: y + (Math.sin(sway * 0.9) * 1.6 * o.boat[1]) / env.h, water: y - 1 / env.h, rot: nightmare ? Math.sin(sway * 0.55) * 0.018 : Math.sin(sway * 0.7) * 0.022,
+          picture: 'voyager', kind: KIND.print, x: o.boat[0], scale: o.boat[1], alpha: o.sea * Math.min(1, o.horizon / 0.1),
+          y: y + (Math.sin(sway * 0.9) * 1.6 * o.boat[1]) / env.h, water: y - 1 / env.h, rot: Math.sin(sway * 0.7) * 0.022,
         });
       }
       if (o.beacon[1] <= 0 && beacon >= 0) {

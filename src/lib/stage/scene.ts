@@ -9,7 +9,6 @@
  *   - 旅の位置 → 夜の時刻とカメラの向き → 本物の星の見え方（sky.ts）
  *   - ポインタ・クリック → 波紋・花火・星屑の線（play.ts）、海の出来事（seaside.ts）、技術のマスコット（mascots.ts）
  *   - 雲を抜けたあと → 夜明けの空・東京の街・波の立つ海（dawn.ts）。ページの最後まで読む → 日の出（[data-sunrise]）
- *   - 404 ページの悪夢（[data-moonless]。空・月・星の代わりに abyss.ts を描く）
  *
  * 負荷の設計:
  *   - どの層も状態を持たないので、見えない層は描かなければ費用がかからない
@@ -22,7 +21,6 @@
  */
 
 import { canHover, clamp01, reducedMotion } from '@/lib/env';
-import { createAbyss, drawRuins } from './abyss';
 import { createFrame, J, linear, put, S, SUN, type Draw, type StageRenderer } from './frame';
 import { at, createPose, journeyAt, journeyKeys, loadGlobe, poseAt, type JourneyKey, type Track } from './journey';
 import { COUNT, seaCells, seaPer, type LayerName } from './layers';
@@ -126,34 +124,32 @@ function skyColors(p: number, dark: number, out: [number, number, number][]): vo
   });
 }
 
-async function createRenderer(canvas: HTMLCanvasElement, small: boolean, nightmare: boolean, onLost: () => void): Promise<StageRenderer | null> {
+async function createRenderer(canvas: HTMLCanvasElement, small: boolean, onLost: () => void): Promise<StageRenderer | null> {
   const force = new URLSearchParams(location.search).get('stage');
   if (force !== 'webgl2' && 'gpu' in navigator) {
     try {
       const { createWebGPU } = await import('./webgpu');
-      const r = await createWebGPU(canvas, small, nightmare, onLost);
+      const r = await createWebGPU(canvas, small, onLost);
       if (r) return r;
     } catch (e) {
       console.warn('[stage] WebGPU を使えないため WebGL2 で描きます', e);
     }
   }
   const { createWebGL2 } = await import('./webgl2');
-  return createWebGL2(canvas, small, nightmare, onLost);
+  return createWebGL2(canvas, small, onLost);
 }
 
 export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle | null> {
   const still = reducedMotion();
   const small = matchMedia('(max-width: 760px)').matches;
   const html = document.documentElement;
-  /** 404 ページ。空と月の代わりに、霧に沈んだ街（abyss.ts）を描く */
-  const nightmare = !!document.querySelector('[data-moonless]');
 
   // 絵の素材は、描画の準備と並行して取りに行く
   const moonImage = loadGlobe('moon');
-  const starTable = nightmare ? null : loadStars();
+  const starTable = loadStars();
 
   let lost = () => {};
-  const renderer = await createRenderer(canvas, small, nightmare, () => lost()).catch(() => null);
+  const renderer = await createRenderer(canvas, small, () => lost()).catch(() => null);
   if (!renderer) return null;
 
   const frame = createFrame();
@@ -179,18 +175,9 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
 
   const play = createPlay(frame, notify);
   const points = createPoints((data) => renderer.setData('points', data));
-  const seaside = createSeaside((image) => renderer.setImage('atlas', image), play.splash, nightmare);
+  const seaside = createSeaside((image) => renderer.setImage('atlas', image), play.splash);
   const mascots = createMascots(points);
   cleanup.push(() => play.destroy(), () => seaside.destroy());
-
-  /* ── 404 ページ: 月の出ていない海から始め、押すかキー入力で赤い月を起こす（<html data-moon> = below → up） ── */
-  const abyss = nightmare ? createAbyss(still) : null;
-  if (abyss) renderer.setImage('earth', drawRuins(small));
-  if (abyss?.asleep) html.dataset.moon = 'below';
-  const raiseMoon = () => {
-    abyss?.wake();
-    html.dataset.moon = 'up';
-  };
 
   /* ── 大きさと品質。canvas は高さ 100lvh なので、スマホのアドレスバーが動いても作り直さない ── */
   let width = 0;
@@ -274,36 +261,15 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
     if (e.button !== 0) return;
     const target = element(e);
     const interactive = !!target?.closest(INTERACTIVE);
-    if (abyss) {
-      if (interactive || still) return;
-      const p = toInput(e);
-      if (abyss.asleep) raiseMoon();
-      else if (p.y < frame[S.sea * 4]) play.splash(p.x, p.y, 1.6);
-      else abyss.poke(p.x, p.y);
-      return;
-    }
     if (!still) play.down(toInput(e), target, interactive);
   });
   listen('pointerup', () => play.up());
   listen('pointercancel', () => play.cancel());
   listen('dblclick', (e) => {
-    if (!still && !abyss && !element(e)?.closest(INTERACTIVE)) play.shower(element(e));
+    if (!still && !element(e)?.closest(INTERACTIVE)) play.shower(element(e));
   });
-  // 穴へ落ちる演出（src/lib/plunge.ts）に、いまの穴の場所を CSS ピクセルで教える
-  const tellHole = (e: Event) => {
-    if (abyss?.open) Object.assign((e as CustomEvent).detail, { x: frame[S.abyss * 4] * innerWidth, y: (1 - frame[S.abyss * 4 + 1]) * innerHeight, r: frame[S.abyss * 4 + 2] * innerHeight });
-  };
-  addEventListener('stage:hole', tellHole);
-  cleanup.push(() => removeEventListener('stage:hole', tellHole));
-  // ゲームを始めた（true）/ 戻ってきた（false）
-  const onSail = (e: Event) => abyss?.sail((e as CustomEvent<boolean>).detail);
-  addEventListener('stage:sail', onSail);
-  cleanup.push(() => removeEventListener('stage:sail', onSail));
   listen('scroll', () => requestFrame());
   listen('resize', resize);
-  listen('keydown', (e) => {
-    if (abyss?.asleep && !['Tab', 'Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) raiseMoon();
-  });
   const onLeave = () => (pointer.goal = 0);
   document.addEventListener('pointerleave', onLeave);
   cleanup.push(() => document.removeEventListener('pointerleave', onLeave));
@@ -472,21 +438,16 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
 
     /* 値を並べる。宇宙へ出るほど、空は暗い */
     skyColors(scrollSmooth, 1 - pose.space, colors);
-    const omen = abyss?.update({ dt, time, aspect, height, horizon, pointer }, frame);
-    if (abyss?.open && !html.dataset.hole) html.dataset.hole = 'open';
     put(frame, S.view, width, height, time, aspect);
     put(frame, S.ptr, pointer.x, pointer.y, pointer.on, pointer.speed * pointer.on);
     // 縦長の画面では本文が海の上に乗るので、光の道を水平線の近くだけに落とす
-    if (omen) put(frame, S.moon, omen.x, omen.y, omen.light, wide ? 1.1 : 3.6);
-    else put(frame, S.moon, lightX, lightY, pose.moon[2] * (1 - fin) * (1 + play.flash * 0.7), under ? (wide ? 3 : 24) : wide ? 0.9 : 3.6);
+    put(frame, S.moon, lightX, lightY, pose.moon[2] * (1 - fin) * (1 + play.flash * 0.7), under ? (wide ? 3 : 24) : wide ? 0.9 : 3.6);
     if (!still && time > FOCUS.wait) {
       const touching = pointer.on > 0.3 && pointer.y < horizon * 0.8;
       focus = damp(focus, touching ? Math.min(0.92, seaDepth(pointer.y, horizon)) : FOCUS.boat, touching ? 2.2 : 1.7, dt);
     }
-    const ship: [number, number, number?, number?] = omen ? omen.boat : [boatX, boatScale];
-    const [shipX, shipScale] = ship;
-    put(frame, S.boat, shipX, shipScale > 0 ? 1 : 0, sea, travel > 5 ? 0 : focus);
-    put(frame, S.top, ...colors[0], omen ? 1 + omen.red : 0);
+    put(frame, S.boat, boatX, boatScale > 0 ? 1 : 0, sea, travel > 5 ? 0 : focus);
+    put(frame, S.top, ...colors[0], 0);
     put(frame, S.bottom, ...colors[1], wind);
     put(frame, S.glow, ...colors[2], scrollSmooth);
     put(frame, S.light, lightX, lightY, 1, 0);
@@ -502,7 +463,7 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
     const beaconX = sky.bearing(BEACON_AZ[wide ? 0 : 1]);
     const beacon = horizon > 0.02 && beaconX > -0.1 && beaconX < 1.1 ? at(BEACON, travel) * sea * (1 - fin) : 0;
     put(frame, S.beam, beaconX, still ? 1.1 : (time / BEACON_TURN) * Math.PI * 2, beacon, horizon + (BEACON_LAMP * (wide ? 1 : 0.7)) / height);
-    const clear = !abyss && pointer.open && (bodyMask < 0.5 || (pointer.y > gap[0] && pointer.y < gap[1]));
+    const clear = pointer.open && (bodyMask < 0.5 || (pointer.y > gap[0] && pointer.y < gap[1]));
     pickFigure(dt, clear && pointer.on > 0.3 && sunrise < 0.3, horizon);
 
     /* 描くものを、奥から順に並べる */
@@ -512,10 +473,10 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
       if (count > 0) draws.push({ layer, count });
     };
     const many = (layer: keyof typeof COUNT) => add(layer, Math.round(COUNT[layer][small ? 1 : 0] * share));
-    const starry = !abyss && frame[S.light * 4 + 2] > 0.01;
+    const starry = frame[S.light * 4 + 2] > 0.01;
     const air = travel < 0.7 || travel > 5.8;
     const acts = still ? { meteors: 0, fireworks: 0, trail: 0 } : play.update({ width, height, time, dt, horizon, sea, air, sunrise: Math.max(sunrise, at(NIGHT_ENDS, travel)) });
-    add(abyss ? 'abyss' : 'sky', 1);
+    add('sky', 1);
     if (day > 0.003) add('dawn', 1);
     if (starry) many('band');
     if (starry) many('dust');
@@ -523,19 +484,13 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
       if (frame[S.ahead * 4 + 3] > 0.01 || pick.level > 0.01) add('figures', stars.lines);
       draws.push({ layer: 'stars', count: stars.stars, first: 1 });
     }
-    if (!abyss) {
-      add('meteors', acts.meteors);
-      if (pose.active) add('globes', 1);
-      add('fireworks', acts.fireworks);
-      add('trail', acts.trail);
-    }
+    add('meteors', acts.meteors);
+    if (pose.active) add('globes', 1);
+    add('fireworks', acts.fireworks);
+    add('trail', acts.trail);
     // 最初の海は点描、旅の終わりの海は立体の波。見え方を変えて、最後の海を見せ場にする
     if (horizon > 0.002 && sea > 0.004) add(travel > 5 ? 'ocean' : 'sea', travel > 5 ? 1 : seaCells(small) * Math.max(1, Math.round(seaPer(small) * share)));
-    // 404 の影の気配。半分あまりは体のうしろに、残りと灯の光は手前に描く
-    const haunt = abyss && !still ? Math.round(COUNT.aura[small ? 1 : 0] * share) : 0, behind = Math.round(haunt * 0.6);
-    if (haunt) draws.push({ layer: 'aura', count: behind, first: 2 });
-    seaside.update({ width, height, time, dt, still, horizon, sunrise, ending: travel > 5, sea, boat: ship, beacon: [beaconX, beacon] }, frame, draws);
-    if (haunt) draws.push({ layer: 'aura', count: 2 }, { layer: 'aura', count: haunt - behind, first: 2 + behind });
+    seaside.update({ width, height, time, dt, still, horizon, sunrise, ending: travel > 5, sea, boat: [boatX, boatScale], beacon: [beaconX, beacon] }, frame, draws);
     if (mascotEls.length) mascots.update({ width, height, dt, key: mascot.key, from: mascot.from, to: MASCOT_AT }, frame, draws);
     renderer.render(frame, draws, day > 0.003 ? 'dawnSky' : pose.clouds ? 'clouds' : null);
 
@@ -673,7 +628,7 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
     cleanup.forEach((fn) => fn());
     renderer.destroy();
     html.classList.remove('has-ember');
-    for (const key of ['stage', 'dawn', 'moon', 'hole'] as const) delete html.dataset[key];
+    for (const key of ['stage', 'dawn'] as const) delete html.dataset[key];
   };
   // GPU との接続が切れたら、CSS の背景に戻す
   lost = destroy;
@@ -704,19 +659,8 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
     requestFrame();
   });
 
-  // 上に重なる画面（src/lib/depths/）が開いている間は、描くのを休む
-  let resting = !!document.querySelector('dialog[open]');
-  const onRest = (e: Event) => {
-    resting = (e as CustomEvent<boolean>).detail;
-    cancelAnimationFrame(raf);
-    if (!resting && !still) start();
-  };
-  addEventListener('stage:rest', onRest);
-  cleanup.push(() => removeEventListener('stage:rest', onRest));
-
   let hiddenAt = 0;
   const onVisibility = () => {
-    if (resting) return;
     cancelAnimationFrame(raf);
     if (document.hidden) {
       hiddenAt = performance.now();
@@ -727,12 +671,12 @@ export async function initStage(canvas: HTMLCanvasElement): Promise<StageHandle 
     // しばらく別のタブにいて戻ってきたら、流れ星で迎える
     if (hiddenAt && performance.now() - hiddenAt > 5000) {
       play.greet();
-      notify(abyss ? 'ずっと、見ていました。' : 'おかえりなさい');
+      notify('おかえりなさい');
     }
   };
   document.addEventListener('visibilitychange', onVisibility);
   cleanup.push(() => document.removeEventListener('visibilitychange', onVisibility));
-  if (!still && !resting) start();
+  if (!still) start();
 
   return { kind: renderer.kind, destroy };
 }

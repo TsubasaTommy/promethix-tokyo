@@ -162,7 +162,7 @@ main, .site-footer { position: relative; z-index: 1; }
 
 .lead { font-size: 1rem; line-height: 2.1; color: var(--smoke); max-width: 36em; }
 
-/* ── 月夜の海の1枚（トップの Hero と 404 が共有）。月・水平線・帆船の絵の上に、見出しを縦に2行立てる ── */
+/* ── 月夜の海の1枚（トップの Hero）。月・水平線・帆船の絵の上に、見出しを縦に2行立てる ── */
 .hero {
   position: relative;
   height: 100vh;

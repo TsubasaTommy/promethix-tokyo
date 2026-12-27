@@ -64,7 +64,7 @@ fn srcTex(uv: vec2f) -> vec3f { return textureSampleLevel(srcT, edgeS, vec2f(uv.
 fn bloomTex(uv: vec2f) -> vec3f { return textureSampleLevel(bloomT, edgeS, vec2f(uv.x, 1.0 - uv.y), 0.0).xyz; }
 `;
 
-export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean, nightmare: boolean, onLost: () => void): Promise<StageRenderer | null> {
+export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean, onLost: () => void): Promise<StageRenderer | null> {
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter) return null;
   const device = await adapter.requestDevice();
@@ -109,7 +109,7 @@ export async function createWebGPU(canvas: HTMLCanvasElement, small: boolean, ni
     });
   };
   const all: Record<LayerName, Layer> = layers(small);
-  const { first: early, later } = plan(all, nightmare);
+  const { first: early, later } = plan(all);
   const pipes: Partial<Record<LayerName, GPURenderPipeline>> = {};
   const layerPipe = async (name: LayerName) => {
     const l = all[name];
@@ -268,7 +268,7 @@ fn fs(in: Full) -> @location(0) vec4f { return textureSampleLevel(srcT, edgeS, v
   };
 
   // 残りの層は、描き始めてから用意する
-  const ready = Promise.allSettled([makeNoise(), ...(nightmare ? [] : [makeFirst('clouds', cloudCore(small)), makeFirst('dawnSky', DAWN_CORE)]), ...later.map(layerPipe)]).then((results) => {
+  const ready = Promise.allSettled([makeNoise(), makeFirst('clouds', cloudCore(small)), makeFirst('dawnSky', DAWN_CORE), ...later.map(layerPipe)]).then((results) => {
     for (const r of results) if (alive && r.status === 'rejected') console.warn('[stage] 一部の層を作れません', r.reason);
   });
 

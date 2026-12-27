@@ -64,11 +64,6 @@ SOURCES = [
     SRC / 'layouts' / 'Base.astro',
 ]
 
-# 404 の奥の「海図の外」の文章。開いた人だけが使うので、出てくる書体の -more にだけ入れる
-# （全部に入れると、1回に頼める文字数を超える）
-STORY = SRC / 'lib' / 'depths' / 'story.ts'
-STORY_FACES = {('Zen Kaku Gothic New', 400), ('Zen Old Mincho', 700)}
-
 # スクリプトがあとから入れる文言: (ファイル, 取り出す正規表現, 入れる先の要素)。
 # 要素は「どの書体で出るか」を調べるのに使う
 NOTIFY = r"notify\('([^']*)'"
@@ -116,12 +111,6 @@ def collect_chars() -> set[str]:
     css = (SRC / 'styles' / 'global.css').read_text(encoding='utf-8')
     chars.update(''.join(re.findall(r"content:\s*'([^']*)'", css)))
     return {c for c in chars if c.isprintable()}
-
-
-def story_chars(face: tuple[str, int]) -> set[str]:
-    if face not in STORY_FACES:
-        return set()
-    return {c for c in strip_comments(STORY.read_text(encoding='utf-8')) if c.isprintable()}
 
 
 def pick_weight(weights: list[int], want: int) -> int:
@@ -207,9 +196,7 @@ def missing_chars(chars: set[str]) -> dict[str, str]:
         codes.update(parse_range(ranges.group(1)))
     lack: dict[str, str] = {}
     for face, codes in have.items():
-        family, weight = face.rsplit(' ', 1)
-        need = chars | story_chars((family, int(weight)))
-        lack[face] = ''.join(sorted(c for c in need if ord(c) >= 0x4E00 and ord(c) not in codes))
+        lack[face] = ''.join(sorted(c for c in chars if ord(c) >= 0x4E00 and ord(c) not in codes))
     return {face: text for face, text in lack.items() if text}
 
 
@@ -244,7 +231,7 @@ def main() -> int:
     for family, weights in FAMILIES.items():
         for weight in weights:
             used = usage.get((family, weight), set(ALWAYS))
-            for suffix, subset in (('', used), ('-more', (chars | story_chars((family, weight))) - used)):
+            for suffix, subset in (('', used), ('-more', chars - used)):
                 name = f'{slug(family)}-{weight}{suffix}.woff2'
                 files[name], span = request_face(family, weight, subset)
                 css.append(

@@ -51,3 +51,6 @@ export const companyFullName = `${company.legalName} (${company.brandName})`;
 
 /** 「〒150-0044 東京都渋谷区円山町5番3号 MIEUX渋谷ビル8階」— 会社概要・Contact の表示用1行表記 */
 export const addressLine = `〒${company.address.postalCode} ${company.address.region}${company.address.locality}${company.address.street}`;
+
+/** ゲーム『APOTHEOSIS : THE ETERNAL DUEL』。404 ページ（src/pages/404.astro）を押した先 */
+export const gameUrl = 'https://apotheosis-the-eternal-duel.pages.dev/';

@@ -11,9 +11,6 @@ pnpm preview    # ビルド結果をローカルプレビュー
 pnpm gen:images # OGP・ロゴ・アイコンを再生成（先に pnpm build。手元の Google Chrome で本物のステージを撮る）
 pnpm gen:globes # design/moon/・design/earth/ の画像 → 旅の月と地球 public/stage/moon.webp / earth.webp を再生成
 pnpm gen:stars  # design/stars/ の星表 → 星空の表 public/stage/stars.bin を再生成（--check で検証のみ）
-pnpm gen:figures # design/depths/figures.mjs → 「海図の外」の石像・左手・子ども public/depths/figures.bin を再生成（要 Sculta。使い方は scripts/generate-figures.mjs の冒頭）
-pnpm check:depths # 「海図の外」（404 の奥のゲーム）を最後まで自動で通し、行き止まりや矛盾がないかを調べる
-pnpm check:karu # 『名を刈る夜』の大群版（/karu）を、いろいろな遊び方で最後まで自動で通す（--only=watch|styles|auto|away|early で分けて走らせられる）
 pnpm subset:fonts --check # 足りない漢字がないかを調べる（通信しない）
 pnpm subset:fonts --apply # フォントを作り直す（先に pnpm build。要ネットワーク・手元の Google Chrome）
 ```
@@ -32,7 +29,7 @@ Astro 6 製の静的コーポレートサイト（受託開発会社 Promethix L
 
 **セクションとアンカーナビの同期**: `index.astro` の各 `<section>` は `id`（`hero` / `about` / `services` / `works` / `tech` / `process` / `faq` / `company` / `contact`）を持ち、`src/data/site.ts` の `siteNav` 配列がその `#id` にリンクする（Header / Footer が同じ配列を共有）。セクションを追加・改名したら `siteNav` を更新し、背面の旅の位置を決める `data-journey` も付ける（`scroll-margin-top` は global.css で設定済みなのでヘッダー被りは自動回避）。
 
-**レイアウト**: `src/layouts/Base.astro` が全ページ共通の HTML シェル（`<head>`・フォント読み込み・スキップリンク・`Header`/`<slot />`/`Footer`）。Props は `title` / `description?` / `ogImage?` / `jsonLd?` / `noindex?` を受け取る。
+**レイアウト**: `src/layouts/Base.astro` が全ページ共通の HTML シェル（`<head>`・フォント読み込み・スキップリンク・`Header`/`<slot />`/`Footer`）。Props は `title` / `description?` / `ogImage?` / `jsonLd?` / `noindex?` / `stage?`（背面のステージを敷くか。404 だけ `false`）を受け取る。
 
 **SEO / 構造化データ**: `Base.astro` の `<head>` で robots meta・canonical・OGP（`og:image` は `/og.jpg` をデフォルトに `Astro.site` で絶対URL化）・Twitter Card（`summary_large_image`）・JSON-LD を出力する。JSON-LD は **`index.astro` のフロントマターで `jsonLd`（schema.org の `@graph`: Organization+ProfessionalService / WebSite / FAQPage）を組み立て**、`<Base jsonLd={jsonLd}>` で渡す。会社情報は `src/data/site.ts` の `company`、ドメインは `Astro.site`（= `astro.config.mjs` の `site`）から取るため、表示・メタ・構造化データが食い違わない。FAQPage は `faqs` 配列から自動生成される（本文と構造化データの単一ソース）。サイトマップは `@astrojs/sitemap`（`astro.config.mjs` の `integrations`）が `sitemap-index.xml` を自動生成し、`public/robots.txt` から参照している。OGP・ロゴ・アイコン（`public/og.jpg` / `logo.png` / `favicon.svg` / `favicon.ico` / `apple-touch-icon.png`）の元データと再生成手順は `design/` にある（`pnpm gen:images`）。
 
@@ -71,10 +68,9 @@ Astro 6 製の静的コーポレートサイト（受託開発会社 Promethix L
 | `scene.ts` | 駆動部（`initStage()`）。スクロール・ポインタ・時刻から毎フレームの値を求め、描くもの（`draws`）を奥から順に並べる。空の色 `SKY`、画質の段階 `QUALITY`、高精細の画面 `FINE`、最初の海のピント `FOCUS`、星座の名前、日の出 |
 | `frame.ts` | 1フレームぶんの値の置き場。vec4 の配列1本を、そのまま uniform として送る。並びは `S`（全体）と `J`（月・地球・雲）。日の出の太陽の位置 `SUN` |
 | `shader.ts` | WGSL → GLSL の変換と、粒・絵を貼る四角形の頂点シェーダー |
-| `layers.ts` | 層ごとのシェーダー（空・星屑・天の川・星・星座線・Hero と 404 の海・花火・流れ星・星屑の線・海の絵・マスコット）と、その一覧 `layers()`、粒の数 `COUNT` |
+| `layers.ts` | 層ごとのシェーダー（空・星屑・天の川・星・星座線・Hero の海・花火・流れ星・星屑の線・海の絵・マスコット）と、その一覧 `layers()`、粒の数 `COUNT` |
 | `journey.ts` | 旅の折れ線と、月・地球・突入の炎・雲海のシェーダー |
 | `dawn.ts` | 旅の終わり。夜明けの空（大気の光の散乱）・立体の波の海・東京の街明かり |
-| `abyss.ts` | 404 ページの悪夢（街・石の「404」・赤い月・穴の奥） |
 | `sky.ts` | 本物の星空。旅の位置 → 夜の時刻とカメラの向き。星座の名前 `FIGURE_NAMES` |
 | `play.ts` | 遊べる仕掛けと、ひとりでに起こる流れ星・花火 |
 | `seaside.ts` | 海の上の絵（帆船・灯台と、ときどき起こる出来事） |
@@ -87,7 +83,7 @@ Astro 6 製の静的コーポレートサイト（受託開発会社 Promethix L
 - **月と地球**: 画面上の円に球の法線を立てて描く（半径を画面の高さより大きくすると地平線になる）。画像は NASA のパブリックドメインの地図から `pnpm gen:globes` で焼く（`design/moon/`・`design/earth/`）。`moon.webp` は上 2/3 が明るさ、下 1/3 が標高の傾き。月の上空（v 0.5〜2.7）では**ポインタが太陽になり**、クレーターの影が動く。
 - **雲海**: 半分の解像度のレイマーチ。雲の中を抜ける間（雲の層に目の高さがある間）は、奥から近づいて後ろへ抜ける雲のかたまりを `globes()` で重ねる。もとになるノイズは、読み込み後に GPU で作る（`NOISE_CORE`）。
 - **星空**: `public/stage/stars.bin`（5.0 等より明るい 1631 個と星座線。`pnpm gen:stars`、出典は `design/stars/`）を、旅の時刻と向きに合わせて投影する。雲を抜けたあとは星座線がうっすら出る。空の見える所で星にポインタを合わせると、その星座の線が灯り、名前（`[data-star-name]`）が本文の文字を避けて添えられる。星座を増減したら、`scripts/generate-stars.mjs` の `FIGURES` と `sky.ts` の `FIGURE_NAMES` の並びをそろえる。
-- **水平線**: Hero の海 → 雲を抜けた先の高い水平線 → フッターの上端（画面に出ているフッターの割合）へつながる。**海は2種類あり、わざと見え方を変えている**（最後の海を見せ場にするため、最初の海に同じ描き方を使わない）。Hero と 404 の海は、版画のような点描（`layers.ts` の `sea`。うねって途切れる波の筋と、縁の崩れた月の道）。**カメラの被写体深度**を持ち、ピントの外れた波は溶けて、強いきらめきは縁のある光の玉になる（`blurAt()` / `gDisc`。ピントは `scene.ts` の `FOCUS`。開いた直後に手前から帆船へ送り、ポインタを海に置くとそこへ合わせ直す）。雲を抜けたあと（v > 5）の海は、波を立体として追って空・月・街・灯を映す面（`dawn.ts` の `ocean`。夜の間は見えない細かい波を省いて軽くし、月の光の道には瞬く光の粒 `facets()` を重ねる）。
+- **水平線**: Hero の海 → 雲を抜けた先の高い水平線 → フッターの上端（画面に出ているフッターの割合）へつながる。**海は2種類あり、わざと見え方を変えている**（最後の海を見せ場にするため、最初の海に同じ描き方を使わない）。Hero の海は、版画のような点描（`layers.ts` の `sea`。うねって途切れる波の筋と、縁の崩れた月の道）。**カメラの被写体深度**を持ち、ピントの外れた波は溶けて、強いきらめきは縁のある光の玉になる（`blurAt()` / `gDisc`。ピントは `scene.ts` の `FOCUS`。開いた直後に手前から帆船へ送り、ポインタを海に置くとそこへ合わせ直す）。雲を抜けたあと（v > 5）の海は、波を立体として追って空・月・街・灯を映す面（`dawn.ts` の `ocean`。夜の間は見えない細かい波を省いて軽くし、月の光の道には瞬く光の粒 `facets()` を重ねる）。
 - **夜明けの空**（`dawn.ts` の `dawnSky`）: 太陽の光が空気・もや・オゾンで散る様子を足し合わせるので、薄明の藍から茜、朝の金までの色は太陽の高さだけで決まる。色を直接指定する所はなく、明るさは `EXPOSURE` で合わせる。雲海と同じ半分の解像度で先に描き（`render()` の `first`。雲海とはどちらか一方だけ）、海も同じ絵から映る空の色を拾う。
 - **東京の街**（`dawn.ts` の `city`）: 東京湾の沖（横浜の沖合）から見た方角どおり、街は北北東、日の出は東北東にある。粒や画像ではなく式で描き、同じ式で水面に映す。
 - **日の出**（`[data-sunrise]` のあるページだけ）: 最後まで読むと、水平線から太陽が昇る。日の出の間は、流れ星と花火を止める。**水平線のすぐ上には文字を置かない**（明るさの変わる空の上では、濃い文字も淡い文字も読みにくい）。住所はフッターの下の段に置き、フッターのナビは太陽の光の道をよけて2段に組む。
@@ -103,60 +99,15 @@ Astro 6 製の静的コーポレートサイト（受託開発会社 Promethix L
   - `prefers-reduced-motion` では時間を止め、変化があったときだけ1枚描く。
   - **キャンバスは毎フレーム描き変わるので、その上に `backdrop-filter` を置かない**（置いた範囲が毎フレームぼかし直しになる）。半透明の塗りで代用する。同じ理由で、演出のアニメーションは `opacity` / `transform`（と色）だけで作り、`filter: blur` や `text-shadow` は動かさない。
 
-**404 ページ**（`src/pages/404.astro`・`src/lib/stage/abyss.ts`）: ここだけは、ゴシックホラーの悪夢。霧に沈んだ聖堂の街に石の「4 ◯ 4」が立ち、黒い影がひとり立つ小舟がいる（`seaside.ts` の `skiff`。影は `public/stage/rider.webp` で、/karu の主人公の立ち姿を `design/yoru/art/rider.py` で焼いたもの。まわりの気配は `layers.ts` の `aura`）。画面のどこかを押すかキー入力をすると、窓の灯が消え、赤い月が昇って石の輪にはまり、内側から朽ちて穴になる。穴の奥には門がどこまでも続く（section の `data-moonless`。`scene.ts` が `<html data-moon="below">` → `"up"` を付ける。進み方は `abyss.ts` の `RISE` / `ROTS` / `HOLLOW` / `COMES`）。**正体を見せないのが決まり**で、目玉や触手のような分かりやすい怪物は出さない。奥に立つものは、ポインタを穴に重ねると消え、見ていない間に近づく。穴を押すと灯りが消えてさらに近づき、最後は穴からいなくなって岸に立つ。霧の向こうの細い塔は歩く（`strider()`）。空・星・流れ星・花火・海の出来事は出さず、`abyss` の層と点描の海（色は `S.top` の4つめ）・小舟・影の気配だけを描く。街と数字の形は `drawRuins()` が Canvas 2D で描き、このページでは使わない地球の画像の枠で渡す。層はこのページでだけ作る（`layers.ts` の `plan()`）。穴が開ききると `<html data-hole="open">` が付き、**画面ごとゲームの題になる**。小舟が手前へ寄り、ページの文字は消えて、`NEW GAME`（`[data-enter]`。/karu の記録があれば `CONTINUE`）だけが残る。文字を足さない。ヘッダーは、画面の上へポインタを寄せるかキーで選ぶと戻る。動きを減らす設定では、ページの文字を残したまま同じ釦を出す。パソコンの広い画面で WebGPU が使えるときは、押すと小舟が穴へ入り（`stage:sail`）、穴へ落ちる演出（`src/lib/plunge.ts`）のあと `/karu` へ移る。着いた側では釦をもう押させず、初めてなら冒頭の話 → 題、続きなら題を見せてから、着地（`src/lib/karu/fall.ts`）で始まる。それ以外では、下の「海図の外」が始まる。動きを減らす設定では、はじめから穴が開いていて動かない。ステージが使えない環境では、文字の「404」（`.lost__code`）を出す。押す前の案内は「画面には、触れないでください。見つかってしまいます。」だけで、押したあとに知らせは出さない。血や傷は描かない。トップ以外のページでは Header / Footer のナビが `/#about` のようにトップへ戻るリンクになる。
+## 404 ページ（`src/pages/404.astro`・`src/lib/fallen.ts`）
 
-## 海図の外（`src/lib/depths/`）
+ゲーム『APOTHEOSIS : THE ETERNAL DUEL』（別のリポジトリ。公開先は `src/data/site.ts` の `gameUrl`）の入口。背面のステージは使わず（`<Base stage={false}>`）、専用の WebGL2 の場面を1枚だけ持つ。
 
-404 の穴の奥に入ると始まる、一人称の短編ホラー（全五章・結末 3 つ）。**設計・物語・謎解きの答えは `design/depths.md`**。`404.astro` が、ボタンを押されたときにだけ動的 import する（それまでは何も取りに行かない）。背面のステージとは別に、専用の WebGL2 の描画を `<dialog class="depths">` の中に持つ。開いている間は `stage:rest`（`CustomEvent<boolean>`）で、うしろのステージを止める。外部の素材・ライブラリは読み込まず、形・模様・音はすべてコードで作る。
-
-| ファイル | 役割 |
-|---|---|
-| `index.ts` | 入口。題・メニュー・操作（キーボード・マウス・タッチ）・毎フレームの進行・保存（`localStorage` の `umi-no-soto`） |
-| `story.ts` | 文章のすべて（記録・壁の字・台詞・結末・画面の文言） |
-| `levels.ts` | 場所の地図（文字で描いた升目）と、置いてあるもの |
-| `game.ts` | 進み方のすべて（移動・当たり判定・影の動き・謎解き）。描画も音も知らないので、Node だけで動く |
-| `build.ts` / `props.ts` / `mesh.ts` / `writing.ts` | 建物・小物・人の形・壁の字を組み立てる |
-| `render.ts` / `shaders.ts` / `materials.ts` | 描画（灯の影・霧・濡れた床の映り込み・滲み）。場所ごとの色と霧は `MOODS` |
-| `figures.ts` | 彫った形（石像・灯を持つ左手・浜の子ども）の読み込み |
-| `audio.ts` | Web Audio で作る音 |
-
-- **地図・謎解き・影の動きを変えたら `pnpm check:depths`**。升目の食い違い、行けない場所、3 つの結末までの通し、すべての燭台からの再開、「追われない」設定を調べる。
-- **彫った形**は `design/depths/figures.mjs` に、塊の足し引きで書く。`pnpm gen:figures` が [Sculta](https://github.com/wrong-nebula/sculta)（GPL-3.0）の WebAssembly 版で1枚の皮にし、くぼみの暗さまで焼いて `public/depths/figures.bin` に出す。Sculta は依存に入れず、サイトにも載せない（作り直すときだけ、プロジェクトの外へ取ってきて `SCULTA` で場所を渡す）。`figures.bin` は直接編集しない。
-- 文章を変えたら `pnpm subset:fonts --check`。文章の漢字は、使う書体（本文 400・明朝 700）の `-more` にだけ入れる（`subset-fonts.py` の `STORY`）。
-- **怖さの決まり**: 血・傷・急な大きい音は使わない。影の顔は見せない。言葉は、記録か、その場で見えたことだけを書く。
-- 開いている間のキーは `window` の捕捉フェーズで受ける（選択肢が消えると、焦点が `<dialog>` の外へ出るため）。Esc は自分で処理する（`<dialog>` の `cancel` に任せると、続けて押したときに画面ごと閉じる）。
-- 調整用の URL: `/404?depths=town`（その場所から始める。`gate` / `hall` / `town` / `church` / `deep` / `shore`）。`?depths` を付けると `window.depths` から中身を触れる。
-
-## 名を刈る夜（`/karu`・仮題）
-
-会社サイトとは独立した、眺めて育てるゲーム（パソコン専用・`noindex`・サイトマップから除外）。3D 版（`/yoru`）は削除済み。
-
-- **本番に出すたびに、`karu.astro` の `VERSION` を上げる**（題の画面とタブに出る。どの版が載っているかを、画面で確かめるため）。
-- 2D の大群を薙ぎ払う、最後まで進む版。中身は `src/lib/karu/`。描画は生の WebGPU（`gpu.wgsl`）で、three.js は使わない。
-- 買うのは力・手数・魂呼びと、姿ごとの異能だけ。技と必殺技（`ults.ts`）は、力と手数の段（`sim.ts` の `NEED`）で勝手に覚える。
-- はじめて遊ぶときは、話のあとに導入の場面（`index.ts` の `slain()` → `risen()` → `dawn()`、動きは `scene.ts` の `slay()` / `wake()`）を挟んでから始まる。この間は `sim` を進めない。「とばす」で終わりへ飛べる。題と話の間は景色を止めておき（`index.ts` の `started`）、話を流している間は、後ろを必ず黒く覆う。
-- 敵には体力があり、大ボスを倒すごとに上がる。最初の夜だけは転生の札が無く、最初の大ボスとの決着がつくと場面に入り（`sim.ts` の `doom` → `awaken()`）、そこで最初の必殺技を得て次の夜へ進む。体の動きは `rouse.ts`、画面を覆う絵と言葉は `awake.ts`、真っ暗な画面に粒で描く字と炎は `souls.ts`、順番は `index.ts` の `roused()`。一度は敗れるのは、最初の大ボスと最後の相手だけ（`LOSSES`）。最後の相手は、敗れた夜にはもう来ず、次の夜に必ず倒せる。今夜の大ボスを倒すまで、転生はできない（`barred()`）。大ボスを倒すと、力・手数・魂呼びの段がまとめて上がる（`leap`。ただでもらった段は `free` に控え、値段には入れない）。最後の相手だけは専用の戦い方をする（`scene.ts` の `KING`）。
-- 主人公は、冒頭と結末の絵（`public/karu/mov/`）と同じ騎士。転生するほど鎧が黒くなり、角が伸びて、最後は結末の絵の角の騎士になる。体（`hero/`）・翼と尾（`part/`）・武器（`arms/`）・必殺技の帯（`cut/`）を足すときは、同じ画風（濃い影・はっきりした線・傷だらけの板金鎧・緋い布）にそろえる。兜を替えたら、目の場所（`grain.ts` の `EYES`）も直す。
-- 体を眺める画面（姿見）は無くした。戻さない。騎士を隠す飾り（名札・動物・町・品）は描かず、画面に見えない体の変化は知らせない（`grain.ts` の `WORDS` で中身が空の部位）。目は、いつも赤。
-- 体力が尽きて、敵に押し切られ吹き飛ぶ場面は、残すと決まっている。
-- 描画の作り（`render.ts`・`gpu.wgsl`）: 敵・粒は構造体の配列（AoS）で GPU に置き、計算シェーダーが生きている粒と画面に見える敵だけを選り分けて、間接描画で描く。敵を先に描き、隠れる所の空と地面は計算しない。流体の圧力は、16×16 の升目ごとに 4 回分をまとめて解く。流体と共通の関数は `gpu.wgsl` の `//#shared` / `//#screen` に置く。
-- 細かい粒（種類 5。`gpu.wgsl` の `shed` / `crumble` / `exhale`）は、技の光・倒れた敵・体の気の、いまの形から毎フレーム生む。技の光の種類を足したら、`shed` に形を書く。斬撃・三日月・輪の面は `dusty()` で粒の集まりに見せる。量は `u.light[15].w`（動きを減らす設定と、画質を下げたときは少なくする）。
-- 敵の並びを項目別の配列（SoA）にしたこともあるが、GPU では速くならなかった（1体の計算で全項目を読むため）。
-- 敵は最大 5 万体（`sim.ts` の `HORDE`）。数は `hordeOf()` が夜・勢い・魂呼びから決め、2回目の転生のあとの魂呼び 14 段（`CROWDED`）で最大になる。そこから先の魂呼びは、得る魂だけを増やす。画面の「押し寄せる敵」と同じ値を描く。近くの 9000 体までは1体ずつ戦わせ（`gpu.wgsl` の `march`）、残りは押し合いや間合いを省いた大群（`tide`）として、画面の奥まで埋める（広がり・霧・刃の届きは uniform の `sea` / `sea2`）。群れの絵4組は、始める前にすべて GPU へ載せる。重い機械では、解像度より先に、描く敵の数を減らす（`scene.ts` の `thin`）。
-- 主人公が強くても、敵は雪崩れ込んでくる（`scene.ts` の `suffer()` が決める `flood`。`gpu.wgsl` では、ふだんの技の刃を一部の敵がくぐり抜ける。必殺技は残さず薙ぐ）。打ち込まれた数だけ体力（`sim.ts` の `vigor`。保存しない）が減り、尽きると勢い（`tide`）が 0 に戻って一段ずつ上がり直す。魂と強化は減らない。必殺技と場面の間・最初の夜は減らない。
-- 敵は、近くの群れも奥の大群も、主人公へ向かって集まる（`march` / `tide`）。左へ通り過ぎさせない。
-- 勢いは、得る魂の倍率でもある（`sim.ts` の `SURGE`。×1〜×100）。戦い続けるか、中ボスを倒すと一段上がる。中ボスは波で来て（`RUSH`）、同時に8体まで。倒すごとに魂がまとまって入る（`slay()`）。場面の間は `sim.stage` を立てて、勢い・中ボス・大ボス・ひとりでの転生を待たせる。
-- 転生で得るものは掛け算で効かせる（転生そのものは `STEP`、札は `FATE`、器は `rites.ts` の `riteForce`）。器と札の説明は、`riteRead()` などが実際の数から作るので、効き目を変えても食い違わない。
-- 寄り道の転生（`ways.ts`）で力尽きる姿は、膝をついてうなだれる `SLUMP`。立ち絵を回して寝かせない。
-- 流体（`fluid.wgsl`）と粒は、斬撃・命中・体の気からだけ出す。何もない所から湧かせない。
-- 必殺技の帯の絵は `public/karu/cut/`（姿の番号）、話の絵は `public/karu/mov/`（`movie.ts` の `STORY`・`LEARNED`・`FINALE`）。結びのスタッフロールは `karu.astro` の `.roll` と `credits.ts`。
-- 場面を確かめるときは `/karu?karu` で始めてから、コンソールで `karu.scene.debug.come(0); karu.sim.defeat()`（最初の夜の終わり）/ `karu.finale()`（結末）。
-- 進み方（`sim.ts`）は描画も音も知らない。数字や言葉（`data.ts`）を変えたら `pnpm check:karu`。**通しは約20分**で、夜ごとの長さ（`NIGHT`）から、目標の魂や敵の体力を読み込み時に計算する。転生は 19 回（`data.ts` の `REBIRTHS`）。
-- 画面を開いている間は、触らなくても進む（強化は最初から自動。転生も、押さなければ `REST` 秒でひとりでに進む。**転生の器だけは自動にしない**）。使っていない点の数は、「転生の器」の釦に出す。器の使い方は、はじめて開いたときに1度だけ教える（`guide.ts`）。別タブと Esc では止める。待ちと時刻は `clock.ts` の `after()` / `now()` を使う。
-- 場面を見せている間は、敵を主人公に寄せない（`wards.ts`）。戦いの中で言う言葉は `lines.ts` の `SPOKEN` だけ。
-- 記録の形を変えたら `sim.ts` の `r` を上げる。合わない古い記録は、控えを残して最初から始める（`index.ts`）。
-- `data.ts` には物語の先が全部書いてある。公開の場所（コミットメッセージ・PR・説明書）に中身を書かない。
-- 文言を変えたら `python3 scripts/subset-yoru-fonts.py --check`。
+- 夜明け前に膝をついた騎士の後ろに、金の「404」が立つ。画面のどこを押しても、騎士の目が灯り、文字が燃え尽き、立ち上がって、暗転のあとゲームへ移る。もう一度押すと、待たずに移る。
+- 場面いっぱいに広げたふつうのリンク（`[data-rise]`）なので、別のタブで開く操作もそのまま効く。WebGL2 が使えないときは、CSS の背景の絵と文字の「404」とリンクだけになる。動きを減らす設定では1枚だけ描き、押すとそのまま移る。
+- 絵・金文字・映像（`public/404/`）は、ゲームの本物の画面と、題と同じ作り方の文字。作り方は `design/404/README.md`。直接編集しない。
+- 縦長の画面（縦横の比が 9:10 より縦長）は構図が別（`fallen.ts` の `resize()` の `tall` と、`404.astro` の `max-aspect-ratio`。境をそろえる）。
+- トップ以外のページでは、Header / Footer のナビが `/#about` のようにトップへ戻るリンクになる。
 
 ## DOM の挙動
 
@@ -190,9 +141,8 @@ Hero の演出は「見出しの点火（0.5秒から一字ずつ）」「ヘッ
 | 背面の景色（構図・タイミング） | `src/lib/stage/journey.ts` の折れ線（`WIDE` / `TALL` / `COMMON_TRACKS`）。夜の空の色は `scene.ts` の `SKY`、夜明けは `DAWNING` / `SUN_EL` / `EXPOSURE`、粒の数は `layers.ts` の `COUNT`、章との対応は各 section の `data-journey` |
 | 星空・旅の時刻 | `src/lib/stage/sky.ts`（時刻と向きの折れ線・星座の名前）と `scripts/generate-stars.mjs`（星座線） |
 | 海の上の絵・出来事 | `src/lib/stage/seaside.ts` の `PICTURES`（絵）と `MAKERS`（出来事） |
-| 最初の海（Hero・404） | `src/lib/stage/layers.ts` の `sea`（ピントは `scene.ts` の `FOCUS`） |
-| 404 の景色 | `src/lib/stage/abyss.ts`（小舟は `seaside.ts` の `skiff`、影の気配は `layers.ts` の `AURA`、題の文字は `404.astro`） |
-| 「海図の外」の文章・地図・難しさ | `src/lib/depths/story.ts` / `levels.ts` / `game.ts`（設計は `design/depths.md`） |
+| 最初の海（Hero） | `src/lib/stage/layers.ts` の `sea`（ピントは `scene.ts` の `FOCUS`） |
+| 404 の景色・ゲームの公開先 | `src/lib/fallen.ts`（動き・構図）/ `design/404/`（絵・金文字・映像の作り方）/ `src/data/site.ts` の `gameUrl` |
 | 東京の街・夜明けの空・最後の海 | `src/lib/stage/dawn.ts` |
 | 景色のあいだのひとこと | `src/pages/index.astro` の `.interlude__line` |
 | 技術タグのマスコット | `src/lib/mascot-keys.ts`（タグの表示名 → 形の名前）と `src/lib/stage/mascots.ts` の `MASCOT_SPRITES`（形） |
